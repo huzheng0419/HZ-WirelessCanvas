@@ -22,6 +22,8 @@ type T8DesktopInfo = Awaited<ReturnType<NonNullable<Window['t8pc']>['getInfo']>>
 const UPDATE_DISABLED_MESSAGE = '开发模式不会检查 GitHub Release 更新';
 const UPDATER_BRIDGE_MISSING_MESSAGE =
   '当前桌面包缺少自动更新桥接，无法在应用内检查更新。请下载完整安装包覆盖安装，安装后此入口会恢复检查、下载和打开安装向导。';
+const WEB_PREVIEW_UPDATE_MESSAGE =
+  '当前不是桌面安装包，不能在这里自动更新。请打开 GitHub Release 下载最新版安装包。';
 
 function isElectronUserAgent(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -38,6 +40,17 @@ function bridgeUnavailableStatus(info?: Partial<T8DesktopInfo> | null): T8Update
     packaged: Boolean(packaged),
     message: isPackagedDesktop ? UPDATER_BRIDGE_MISSING_MESSAGE : UPDATE_DISABLED_MESSAGE,
     error: isPackagedDesktop ? '自动更新桥接不可用' : null,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function webPreviewStatus(): T8UpdaterStatus {
+  return {
+    ...fallbackStatus,
+    status: 'disabled',
+    message: WEB_PREVIEW_UPDATE_MESSAGE,
+    error: null,
+    packaged: false,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -61,8 +74,8 @@ function statusLabel(status: T8UpdaterStatus): string {
   if (status.status === 'installing') return '向导';
   if (status.status === 'not-available') return '更新';
   if (status.status === 'error') return '失败';
-  if (status.status === 'disabled') return '桌面版';
-  return '更新';
+  if (status.status === 'disabled') return '检查更新';
+  return '检查更新';
 }
 
 function primaryLabel(status: T8UpdaterStatus): string {
@@ -94,6 +107,7 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
     hasUpdater ||
     (typeof window !== 'undefined' && Boolean(window.t8pc?.getInfo || window.t8pc?.openExternal)) ||
     isElectronUserAgent();
+  const canCallUpdater = hasUpdater && Boolean(window.t8pc?.updater);
 
   useEffect(() => {
     if (!hasUpdater || !window.t8pc?.updater) return;
@@ -111,6 +125,11 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
       unsubscribe();
     };
   }, [hasUpdater]);
+
+  useEffect(() => {
+    if (desktopShellDetected || hasUpdater) return;
+    setStatus(webPreviewStatus());
+  }, [desktopShellDetected, hasUpdater]);
 
   useEffect(() => {
     if (!desktopShellDetected || hasUpdater) return;
@@ -155,7 +174,6 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
       : status.error || status.message || '等待检查更新';
   const updaterUnavailable = desktopShellDetected && !hasUpdater;
   const disabled =
-    updaterUnavailable ||
     busy ||
     status.status === 'checking' ||
     status.status === 'downloading' ||
@@ -186,8 +204,6 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
     }
     return `${base} ${isDark ? 'border-white/10 text-white/70 hover:bg-white/10' : 'border-black/10 text-zinc-600 hover:bg-black/5'}`;
   }, [isDark, tone]);
-
-  if (!desktopShellDetected) return null;
 
   const callUpdater = async (action: 'check' | 'download' | 'install') => {
     const api = window.t8pc?.updater;
@@ -284,7 +300,7 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
             <button
               type="button"
               onClick={() => void callUpdater('check')}
-              disabled={disabled}
+              disabled={disabled || !canCallUpdater}
               className={
                   `rounded-md border px-2.5 py-1.5 text-[11px] font-medium ${
                       isDark
@@ -298,7 +314,7 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
             <button
               type="button"
               onClick={onPrimaryAction}
-              disabled={disabled}
+              disabled={disabled || !canCallUpdater}
               className={
                   `inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
                       isDark
