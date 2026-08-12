@@ -110,7 +110,7 @@ const DEFAULT_ADVANCED_PROVIDERS = [
     label: '火山引擎',
     protocol: 'volcengine',
     baseUrl: DEFAULT_VOLCENGINE_BASE_URL,
-    enabled: false,
+    enabled: true,
     imageModels: DEFAULT_VOLCENGINE_IMAGE_MODELS,
     videoModels: DEFAULT_VOLCENGINE_VIDEO_MODELS,
     chatModels: DEFAULT_VOLCENGINE_CHAT_MODELS,
@@ -577,7 +577,10 @@ function normalizeAdvancedProviders(rawProviders, currentProviders = []) {
 
 function ensureRequiredAdvancedProviders(providers) {
   return normalizeAdvancedProviders(providers).map((provider) => (
-    provider.id === 'xixiapi' && provider.protocol === 'xixiapi'
+    (
+      (provider.id === 'xixiapi' && provider.protocol === 'xixiapi') ||
+      (provider.id === 'volcengine' && provider.protocol === 'volcengine')
+    )
       ? { ...provider, enabled: true }
       : provider
   ));

@@ -18,12 +18,10 @@ const FAILURE_STATUSES = new Set([
   'failed', 'failure', 'FAILURE', 'error', 'rejected', 'cancelled', 'canceled',
 ]);
 
-const RESULT_URL_KEYS = [
+const RESULT_URL_KEYS = new Set([
   'result_url', 'video_url', 'url', 'content_url', 'download_url',
   'stable_video_url', 'final_video_url', 'output_url', 'file_url',
-  'data.result_url', 'data.video_url', 'data.url', 'data.content_url',
-  'data.data.result_url', 'data.data.video_url', 'data.data.url', 'data.data.content_url',
-];
+]);
 
 const TASK_ID_KEYS = ['task_id', 'id', 'request_id', 'video_id'];
 
@@ -92,27 +90,32 @@ function extractStatus(raw) {
   return String(data?.status || data?.task_status || raw?.status || raw?.task_status || '').trim().toLowerCase();
 }
 
-function extractResultUrl(raw) {
-  if (!raw) return '';
-  // Direct key lookup
-  for (const key of ['result_url', 'video_url', 'url', 'content_url', 'download_url',
-    'stable_video_url', 'final_video_url', 'output_url', 'file_url']) {
-    const value = raw[key];
-    if (typeof value === 'string' && value.trim() && /^https?:\/\//i.test(value.trim())) {
-      return value.trim();
+function normalizeResultUrl(value, provider) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  if (/^https?:\/\//i.test(text)) return text;
+  if (text.startsWith('/')) return `${cleanBaseUrl(provider?.baseUrl)}${text}`;
+  return '';
+}
+
+function extractResultUrl(raw, provider, depth = 0) {
+  if (!raw || depth > 6) return '';
+  if (typeof raw === 'string') return normalizeResultUrl(raw, provider);
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const found = extractResultUrl(item, provider, depth + 1);
+      if (found) return found;
     }
+    return '';
   }
-  // Deep key lookup
-  const data = raw?.data;
-  if (data && typeof data === 'object') {
-    const fromData = extractResultUrl(data);
-    if (fromData) return fromData;
-    // data.data nesting
-    const deepData = data?.data;
-    if (deepData && typeof deepData === 'object') {
-      const fromDeep = extractResultUrl(deepData);
-      if (fromDeep) return fromDeep;
-    }
+  if (typeof raw !== 'object') return '';
+  for (const key of RESULT_URL_KEYS) {
+    const found = normalizeResultUrl(raw[key], provider);
+    if (found) return found;
+  }
+  for (const value of Object.values(raw)) {
+    const found = extractResultUrl(value, provider, depth + 1);
+    if (found) return found;
   }
   return '';
 }
@@ -172,6 +175,59 @@ async function responseJson(res) {
   } catch {
     return { message: text };
   }
+}
+
+function xixiapiContentUrl(provider, taskId) {
+  return `${cleanBaseUrl(provider?.baseUrl)}/v1/videos/${encodeURIComponent(taskId)}/content`;
+}
+
+function isProtectedContentUrl(url, provider, taskId) {
+  const text = String(url || '').trim();
+  if (!text) return false;
+  try {
+    const target = new URL(text);
+    const content = new URL(xixiapiContentUrl(provider, taskId));
+    return target.origin === content.origin && target.pathname === content.pathname;
+  } catch {
+    return false;
+  }
+}
+
+async function extractVideoFromContentResponse(provider, taskId, options = {}) {
+  const contentRes = await openaiCompatible.fetchWithTimeout(
+    xixiapiContentUrl(provider, taskId),
+    {
+      method: 'GET',
+      headers: bearerHeaders(provider),
+      timeoutMs: generationTimeoutMs(options.timeoutMs),
+      fetchImpl: options.fetchImpl,
+      redirect: 'follow',
+    },
+  );
+  if (!contentRes.ok) return null;
+
+  const contentType = String(
+    typeof contentRes.headers?.get === 'function' ? contentRes.headers.get('content-type') : '',
+  ).toLowerCase();
+  if (contentType.includes('application/json') || contentType.includes('text/json')) {
+    const raw = await responseJson(contentRes);
+    const videoUrl = extractResultUrl(raw, provider);
+    if (videoUrl && !isProtectedContentUrl(videoUrl, provider, taskId)) {
+      return { raw, videoUrls: [videoUrl] };
+    }
+    return null;
+  }
+
+  const buffer = Buffer.from(await contentRes.arrayBuffer());
+  if (!buffer.length) return null;
+  const mime = contentType.split(';')[0].trim();
+  const videoMime = mime && (mime.startsWith('video/') || mime === 'application/octet-stream')
+    ? mime
+    : 'video/mp4';
+  return {
+    raw: { contentDownloaded: true, contentType: videoMime, bytes: buffer.length },
+    videoUrls: [`data:${videoMime};base64,${buffer.toString('base64')}`],
+  };
 }
 
 function dataUrlFileName(dataUrl, mediaType) {
@@ -336,26 +392,12 @@ async function pollVideoTask(provider, taskId, options = {}) {
 
     const status = extractStatus(raw);
     if (SUCCESS_STATUSES.has(status)) {
-      const videoUrl = extractResultUrl(raw);
-      if (videoUrl) return { raw, videoUrls: [videoUrl] };
+      const videoUrl = extractResultUrl(raw, provider);
+      if (videoUrl && !isProtectedContentUrl(videoUrl, provider, taskId)) return { raw, videoUrls: [videoUrl] };
       // Try content download endpoint
       try {
-        const contentRes = await openaiCompatible.fetchWithTimeout(
-          `${cleanBaseUrl(provider?.baseUrl)}/v1/videos/${encodeURIComponent(taskId)}/content`,
-          {
-            method: 'GET',
-            headers: bearerHeaders(provider),
-            timeoutMs: generationTimeoutMs(options.timeoutMs),
-            fetchImpl: options.fetchImpl,
-            redirect: 'follow',
-          },
-        );
-        if (contentRes.ok) {
-          const contentUrl = contentRes.url;
-          if (contentUrl && /^https?:\/\//i.test(contentUrl)) {
-            return { raw, videoUrls: [contentUrl] };
-          }
-        }
+        const contentResult = await extractVideoFromContentResponse(provider, taskId, options);
+        if (contentResult?.videoUrls?.length) return contentResult;
       } catch {
         // content download failed, continue polling
       }
@@ -371,8 +413,8 @@ async function pollVideoTask(provider, taskId, options = {}) {
 
     // If not in any known status set and we have a result URL, treat as success
     if (!IN_PROGRESS_STATUSES.has(status)) {
-      const videoUrl = extractResultUrl(raw);
-      if (videoUrl) return { raw, videoUrls: [videoUrl] };
+      const videoUrl = extractResultUrl(raw, provider);
+      if (videoUrl && !isProtectedContentUrl(videoUrl, provider, taskId)) return { raw, videoUrls: [videoUrl] };
     }
   }
 
