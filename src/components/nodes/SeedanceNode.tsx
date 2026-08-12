@@ -180,7 +180,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
   const maxPoll: number = typeof d.maxPoll === 'number' ? d.maxPoll : 360;
   const pollInt: number = typeof d.pollInt === 'number' ? d.pollInt : 10;
   // 首/末帧使用模式: Jimeng CLI additionally supports explicit intelligent multi-frame.
-  const rawFrameMode = String(d.frameMode || 'auto');
+  const rawFrameMode = String(d.frameMode || 'multiframe');
   const frameMode: SeedanceFrameMode = (
     rawFrameMode === 'first'
     || rawFrameMode === 'firstlast'
