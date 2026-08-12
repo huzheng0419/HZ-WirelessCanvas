@@ -342,6 +342,16 @@ function App() {
     });
   };
 
+  const openLatestAppUrl = (url: string) => {
+    setAppOpen(false);
+    const openExternal = window.t8pc?.openExternal;
+    if (openExternal) {
+      void openExternal(url).catch(() => {});
+      return;
+    }
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
   return (
     <RHToolsProvider>
     <div
@@ -442,11 +452,9 @@ function App() {
                   <span className="text-sm font-bold">最新应用 · RunningHub</span>
                 </div>
 
-                <a
-                  href="https://www.runninghub.cn/user-center/1819214514410942465/webapp?inviteCode=1c987d40"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => setAppOpen(false)}
+                <button
+                  type="button"
+                  onClick={() => openLatestAppUrl('https://www.runninghub.cn/user-center/1819214514410942465/webapp?inviteCode=1c987d40')}
                   className={`mt-3 flex items-center justify-center gap-1.5 w-full py-2 rounded-lg text-xs font-semibold transition-all border ${
                     isDark
                       ? 'bg-gradient-to-r from-orange-500/20 to-amber-500/20 border-orange-400/40 text-orange-200 hover:from-orange-500/30 hover:to-amber-500/30 hover:border-orange-400/60 hover:shadow-[0_0_16px_rgba(249,115,22,0.35)]'
@@ -456,13 +464,11 @@ function App() {
                   <Globe size={14} className="shrink-0" />
                   <span>国内站 RunningHub.cn</span>
                   <ExternalLink size={11} className="opacity-70" />
-                </a>
+                </button>
 
-                <a
-                  href="https://www.runninghub.ai/user-center/1907375370302308353/webapp?inviteCode=1c987d40"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => setAppOpen(false)}
+                <button
+                  type="button"
+                  onClick={() => openLatestAppUrl('https://www.runninghub.ai/user-center/1907375370302308353/webapp?inviteCode=1c987d40')}
                   className={`mt-2 flex items-center justify-center gap-1.5 w-full py-2 rounded-lg text-xs font-semibold transition-all border ${
                     isDark
                       ? 'bg-gradient-to-r from-amber-500/20 to-yellow-500/20 border-amber-400/40 text-amber-200 hover:from-amber-500/30 hover:to-yellow-500/30 hover:border-amber-400/60 hover:shadow-[0_0_16px_rgba(245,158,11,0.35)]'
@@ -472,7 +478,7 @@ function App() {
                   <Globe size={14} className="shrink-0" />
                   <span>海外站 RunningHub.ai</span>
                   <ExternalLink size={11} className="opacity-70" />
-                </a>
+                </button>
 
                 <div
                   className={`mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed ${

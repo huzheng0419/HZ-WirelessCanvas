@@ -308,44 +308,44 @@ export default function AgentPanel({ isOpen, onClose, snapshot, onExecuteCommand
 
   return (
     <div
-      className="fixed bottom-6 right-6 z-50 flex h-[680px] w-[420px] max-h-[calc(100vh-72px)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-zinc-950/95 text-white shadow-2xl backdrop-blur-xl nodrag nowheel"
+      className="t8-agent-panel t8-panel fixed bottom-6 right-6 z-50 flex h-[680px] w-[420px] max-h-[calc(100vh-72px)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-zinc-950/95 text-white shadow-2xl backdrop-blur-xl nodrag nowheel"
       data-canvas-floating-ui="agent-panel"
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+      <div className="t8-agent-panel__section flex items-center justify-between border-b border-white/10 px-4 py-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-300">
+          <div className="t8-agent-panel__accent-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-300">
             <Bot size={20} />
           </div>
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">智能体助手</div>
-            <div className="truncate text-xs text-zinc-400">带工具权限的 Agent 控制台</div>
+            <div className="t8-agent-panel__muted truncate text-xs text-zinc-400">带工具权限的 Agent 控制台</div>
           </div>
         </div>
         <div className="flex items-center gap-1">
-          <button className="rounded-lg p-2 text-zinc-400 hover:bg-white/10 hover:text-white" title="清空对话" onClick={() => setHistory([])}>
+          <button className="t8-agent-panel__icon-button rounded-lg p-2 text-zinc-400 hover:bg-white/10 hover:text-white" title="清空对话" onClick={() => setHistory([])}>
             <Trash2 size={16} />
           </button>
-          <button className="rounded-lg p-2 text-zinc-400 hover:bg-white/10 hover:text-white" title="关闭" onClick={onClose}>
+          <button className="t8-agent-panel__icon-button rounded-lg p-2 text-zinc-400 hover:bg-white/10 hover:text-white" title="关闭" onClick={onClose}>
             <X size={18} />
           </button>
         </div>
       </div>
 
-      <div className="border-b border-white/10 px-4 py-3">
+      <div className="t8-agent-panel__section border-b border-white/10 px-4 py-3">
         <div className="grid grid-cols-4 gap-2">
           {TOOL_CARDS.map((item) => {
             const Icon = item.icon;
             return (
-              <div key={item.hint} className="rounded-xl border border-white/10 bg-white/[0.04] px-2 py-2">
-                <Icon size={15} className="mb-1 text-cyan-300" />
+              <div key={item.hint} className="t8-agent-panel__card rounded-xl border border-white/10 bg-white/[0.04] px-2 py-2">
+                <Icon size={15} className="t8-agent-panel__accent-text mb-1 text-cyan-300" />
                 <div className="truncate text-[11px] text-zinc-200">{item.label}</div>
-                <div className="truncate text-[10px] text-zinc-500">{item.hint}</div>
+                <div className="t8-agent-panel__muted truncate text-[10px] text-zinc-500">{item.hint}</div>
               </div>
             );
           })}
         </div>
-        <div className="mt-3 flex items-center justify-between gap-2 text-xs text-zinc-400">
+        <div className="t8-agent-panel__muted mt-3 flex items-center justify-between gap-2 text-xs text-zinc-400">
           <span className="inline-flex items-center gap-1">
             <CircleDot size={12} className="text-emerald-400" />
             {snapshot.nodeCount} 节点 / {snapshot.edgeCount} 连线
@@ -357,10 +357,10 @@ export default function AgentPanel({ isOpen, onClose, snapshot, onExecuteCommand
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 py-4">
+      <div className="t8-agent-panel__body flex-1 overflow-y-auto px-4 py-4">
         {history.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center text-center text-zinc-400">
-            <Sparkles className="mb-3 text-cyan-300" size={30} />
+          <div className="t8-agent-panel__empty flex h-full flex-col items-center justify-center text-center text-zinc-400">
+            <Sparkles className="t8-agent-panel__accent-text mb-3 text-cyan-300" size={30} />
             <div className="text-sm text-zinc-200">可以直接让它控制画布</div>
             <div className="mt-2 max-w-[300px] text-xs leading-relaxed">
               例如: “创建一个文本节点写入这段剧情”、“定位到第一个图像节点”、“选中所有 LLM 节点”。
@@ -371,12 +371,12 @@ export default function AgentPanel({ isOpen, onClose, snapshot, onExecuteCommand
             {history.map((item) => (
               <div key={item.id} className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div
-                  className={`max-w-[86%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm leading-relaxed ${
+                  className={`t8-agent-panel__message max-w-[86%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm leading-relaxed ${
                     item.role === 'user'
-                      ? 'bg-cyan-500 text-zinc-950'
+                      ? 't8-agent-panel__message--user bg-cyan-500 text-zinc-950'
                       : item.role === 'tool'
-                        ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-100'
-                        : 'bg-white/10 text-zinc-100'
+                        ? 't8-agent-panel__message--tool border border-emerald-500/30 bg-emerald-500/10 text-emerald-100'
+                        : 't8-agent-panel__message--assistant bg-white/10 text-zinc-100'
                   }`}
                 >
                   {item.content}
@@ -385,7 +385,7 @@ export default function AgentPanel({ isOpen, onClose, snapshot, onExecuteCommand
             ))}
             {busy && (
               <div className="flex justify-start">
-                <div className="rounded-2xl bg-white/10 px-3 py-2 text-sm text-zinc-300">正在思考并准备工具调用...</div>
+                <div className="t8-agent-panel__message t8-agent-panel__message--assistant rounded-2xl bg-white/10 px-3 py-2 text-sm text-zinc-300">正在思考并准备工具调用...</div>
               </div>
             )}
             <div ref={endRef} />
@@ -393,9 +393,9 @@ export default function AgentPanel({ isOpen, onClose, snapshot, onExecuteCommand
         )}
       </div>
 
-      <div className="border-t border-white/10 p-3">
+      <div className="t8-agent-panel__section border-t border-white/10 p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <label className="flex items-center gap-1 text-xs text-zinc-400">
+          <label className="t8-agent-panel__muted flex items-center gap-1 text-xs text-zinc-400">
             <Brain size={13} />
             模型
           </label>
@@ -403,33 +403,33 @@ export default function AgentPanel({ isOpen, onClose, snapshot, onExecuteCommand
             <select
               value={model}
               onChange={(event) => setModel(event.target.value)}
-              className="appearance-none rounded-lg border border-white/10 bg-white/10 py-1 pl-2 pr-7 text-xs text-zinc-100 outline-none"
+              className="t8-agent-panel__select appearance-none rounded-lg border border-white/10 bg-white/10 py-1 pl-2 pr-7 text-xs text-zinc-100 outline-none"
             >
               {MODELS.map((item) => (
-                <option key={item.id} value={item.id} className="bg-zinc-900">
+                <option key={item.id} value={item.id} className="t8-agent-panel__select-option bg-zinc-900">
                   {item.label}
                 </option>
               ))}
             </select>
-            <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <ChevronDown size={13} className="t8-agent-panel__muted pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400" />
           </div>
         </div>
         <div className="flex items-end gap-2">
           <div className="relative flex-1">
             {mentionCandidates.length > 0 && (
-              <div className="absolute bottom-full left-0 z-10 mb-2 max-h-56 w-full overflow-y-auto rounded-xl border border-white/10 bg-zinc-900 p-1 shadow-2xl">
+              <div className="t8-agent-panel__mention-menu absolute bottom-full left-0 z-10 mb-2 max-h-56 w-full overflow-y-auto rounded-xl border border-white/10 bg-zinc-900 p-1 shadow-2xl">
                 {mentionCandidates.map((node) => (
                   <button
                     key={node.id}
                     type="button"
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs hover:bg-white/10"
+                    className="t8-agent-panel__mention-item flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs hover:bg-white/10"
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => insertMention(node)}
                   >
-                    <span className="shrink-0 rounded-md bg-cyan-500/15 px-1.5 py-0.5 text-[10px] text-cyan-200">{node.type}</span>
+                    <span className="t8-agent-panel__badge shrink-0 rounded-md bg-cyan-500/15 px-1.5 py-0.5 text-[10px] text-cyan-200">{node.type}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-zinc-100">{node.label || node.id}</span>
-                      <span className="block truncate text-zinc-500">{node.id}</span>
+                      <span className="t8-agent-panel__muted block truncate text-zinc-500">{node.id}</span>
                     </span>
                   </button>
                 ))}
@@ -447,11 +447,11 @@ export default function AgentPanel({ isOpen, onClose, snapshot, onExecuteCommand
               onSelect={(event) => syncCaret(event.currentTarget)}
               onKeyDown={handleKeyDown}
               placeholder="输入指令或问题，输入 @ 可选择节点..."
-              className="h-20 w-full resize-none rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2 text-sm text-white outline-none placeholder:text-zinc-500 focus:border-cyan-400/60"
+              className="t8-agent-panel__textarea h-20 w-full resize-none rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2 text-sm text-white outline-none placeholder:text-zinc-500 focus:border-cyan-400/60"
             />
           </div>
           <button
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400 text-zinc-950 disabled:cursor-not-allowed disabled:opacity-50"
+            className="t8-agent-panel__send flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400 text-zinc-950 disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!input.trim() || busy}
             onClick={() => void sendMessage()}
             title="发送"
