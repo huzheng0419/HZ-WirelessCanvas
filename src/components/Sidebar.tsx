@@ -119,11 +119,12 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const sidebarExpanded = isHovered || editingId !== null;
 
   const handleSidebarBlur = (event: FocusEvent<HTMLDivElement>) => {
     const nextTarget = event.relatedTarget as Node | null;
     if (!nextTarget || !event.currentTarget.contains(nextTarget)) {
-      setIsHovered(false);
+      if (!editingId) setIsHovered(false);
     }
   };
 
@@ -137,6 +138,8 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
   };
 
   const startEdit = (id: string, name: string) => {
+    setIsHovered(true);
+    setCanvasPanelOpen(true);
     setEditingId(id);
     setEditingName(name);
   };
@@ -208,10 +211,12 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
           ? 'bg-zinc-900/95 border-white/10'
           : 'bg-white/95 border-black/10'
       } ${
-        isHovered ? 'w-64' : 'w-10'
+        sidebarExpanded ? 'w-64' : 'w-10'
       }`}
       onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onMouseLeave={() => {
+        if (!editingId) setIsHovered(false);
+      }}
       onFocus={() => setIsHovered(true)}
       onBlur={handleSidebarBlur}
     >
@@ -225,21 +230,21 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
           }`}
         >
           <button
-            onClick={() => !isHovered || setCanvasPanelOpen((v) => !v)}
+            onClick={() => !sidebarExpanded || setCanvasPanelOpen((v) => !v)}
             className={`flex items-center gap-1 flex-1 text-left text-[11px] font-semibold uppercase tracking-wider ${
               isDark
                 ? 'hover:text-white'
                 : 'hover:text-zinc-900'
             }`}
           >
-            {isHovered ? (canvasPanelOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />) : null}
+            {sidebarExpanded ? (canvasPanelOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />) : null}
             <FolderOpen size={12} />
-            {isHovered && <>
+            {sidebarExpanded && <>
               <span>画布</span>
               <span className="opacity-60 ml-1 normal-case">{canvases.length}</span>
             </>}
           </button>
-          {isHovered && (
+          {sidebarExpanded && (
             <button
               onClick={handleCreateCanvas}
               className={`p-1 rounded-md ${
@@ -253,7 +258,7 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
             </button>
           )}
         </div>
-        {isHovered && canvasPanelOpen && (
+        {sidebarExpanded && canvasPanelOpen && (
           <div className="px-2 pb-2 max-h-56 overflow-y-auto space-y-0.5 scrollbar-hide">
             {canvasLoading && (
               <div
@@ -391,7 +396,7 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
       </div>
 
       {/* 搜索框 */}
-      {isHovered && (
+      {sidebarExpanded && (
         <div
           className={`t8-sidebar-search-row p-2 border-b ${
             isDark ? 'border-white/10' : 'border-black/10'
@@ -417,8 +422,8 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
       )}
 
       {/* 节点分组列表 */}
-      <div className={`flex-1 overflow-y-auto p-2 space-y-1 scrollbar-hide ${!isHovered ? 'justify-center items-center flex' : ''}`}>
-        {isHovered ? (
+      <div className={`flex-1 overflow-y-auto p-2 space-y-1 scrollbar-hide ${!sidebarExpanded ? 'justify-center items-center flex' : ''}`}>
+        {sidebarExpanded ? (
           Object.entries(NODE_GROUPS).map(([key, group]) => {
             const visible = filterNodes(group.nodes);
             if (visible.length === 0) return null;
@@ -452,7 +457,7 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
       </div>
 
       {/* 底部版本信息 */}
-      {isHovered && (
+      {sidebarExpanded && (
         <div
           className={`px-3 py-2 border-t text-[10px] ${
             isDark

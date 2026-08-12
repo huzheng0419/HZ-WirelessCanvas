@@ -45,7 +45,7 @@ import { isSeedanceTaskMissingError, MAX_SEEDANCE_POLL_ERRORS } from '../../util
  *   - content[]: text + image_url(role=first_frame|last_frame|reference_image)
  *                + video_url(role=reference_video) + audio_url(role=reference_audio)
  *   - 参数: duration / ratio / resolution / generate_audio / return_last_frame
- *           / watermark / web_search(tools) / seed
+ *           / watermark / web_search(tools)
  *   - 轮询: 默认 10s 间隔, 最少覆盖 3600s
  *
  * 上游连接(支持的输入):
@@ -159,7 +159,6 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
   const returnLastFrame: boolean = d.returnLastFrame === true;
   const watermark: boolean = d.watermark === true;
   const webSearch: boolean = d.webSearch !== false;
-  const seed: number = typeof d.seed === 'number' ? d.seed : -1;
   const maxPoll: number = typeof d.maxPoll === 'number' ? d.maxPoll : 360;
   const pollInt: number = typeof d.pollInt === 'number' ? d.pollInt : 10;
   // 首/末帧使用模式: Jimeng CLI additionally supports explicit intelligent multi-frame.
@@ -483,7 +482,6 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
         watermark,
         web_search: webSearch,
       };
-      if (seed !== -1) payload.seed = seed;
       if (firstFrame) payload.firstFrame = firstFrame;
       if (lastFrame) payload.lastFrame = lastFrame;
       if (refImages.length) payload.refImages = refImages;
@@ -516,7 +514,6 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
           ratio: requestRatio,
           duration: requestDuration,
           resolution: requestResolution,
-          seed: seed >= 0 ? seed : undefined,
           images: imageUrls.map((url) => ({ url, role: 'reference_image' })),
           videos: videoUrls.map((url) => ({ url, role: 'reference_video' })),
           audios: audioUrls.map((url) => ({ url, role: 'reference_audio' })),
@@ -820,16 +817,6 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
             <option value="firstlast" className="bg-zinc-900">{FRAME_MODE_LABELS.firstlast}</option>
             <option value="multiframe" className="bg-zinc-900">{FRAME_MODE_LABELS.multiframe}</option>
           </select>
-          <input
-            type="number"
-            value={seed}
-            min={-1}
-            max={2147483647}
-            onChange={(e) => update({ seed: Number(e.target.value) || -1 })}
-            title="Seed，-1 为随机"
-            aria-label="Seed"
-            className="h-7 w-[42px] shrink-0 rounded-full border border-white/10 bg-white/5 px-1.5 text-[11px] text-white outline-none focus:border-white/30"
-          />
           {(!isExternalSelected || isVolcengineSelected || isXixiapiSelected) && (
             <div className="flex shrink-0 items-center gap-0.5">
               {[
