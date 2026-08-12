@@ -151,6 +151,53 @@ export async function generateExternalVideo(req: GenerateExternalVideoRequest): 
   };
 }
 
+export async function submitExternalVideo(req: GenerateExternalVideoRequest): Promise<GenerateExternalVideoResult> {
+  const r = await fetch('/api/proxy/external/video/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  const data = await r.json();
+  if (!r.ok || !data.success) {
+    throw new Error(data?.error || `HTTP ${r.status}`);
+  }
+  const payload = data.data || {};
+  return {
+    videoUrls: Array.isArray(payload.videoUrls) ? payload.videoUrls : [],
+    remoteVideoUrls: Array.isArray(payload.remoteVideoUrls) ? payload.remoteVideoUrls : undefined,
+    taskId: payload.taskId,
+    raw: payload.raw,
+    provider: payload.provider,
+  };
+}
+
+export async function queryExternalVideo(params: {
+  taskId: string;
+  providerId?: string;
+  timeoutMs?: number;
+}): Promise<GenerateExternalVideoResult & { status?: string; progress?: string; error?: string; code?: string }> {
+  const qs = new URLSearchParams({ taskId: params.taskId });
+  if (params.providerId) qs.set('providerId', params.providerId);
+  if (params.timeoutMs) qs.set('timeoutMs', String(params.timeoutMs));
+  const r = await fetch(`/api/proxy/external/video/query?${qs.toString()}`);
+  const data = await r.json();
+  if (!r.ok || !data.success) {
+    throw new Error(data?.error || `HTTP ${r.status}`);
+  }
+  const payload = data.data || {};
+  return {
+    videoUrls: Array.isArray(payload.videoUrls) ? payload.videoUrls : [],
+    remoteVideoUrls: Array.isArray(payload.remoteVideoUrls) ? payload.remoteVideoUrls : undefined,
+    taskId: payload.taskId,
+    raw: payload.raw,
+    provider: payload.provider,
+    status: payload.status,
+    progress: payload.progress,
+    error: payload.error,
+    code: payload.code,
+  };
+}
+
 // ========================================================================
 // 图像异步任务(对齐 gpt-image-2-web 的 submit + poll 模式)
 // submitImageAsync 返 { sync, taskId?, urls?, status, progress }

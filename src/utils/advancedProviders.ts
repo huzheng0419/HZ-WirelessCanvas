@@ -265,6 +265,7 @@ const FALLBACK_MODELS: Record<AdvancedProviderNodeKind, Partial<Record<string, s
       'seedance2.0-fast',
       'seedance2.0-mini',
       'seedance2.0-standard',
+      'seedance2.0-900-2',
       'seedance2.0-svip-900-720p',
       'seedance-2.5',
       'seedance2.5-480p',

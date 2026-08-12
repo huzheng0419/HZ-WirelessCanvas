@@ -7,19 +7,28 @@ const config = require('../config');
 const settingsRouter = require('./settings');
 const { maskAdvancedProviders, normalizeAdvancedProviders } = require('../providers/registry');
 const {
+  createVideoTaskWithProvider,
   generateChatWithProvider,
   generateImageWithProvider,
   generateVideoWithProvider,
+  queryVideoTaskWithProvider,
   testProviderConnection,
 } = require('../providers/adapters');
 
 const router = express.Router();
 const EXTERNAL_GENERATION_TIMEOUT_MS = 60 * 60 * 1000;
+const EXTERNAL_GENERATION_RESPONSE_TIMEOUT_MS = EXTERNAL_GENERATION_TIMEOUT_MS + 5 * 60 * 1000;
 
 function generationTimeoutMs(value) {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return EXTERNAL_GENERATION_TIMEOUT_MS;
   return Math.max(EXTERNAL_GENERATION_TIMEOUT_MS, Math.round(n));
+}
+
+function extendGenerationResponseTimeout(req, res, timeoutMs) {
+  const responseTimeoutMs = Math.max(EXTERNAL_GENERATION_RESPONSE_TIMEOUT_MS, Number(timeoutMs) + 5 * 60 * 1000);
+  if (typeof req.setTimeout === 'function') req.setTimeout(responseTimeoutMs);
+  if (typeof res.setTimeout === 'function') res.setTimeout(responseTimeoutMs);
 }
 
 function safeProviderForResponse(provider) {
@@ -131,6 +140,18 @@ async function saveVideoOutputs(urls, options = {}) {
   return out;
 }
 
+const externalVideoTasks = new Map();
+function rememberExternalVideoTask(taskId, provider, meta = {}) {
+  const id = String(taskId || '').trim();
+  if (!id) return;
+  externalVideoTasks.set(id, {
+    provider,
+    meta,
+    createdAt: Date.now(),
+  });
+  setTimeout(() => externalVideoTasks.delete(id), 2 * 60 * 60 * 1000);
+}
+
 function resultResponse(res, result, provider, dataPatch = {}) {
   const payload = {
     ...result,
@@ -210,6 +231,8 @@ router.post('/llm', async (req, res) => {
 
 router.post('/image', async (req, res) => {
   try {
+    const timeoutMs = generationTimeoutMs(req.body?.timeoutMs);
+    extendGenerationResponseTimeout(req, res, timeoutMs);
     const settings = settingsRouter.loadSettings({ persistMigrations: false });
     const currentProviders = normalizeAdvancedProviders(settings.advancedProviders);
     const resolved = resolveRunnableProvider(req.body || {}, currentProviders);
@@ -222,7 +245,7 @@ router.post('/image', async (req, res) => {
       });
     }
     const result = await generateImageWithProvider(resolved.provider, req.body || {}, {
-      timeoutMs: generationTimeoutMs(req.body?.timeoutMs),
+      timeoutMs,
       baseUrl: `http://127.0.0.1:${config.PORT}`,
     });
     if (!result.ok) return resultResponse(res, result, resolved.provider);
@@ -243,6 +266,8 @@ router.post('/image', async (req, res) => {
 
 router.post('/video', async (req, res) => {
   try {
+    const timeoutMs = generationTimeoutMs(req.body?.timeoutMs);
+    extendGenerationResponseTimeout(req, res, timeoutMs);
     const settings = settingsRouter.loadSettings({ persistMigrations: false });
     const currentProviders = normalizeAdvancedProviders(settings.advancedProviders);
     const resolved = resolveRunnableProvider(req.body || {}, currentProviders);
@@ -255,7 +280,7 @@ router.post('/video', async (req, res) => {
       });
     }
     const result = await generateVideoWithProvider(resolved.provider, req.body || {}, {
-      timeoutMs: generationTimeoutMs(req.body?.timeoutMs),
+      timeoutMs,
       baseUrl: `http://127.0.0.1:${config.PORT}`,
     });
     if (!result.ok) return resultResponse(res, result, resolved.provider);
@@ -269,6 +294,95 @@ router.post('/video', async (req, res) => {
     return res.status(500).json({
       success: false,
       code: 'external_video_failed',
+      error: e?.message || String(e),
+    });
+  }
+});
+
+router.post('/video/submit', async (req, res) => {
+  try {
+    const timeoutMs = generationTimeoutMs(req.body?.timeoutMs);
+    extendGenerationResponseTimeout(req, res, timeoutMs);
+    const settings = settingsRouter.loadSettings({ persistMigrations: false });
+    const currentProviders = normalizeAdvancedProviders(settings.advancedProviders);
+    const resolved = resolveRunnableProvider(req.body || {}, currentProviders);
+    if (!resolved.ok) {
+      return res.json({
+        success: false,
+        code: resolved.code,
+        error: resolved.error,
+        data: resolved.provider ? { provider: safeProviderForResponse(resolved.provider) } : undefined,
+      });
+    }
+    const result = await createVideoTaskWithProvider(resolved.provider, req.body || {}, {
+      timeoutMs,
+      baseUrl: `http://127.0.0.1:${config.PORT}`,
+    });
+    if (!result) {
+      return res.status(400).json({
+        success: false,
+        code: 'unsupported_async_video',
+        error: '该扩展平台暂不支持异步视频生成。',
+      });
+    }
+    if (!result.ok) return resultResponse(res, result, resolved.provider);
+    const remoteVideoUrls = Array.isArray(result.videoUrls) ? result.videoUrls : [];
+    const videoUrls = remoteVideoUrls.length ? await saveVideoOutputs(remoteVideoUrls) : [];
+    if (result.taskId) rememberExternalVideoTask(result.taskId, resolved.provider, { model: result.model });
+    return resultResponse(res, result, resolved.provider, {
+      remoteVideoUrls,
+      videoUrls,
+    });
+  } catch (e) {
+    return res.status(500).json({
+      success: false,
+      code: 'external_video_submit_failed',
+      error: e?.message || String(e),
+    });
+  }
+});
+
+router.get('/video/query', async (req, res) => {
+  try {
+    const taskId = String(req.query?.taskId || '').trim();
+    if (!taskId) {
+      return res.status(400).json({ success: false, code: 'missing_task_id', error: 'taskId required' });
+    }
+    const task = externalVideoTasks.get(taskId);
+    let provider = task?.provider || null;
+    if (!provider) {
+      const providerId = String(req.query?.providerId || '').trim();
+      const settings = settingsRouter.loadSettings({ persistMigrations: false });
+      const currentProviders = normalizeAdvancedProviders(settings.advancedProviders);
+      provider = currentProviders.find((item) => item.id === providerId) || null;
+    }
+    if (!provider) {
+      return res.status(404).json({ success: false, code: 'provider_not_found', error: '未找到该视频任务的平台配置。' });
+    }
+    const result = await queryVideoTaskWithProvider(provider, taskId, {
+      timeoutMs: Number(req.query?.timeoutMs) || 30000,
+      baseUrl: `http://127.0.0.1:${config.PORT}`,
+    });
+    if (!result) {
+      return res.status(400).json({
+        success: false,
+        code: 'unsupported_async_video',
+        error: '该扩展平台暂不支持异步视频查询。',
+      });
+    }
+    if (!result.ok && result.code !== 'network_error' && result.code !== 'timeout') {
+      return resultResponse(res, result, provider);
+    }
+    const remoteVideoUrls = Array.isArray(result.videoUrls) ? result.videoUrls : [];
+    const videoUrls = remoteVideoUrls.length ? await saveVideoOutputs(remoteVideoUrls) : [];
+    return resultResponse(res, { ...result, ok: result.ok || result.code === 'network_error' || result.code === 'timeout' }, provider, {
+      remoteVideoUrls,
+      videoUrls,
+    });
+  } catch (e) {
+    return res.status(500).json({
+      success: false,
+      code: 'external_video_query_failed',
       error: e?.message || String(e),
     });
   }

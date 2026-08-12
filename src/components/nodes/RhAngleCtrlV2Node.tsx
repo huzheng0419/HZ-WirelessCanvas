@@ -11,7 +11,7 @@ import { useUpstreamMaterials, type Material } from './useUpstreamMaterials';
 
 const PANEL_W = 390;
 const ANGLE_IMAGE_MODEL = 'gpt-image-2';
-const ANGLE_IMAGE_API_MODEL = 'gpt-image-2-all';
+const ANGLE_IMAGE_API_MODEL = 'gpt-image-2';
 
 function sleep(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));

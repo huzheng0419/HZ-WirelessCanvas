@@ -3,7 +3,9 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { AlertCircle, Loader2, Film, Sparkles, Square, X } from 'lucide-react';
 import {
   generateExternalVideo,
+  queryExternalVideo,
   submitSeedance,
+  submitExternalVideo,
   querySeedance,
   type SeedanceSubmitRequest,
 } from '../../services/generation';
@@ -68,7 +70,7 @@ const SD20_RESOLUTION_OPTIONS = ['480p', '720p', 'native1080p', '1080p', '2k', '
 const SD25_RESOLUTION_OPTIONS = ['480p', '720p'];
 const SD20_DURATION_OPTIONS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 const SD25_DURATION_OPTIONS = [-1, ...Array.from({ length: 27 }, (_, index) => index + 4)];
-const XIXIAPI_SD20_MODEL_PREFERENCE = ['seedance2.0', 'seedance2.0-standard', 'seedance2.0-fast', 'seedance2.0-mini', 'seedance2.0-svip-900-720p'];
+const XIXIAPI_SD20_MODEL_PREFERENCE = ['seedance2.0', 'seedance2.0-standard', 'seedance2.0-900-2', 'seedance2.0-fast', 'seedance2.0-mini', 'seedance2.0-svip-900-720p'];
 const XIXIAPI_SD25_MODEL_PREFERENCE = ['seedance2.5-720p', 'seedance-2.5', 'seedance2.5-480p'];
 const SEEDANCE_POLL_TIMEOUT_SECONDS = 3600;
 type SeedanceFrameMode = 'auto' | 'first' | 'firstlast' | 'multiframe';
@@ -81,6 +83,7 @@ const FRAME_MODE_LABELS: Record<SeedanceFrameMode, string> = {
 const seedanceMinPollCount = (intervalMs: number) =>
   Math.ceil((SEEDANCE_POLL_TIMEOUT_SECONDS * 1000) / Math.max(1, intervalMs));
 const isXixiapiSeedance25Model = (modelId: string) => /seedance[-_.\s]*2[-_.\s]*5/i.test(String(modelId || ''));
+const isXixiapiSeedance20ImageModel = (modelId: string) => /seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(String(modelId || ''));
 const materialUrl = (material: any): string => {
   if (!material) return '';
   const direct = material.url || material.audioUrl || material.videoUrl || material.imageUrl || material.src || material.path;
@@ -395,6 +398,65 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     }
   }, []);
 
+  const waitExternalVideo = (tid: string, providerId: string): Promise<string> => (
+    new Promise<string>((resolve, reject) => {
+      stopPoll();
+      let elapsed = 0;
+      const POLL_MS = Math.max(2, pollInt) * 1000;
+      const MAX = Math.max(10, maxPoll, seedanceMinPollCount(POLL_MS));
+      let consecutiveErrors = 0;
+      pollTimer.current = window.setInterval(async () => {
+        elapsed += 1;
+        if (elapsed > MAX) {
+          stopPoll();
+          const msg = '扩展平台视频轮询超时';
+          update({ status: 'error', error: msg, taskFinishedAt: Date.now() });
+          reject(new Error(msg));
+          return;
+        }
+        try {
+          const r = await queryExternalVideo({ taskId: tid, providerId, timeoutMs: 30000 });
+          const nextUrl = r.videoUrls?.[0] || '';
+          if (nextUrl) {
+            stopPoll();
+            update({
+              status: 'success',
+              videoUrl: nextUrl,
+              videoUrls: r.videoUrls,
+              remoteVideoUrls: r.remoteVideoUrls,
+              taskId: tid,
+              progress: '100%',
+              taskFinishedAt: Date.now(),
+            });
+            resolve(nextUrl);
+            return;
+          }
+          consecutiveErrors = 0;
+          const statusText = String(r.status || r.code || 'processing');
+          const rawProgress = r.progress || (r.raw as any)?.progress_text || (r.raw as any)?.data?.progress_text || (r.raw as any)?.progress;
+          const pct = rawProgress
+            ? String(rawProgress).replace(/%?$/, '%')
+            : `${Math.min(95, Math.round(15 + (elapsed * 80) / MAX))}%`;
+          update({ status: 'polling', progress: pct });
+          if (elapsed % 3 === 0) {
+            logBus.debug(`扩展平台轮询 [${elapsed}/${MAX}] status=${statusText} progress=${pct}`, src);
+          }
+        } catch (e: any) {
+          consecutiveErrors += 1;
+          const message = String(e?.message || '扩展平台视频轮询失败');
+          if (consecutiveErrors >= MAX_SEEDANCE_POLL_ERRORS) {
+            stopPoll();
+            const finalMessage = `连续轮询失败：${message}`;
+            update({ status: 'error', error: finalMessage, taskFinishedAt: Date.now() });
+            reject(new Error(finalMessage));
+            return;
+          }
+          console.warn(`扩展平台轮询出错(${consecutiveErrors}/${MAX_SEEDANCE_POLL_ERRORS})`, message);
+        }
+      }, POLL_MS);
+    })
+  );
+
   const handleGenerate = async (options: { confirm?: boolean } = {}) => {
     setError(null);
     const {
@@ -423,9 +485,15 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     const isVideoExtendTask = isSeedance25
       && videoUrls.length > 0
       && /(向前延长|向后延长|延续|续写)/.test(finalPrompt);
+    const providerModelForLimits = isExternalSelected && providerSelection.provider ? externalProviderModel : '';
+    const xixiapiImageOnlySd20 = isXixiapiSelected && isXixiapiSeedance20ImageModel(providerModelForLimits);
     const normalizedRatio = !isSeedance25 || SD25_RATIO_OPTIONS.includes(ratio) ? ratio : 'adaptive';
-    const normalizedDuration = !isSeedance25 || duration === -1 || (duration >= 4 && duration <= 30) ? duration : -1;
-    const requestResolution = !isSeedance25 || SD25_RESOLUTION_OPTIONS.includes(resolution) ? resolution : '720p';
+    const normalizedDuration = xixiapiImageOnlySd20
+      ? Math.max(5, Math.min(15, duration === -1 ? 5 : duration))
+      : (!isSeedance25 || duration === -1 || (duration >= 4 && duration <= 30) ? duration : -1);
+    const requestResolution = xixiapiImageOnlySd20
+      ? '720p'
+      : (!isSeedance25 || SD25_RESOLUTION_OPTIONS.includes(resolution) ? resolution : '720p');
     const requestRatio = isFrameTask || isVideoEditTask || isVideoExtendTask ? 'adaptive' : normalizedRatio;
     const requestDuration = isVideoEditTask ? -1 : normalizedDuration;
     if (requestRatio !== ratio || requestDuration !== duration || requestResolution !== resolution) {
@@ -454,8 +522,14 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       ].join('\n'));
       if (!ok) {
         logBus.warn('用户取消 Seedance2.0 提交', src);
-        return;
-      }
+      return;
+    }
+    if (xixiapiImageOnlySd20 && imageUrls.length < 1) {
+      const msg = `${externalProviderModel} 需要连接或拖入 1 张公网参考图后才能生成。`;
+      setError(msg);
+      logBus.error(msg, src);
+      return;
+    }
     }
     taskCompletionSound.primeAudio();
     const startedAt = Date.now();
@@ -520,7 +594,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
           await startPolling(r.taskId);
           return;
         }
-        const r = await generateExternalVideo({
+        const externalVideoPayload = {
           providerId: providerSelection.provider.id,
           providerModel,
           model: providerModel,
@@ -546,7 +620,34 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
                 output_format: outputFormat,
                 frameMode: activeFrameMode,
               },
-        });
+        };
+        if (isXixiapiSelected) {
+          const submitted = await submitExternalVideo(externalVideoPayload);
+          const submittedVideoUrl = submitted.videoUrls?.[0] || '';
+          if (submittedVideoUrl) {
+            update({
+              status: 'success',
+              videoUrl: submittedVideoUrl,
+              videoUrls: submitted.videoUrls,
+              remoteVideoUrls: submitted.remoteVideoUrls,
+              taskId: submitted.taskId || null,
+              lastPrompt: finalPrompt,
+              progress: '100%',
+              taskFinishedAt: Date.now(),
+            });
+            logBus.success(`扩展平台 ${nodeLabel} 完成 → ${submittedVideoUrl}`, src);
+            taskCompletionSound.notifyComplete(id, 'seedance');
+            return;
+          }
+          if (!submitted.taskId) throw new Error('扩展平台没有返回任务号。');
+          update({ status: 'polling', taskId: submitted.taskId, lastPrompt: finalPrompt, progress: '15%', taskStartedAt: startedAt });
+          logBus.info(`xixiapi 异步任务已提交 taskId=${submitted.taskId}, 进入轮询…`, src);
+          const completedUrl = await waitExternalVideo(submitted.taskId, providerSelection.provider.id);
+          logBus.success(`扩展平台 ${nodeLabel} 完成 → ${completedUrl}`, src);
+          taskCompletionSound.notifyComplete(id, 'seedance');
+          return;
+        }
+        const r = await generateExternalVideo(externalVideoPayload);
         const nextVideoUrl = r.videoUrls[0];
         if (!nextVideoUrl) throw new Error('扩展平台没有返回视频。');
         update({
