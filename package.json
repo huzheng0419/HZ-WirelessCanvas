@@ -1,0 +1,216 @@
+{
+  "name": "hz-wireless-canvas",
+  "private": false,
+  "version": "2.1.6",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "description": "HZ Wireless Canvas - AI node canvas workflow desktop app",
+  "author": "HZ",
+  "license": "MIT",
+  "homepage": "",
+  "repository": {
+    "type": "git",
+    "url": ""
+  },
+  "bugs": {
+    "url": ""
+  },
+  "keywords": [
+    "ai",
+    "canvas",
+    "node-editor",
+    "workflow",
+    "runninghub",
+    "electron",
+    "react",
+    "xyflow"
+  ],
+  "scripts": {
+    "dev": "concurrently \"cd backend && npm start\" \"vite\"",
+    "dev:vite": "vite",
+    "dev:backend": "cd backend && npm start",
+    "start:web": "vite build --mode production && cross-env NODE_ENV=production node backend/src/server.js",
+    "serve:web": "cross-env NODE_ENV=production node backend/src/server.js",
+    "figma:bridge": "node tools/figma-bridge/server.cjs",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
+    "type-check": "tsc --noEmit",
+    "electron:dev": "cross-env T8PC_PACKAGED=0 electron electron/main.cjs",
+    "encrypt": "cross-env ELECTRON_RUN_AS_NODE=1 electron electron/encrypt.cjs",
+    "prepack:enc": "npm run build && npm run encrypt",
+    "prepack:runtimes": "node scripts/prepare-runtime-archives.cjs",
+    "build:win": "node scripts/build-windows-release.cjs",
+    "dist:dir": "npm run prepack:enc && npm run prepack:runtimes && electron-builder --win --x64 --dir && node electron/_post_build.cjs",
+    "dist": "npm run prepack:enc && npm run prepack:runtimes && electron-builder --win --x64 && node electron/_post_build.cjs",
+    "dist:release": "node scripts/dist-release.cjs",
+    "license:keys": "node scripts/generate-license-keys.cjs",
+    "license:issue": "node scripts/generate-license.cjs",
+    "license:machine": "node scripts/machine-code.cjs",
+    "release:github": "node scripts/release-github.cjs",
+    "release:verify": "node scripts/verify-github-release.cjs",
+    "public:check": "node scripts/check-public-clean.cjs",
+    "postinstall": "electron-builder install-app-deps"
+  },
+  "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "@mediapipe/tasks-vision": "^0.10.35",
+    "@volcengine/tos-sdk": "^2.9.1",
+    "@xyflow/react": "^12.10.0",
+    "bytenode": "^1.5.7",
+    "cors": "^2.8.5",
+    "electron-log": "^5.4.4",
+    "electron-updater": "^6.8.3",
+    "express": "^4.21.0",
+    "lucide-react": "^0.468.0",
+    "multer": "^2.0.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sharp": "^0.34.5",
+    "three": "^0.184.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.184.1",
+    "@vitejs/plugin-react": "^4.3.0",
+    "autoprefixer": "^10.4.0",
+    "concurrently": "^9.0.0",
+    "cross-env": "^7.0.3",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "7zip-bin": "^5.2.0",
+    "postcss": "^8.4.0",
+    "tailwindcss": "^3.4.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  },
+  "build": {
+    "appId": "cn.hz.wireless-canvas",
+    "productName": "HZ-WirelessCanvas",
+    "afterPack": "scripts/after-pack-set-icon.cjs",
+    "directories": {
+      "output": "dist_electron",
+      "buildResources": "electron/build-resources"
+    },
+    "compression": "store",
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/sharp/**/*",
+      "node_modules/@img/**/*"
+    ],
+    "files": [
+      "electron/main.cjs",
+      "electron/preload.cjs",
+      "electron/loader.cjs",
+      "electron/license.cjs",
+      "electron/license-public.pem",
+      "package.json",
+      "node_modules/**/*",
+      "!node_modules/electron/**/*",
+      "!node_modules/electron-builder/**/*",
+      "!node_modules/**/*.{md,markdown,ts,map,d.ts}",
+      "!node_modules/**/{test,tests,__tests__,docs,examples,example,sample,benchmark}/**",
+      "!**/*.{ipynb,log}",
+      "!**/.DS_Store",
+      "!backend/**/*",
+      "!src/**/*",
+      "!data/**/*",
+      "!input/**/*",
+      "!output/**/*",
+      "!thumbnails/**/*",
+      "!dist_electron/**/*",
+      "!build/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "features.json",
+        "to": "features.json"
+      },
+      {
+        "from": "build/backend-enc",
+        "to": "backend-enc",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "dist",
+        "to": "frontend",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "tools/runtime-archives",
+        "to": "tools/runtime-archives",
+        "filter": [
+          "remove-ai-watermarks-runtime.zip",
+          "parsehub-pythonlibs.zip",
+          "runtime-archives-manifest.json"
+        ]
+      },
+      {
+        "from": "tools/ffmpeg-runtime",
+        "to": "tools/ffmpeg",
+        "filter": [
+          "ffmpeg.exe",
+          "ffmpeg",
+          "README.md"
+        ]
+      },
+      {
+        "from": "tools/parsehub-bridge",
+        "to": "tools/parsehub-bridge",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "tools/figma-bridge",
+        "to": "tools/figma-bridge",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "huzheng0419",
+        "repo": "HZ-WirelessCanvas",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "icon": "electron/build-resources/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "installerIcon": "electron/build-resources/icon.ico",
+      "uninstallerIcon": "electron/build-resources/icon.ico",
+      "installerHeaderIcon": "electron/build-resources/icon.ico",
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "睿江数字",
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true
+    }
+  }
+}

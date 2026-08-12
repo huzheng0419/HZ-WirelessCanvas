@@ -1,0 +1,320 @@
+html[data-theme-visual="tech"][data-theme-mode="dark"] {
+  --tech-space-blue: color-mix(in srgb, var(--t8-accent, #7dd3fc) 70%, transparent);
+  --tech-space-pink: transparent;
+  --tech-node-edge-blue: color-mix(in srgb, var(--t8-accent, #7dd3fc) 84%, transparent);
+  --tech-node-edge-pink: transparent;
+  --tech-node-glow-blue: color-mix(in srgb, var(--t8-accent, #7dd3fc) 44%, transparent);
+  --tech-node-glow-pink: transparent;
+  --tech-node-surface: color-mix(in srgb, var(--t8-bg-node, rgba(9,11,22,0.9)) 86%, #050612);
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-app-shell {
+  background:
+    linear-gradient(180deg, #0a0a0a 0%, #050505 56%, #010101 100%) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-canvas-shell {
+  position: relative;
+  overflow: hidden;
+  background-color: #0a0a0a !important;
+  background-image: none !important;
+  background-repeat: repeat !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-canvas-shell::before {
+  content: none;
+  display: none;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-canvas-shell::after {
+  content: none;
+  display: none;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__renderer,
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__pane {
+  z-index: 1;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__background {
+  display: block !important;
+  background-color: transparent !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__background-pattern circle {
+  fill: rgba(236, 244, 255, 0.6) !important;
+  opacity: 0.75;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-node {
+  --t8-node-flow-dim: rgba(150, 164, 184, 0.28);
+  --t8-node-flow-strong: rgba(230, 238, 248, 0.96);
+  --t8-node-flow-shadow: rgba(190, 205, 225, 0.18);
+  position: relative;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.075), transparent 46%),
+    linear-gradient(110deg, transparent 0%, rgba(125,211,252,0.08) 50%, transparent 100%),
+    var(--tech-node-surface) !important;
+  border: none !important;
+  box-shadow:
+    0 4px 24px rgba(0,0,0,0.35),
+    inset 0 1px 0 rgba(255,255,255,0.08),
+    var(--t8-shadow-panel) !important;
+  color: var(--t8-text-main) !important;
+  border-radius: var(--t8-radius-node, 14px) !important;
+  isolation: isolate;
+  backdrop-filter: blur(20px) saturate(1.16);
+  -webkit-backdrop-filter: blur(20px) saturate(1.16);
+}
+
+/* Flowing light follows the visible node body, not the React Flow wrapper. */
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child::after,
+html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-node::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  z-index: 20;
+  border-radius: calc(var(--t8-radius-node, 14px) + 2px);
+  padding: 2px;
+  background: conic-gradient(
+    from var(--t8-node-border-angle, 0deg),
+    transparent 0deg,
+    transparent 42deg,
+    var(--t8-node-flow-dim) 58deg,
+    var(--t8-node-flow-strong) 76deg,
+    var(--t8-node-flow-dim) 96deg,
+    transparent 118deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  box-shadow: 0 0 10px var(--t8-node-flow-shadow);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-script-director-node {
+  --t8-node-flow-dim: rgba(194, 207, 226, 0.45);
+  --t8-node-flow-strong: rgba(255, 255, 255, 1);
+  --t8-node-flow-shadow: rgba(226, 232, 240, 0.34);
+  overflow: visible !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-script-director-node::after {
+  inset: -3px;
+  padding: 2px;
+  box-shadow:
+    0 0 12px rgba(226, 232, 240, 0.28),
+    0 0 22px rgba(125, 211, 252, 0.16);
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .rh-angle-v2-node {
+  --t8-node-flow-dim: rgba(20, 241, 200, 0.55);
+  --t8-node-flow-strong: rgba(20, 241, 200, 1);
+  --t8-node-flow-shadow: rgba(20, 241, 200, 0.45);
+  overflow: visible !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .rh-angle-v2-node::after {
+  inset: -8px;
+  padding: 8px;
+  border-radius: calc(var(--t8-radius-node, 14px) + 8px);
+  background: conic-gradient(
+    from var(--t8-node-border-angle, 0deg),
+    transparent 0deg,
+    transparent 5deg,
+    var(--t8-node-flow-dim) 20deg,
+    var(--t8-node-flow-strong) 45deg,
+    var(--t8-node-flow-dim) 70deg,
+    transparent 85deg,
+    transparent 360deg
+  );
+  box-shadow:
+    0 0 25px var(--t8-node-flow-shadow),
+    0 0 50px var(--t8-node-flow-shadow);
+}
+
+@property --t8-node-border-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes t8NodeBorderFlow {
+  from { --t8-node-border-angle: 0deg; }
+  to   { --t8-node-border-angle: 360deg; }
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__node.selected:not(.react-flow__node-groupBox) > div:first-child::after,
+html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-node.selected::after {
+  opacity: 1;
+  animation: t8NodeBorderFlow 2.4s linear infinite;
+}
+
+
+
+
+
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-node-header {
+  background:
+    linear-gradient(90deg, rgba(125,211,252,0.12), transparent 50%, rgba(125,211,252,0.12)),
+    var(--t8-bg-node-header) !important;
+  border-color: rgba(190,205,255,0.14) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__handle {
+  border-color: rgba(3,4,11,0.94) !important;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--t8-accent, #7dd3fc) 15%, transparent),
+    0 0 18px color-mix(in srgb, var(--t8-accent, #7dd3fc) 45%, transparent) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__handle.target {
+  background: var(--t8-secondary, #ff6fb1) !important;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--t8-secondary, #ff6fb1) 16%, transparent),
+    0 0 18px color-mix(in srgb, var(--t8-secondary, #ff6fb1) 42%, transparent) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--t8-edge, #94a3b8) 74%, var(--t8-accent, #7dd3fc)) !important;
+  stroke-width: 2.25px !important;
+  stroke-dasharray: none !important;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--t8-accent, #7dd3fc) 30%, transparent));
+}
+
+.t8-edge-flow-light {
+  stroke-dasharray: 15 60;
+  stroke-dashoffset: 0;
+  animation: edgeFlowLight 1.5s linear infinite;
+  opacity: 0.9;
+}
+
+@keyframes edgeFlowLight {
+  0% {
+    stroke-dashoffset: 75;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__edge.selected .react-flow__edge-path,
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__edge:hover .react-flow__edge-path {
+  stroke: var(--t8-edge-selected, #ff8ab8) !important;
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--t8-edge-selected, #ff8ab8) 58%, transparent));
+}
+
+
+/* Override React Flow default selection styling */
+html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__node.selected:not(.react-flow__node-groupBox) > div:first-child {
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+html[data-theme-visual="tech"] {
+  --t8-tech-icon-white: #ffffff;
+  --t8-tech-icon-tile-bg: rgba(255, 255, 255, 0.08);
+  --t8-tech-icon-tile-bg-hover: rgba(255, 255, 255, 0.13);
+  --t8-tech-icon-tile-border: rgba(255, 255, 255, 0.28);
+  --t8-tech-icon-tile-glow: rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme-visual="tech"] .t8-sidebar svg,
+html[data-theme-visual="tech"] .t8-sidebar-node svg,
+html[data-theme-visual="tech"] .t8-toolbar-button svg,
+html[data-theme-visual="tech"] .t8-mini-icon-button svg,
+html[data-theme-visual="tech"] .t8-btn svg,
+html[data-theme-visual="tech"] .t8-node svg,
+html[data-theme-visual="tech"] .t8-node-header svg,
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child svg,
+html[data-theme-visual="tech"] .t8-api-settings-modal svg {
+  color: var(--t8-tech-icon-white) !important;
+  stroke: var(--t8-tech-icon-white) !important;
+}
+
+html[data-theme-visual="tech"] .t8-sidebar svg[fill="currentColor"],
+html[data-theme-visual="tech"] .t8-sidebar-node svg[fill="currentColor"],
+html[data-theme-visual="tech"] .t8-toolbar-button svg[fill="currentColor"],
+html[data-theme-visual="tech"] .t8-mini-icon-button svg[fill="currentColor"],
+html[data-theme-visual="tech"] .t8-btn svg[fill="currentColor"],
+html[data-theme-visual="tech"] .t8-node svg[fill="currentColor"],
+html[data-theme-visual="tech"] .t8-node-header svg[fill="currentColor"],
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child svg[fill="currentColor"],
+html[data-theme-visual="tech"] .t8-api-settings-modal svg[fill="currentColor"] {
+  fill: var(--t8-tech-icon-white) !important;
+}
+
+html[data-theme-visual="tech"] .t8-sidebar-node {
+  --node-accent: rgba(255, 255, 255, 0.9) !important;
+}
+
+html[data-theme-visual="tech"] .t8-sidebar-node > span:first-child,
+html[data-theme-visual="tech"] .t8-node-header > div:first-child:has(> svg),
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child div[class*="w-6"][class*="h-6"]:has(> svg),
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child div[class*="w-7"][class*="h-7"]:has(> svg),
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child div[class*="w-8"][class*="h-8"]:has(> svg),
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child div[class*="w-9"][class*="h-9"]:has(> svg),
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child span[class*="w-6"][class*="h-6"]:has(> svg),
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child span[class*="w-7"][class*="h-7"]:has(> svg),
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child span[class*="w-8"][class*="h-8"]:has(> svg),
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child span[class*="w-9"][class*="h-9"]:has(> svg) {
+  background: var(--t8-tech-icon-tile-bg) !important;
+  border-color: var(--t8-tech-icon-tile-border) !important;
+  color: var(--t8-tech-icon-white) !important;
+  box-shadow:
+    inset 0 0 0 1px var(--t8-tech-icon-tile-border),
+    0 0 14px var(--t8-tech-icon-tile-glow) !important;
+}
+
+html[data-theme-visual="tech"] .t8-sidebar-node:hover > span:first-child,
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child div[class*="w-6"][class*="h-6"]:has(> svg):hover,
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child div[class*="w-7"][class*="h-7"]:has(> svg):hover,
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child div[class*="w-8"][class*="h-8"]:has(> svg):hover,
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child div[class*="w-9"][class*="h-9"]:has(> svg):hover,
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child span[class*="w-6"][class*="h-6"]:has(> svg):hover,
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child span[class*="w-7"][class*="h-7"]:has(> svg):hover,
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child span[class*="w-8"][class*="h-8"]:has(> svg):hover,
+html[data-theme-visual="tech"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child span[class*="w-9"][class*="h-9"]:has(> svg):hover {
+  background: var(--t8-tech-icon-tile-bg-hover) !important;
+}
+
+html[data-theme-visual="tech"] .t8-toolbar-button,
+html[data-theme-visual="tech"] .t8-mini-icon-button,
+html[data-theme-visual="tech"] .t8-btn {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+
+html[data-theme-visual="tech"] .t8-toolbar-button:hover,
+html[data-theme-visual="tech"] .t8-toolbar-button[aria-pressed="true"],
+html[data-theme-visual="tech"] .t8-toolbar-button[class*="bg-"],
+html[data-theme-visual="tech"] .t8-mini-icon-button:hover,
+html[data-theme-visual="tech"] .t8-mini-icon-button[class*="bg-"] {
+  background: var(--t8-tech-icon-tile-bg-hover) !important;
+  color: var(--t8-tech-icon-white) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-canvas-shell,
+  html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-canvas-shell::before {
+    animation: none !important;
+  }
+
+  html[data-theme-visual="tech"][data-theme-mode="dark"] .react-flow__node.selected:not(.react-flow__node-groupBox) > div:first-child::after,
+  html[data-theme-visual="tech"][data-theme-mode="dark"] .t8-node.selected::after {
+    animation: none !important;
+  }
+}

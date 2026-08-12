@@ -1,0 +1,432 @@
+/* Romantic comic visual skin: pastel panels, screentone dots, ribbons, lace, and sparkle accents. */
+
+html[data-theme-visual="romantic-comic"] {
+  --comic-pink: var(--t8-accent, #ffb7c5);
+  --comic-rose: #fecdd3;
+  --comic-lavender: var(--t8-secondary, #c4b5fd);
+  --comic-gold: #fde68a;
+  --comic-ink: var(--t8-text-main, #4a5568);
+  --comic-node-ink: #000000;
+  --comic-panel: var(--t8-bg-panel-elevated, #ffffff);
+  --comic-soft: color-mix(in srgb, var(--comic-pink) 16%, #ffffff);
+  --comic-line: color-mix(in srgb, var(--comic-pink) 48%, transparent);
+  --comic-glow: 0 12px 34px color-mix(in srgb, var(--comic-pink) 26%, transparent);
+}
+
+html[data-theme-visual="romantic-comic"] body,
+html[data-theme-visual="romantic-comic"] #root {
+  background: var(--t8-bg-app);
+  color: var(--comic-ink);
+  font-family: var(--t8-font-family);
+}
+
+html[data-theme-visual="romantic-comic"] .t8-app-shell {
+  background:
+    radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--comic-gold) 34%, transparent), transparent 24%),
+    radial-gradient(circle at 86% 12%, color-mix(in srgb, var(--comic-lavender) 22%, transparent), transparent 28%),
+    linear-gradient(180deg, var(--t8-bg-app), var(--t8-bg-canvas)) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-topbar,
+html[data-theme-visual="romantic-comic"] .t8-sidebar,
+html[data-theme-visual="romantic-comic"] .t8-panel,
+html[data-theme-visual="romantic-comic"] .t8-card,
+html[data-theme-visual="romantic-comic"] .t8-toolbar-panel,
+html[data-theme-visual="romantic-comic"] .react-flow__controls,
+html[data-theme-visual="romantic-comic"] .react-flow__minimap,
+html[data-theme-visual="romantic-comic"] .t8-context-menu,
+html[data-theme-visual="romantic-comic"] .t8-node-action-bar {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.72), transparent 58%),
+    var(--t8-bg-panel) !important;
+  border: 1px solid var(--comic-line) !important;
+  color: var(--comic-ink) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-topbar {
+  border-bottom: 2px solid color-mix(in srgb, var(--comic-pink) 34%, transparent) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-sidebar {
+  border-right: 2px solid color-mix(in srgb, var(--comic-pink) 24%, transparent) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-sidebar::before,
+html[data-theme-visual="romantic-comic"] .t8-canvas-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, var(--comic-pink) 0.8px, transparent 1px);
+  background-size: 10px 10px;
+  opacity: 0.14;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-canvas-shell {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 24% 18%, color-mix(in srgb, var(--comic-pink) 22%, transparent), transparent 28%),
+    radial-gradient(circle at 78% 24%, color-mix(in srgb, var(--comic-gold) 20%, transparent), transparent 24%),
+    linear-gradient(180deg, var(--t8-bg-canvas), #fffafd) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-canvas-shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 12% 22%, var(--comic-gold) 0 2px, transparent 3px),
+    radial-gradient(circle at 72% 18%, var(--comic-gold) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 84% 64%, var(--comic-gold) 0 2px, transparent 3px),
+    radial-gradient(circle at 36% 78%, var(--comic-pink) 0 1.5px, transparent 3px);
+  opacity: 0.5;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__background {
+  background: transparent !important;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__background-pattern circle {
+  fill: var(--t8-grid-dot) !important;
+  opacity: 0.38;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="romantic-comic"] .t8-node {
+  position: relative;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--comic-pink) 30%, transparent) 0.65px, transparent 0.9px) 0 0 / 9px 9px,
+    linear-gradient(180deg, rgba(255,255,255,0.86), rgba(255,245,247,0.96)),
+    var(--t8-bg-node) !important;
+  border: 2px solid color-mix(in srgb, var(--comic-pink) 36%, transparent) !important;
+  border-radius: var(--t8-radius-node) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+  color: var(--comic-node-ink) !important;
+  overflow: visible !important;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child::before,
+html[data-theme-visual="romantic-comic"] .t8-node::before,
+html[data-theme-visual="romantic-comic"] .t8-card::before {
+  content: "";
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  top: -5px;
+  height: 10px;
+  background-image:
+    radial-gradient(circle at 50% 100%, #ffffff 6px, transparent 6.5px),
+    radial-gradient(circle at 50% 100%, var(--comic-pink) 7px, transparent 7.5px);
+  background-size: 18px 10px;
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child::after,
+html[data-theme-visual="romantic-comic"] .t8-node::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--comic-gold);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--comic-gold) 18%, transparent), 0 0 16px var(--comic-gold);
+  pointer-events: none;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__node.selected:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="romantic-comic"] .t8-node:focus-within {
+  outline: 2px solid color-mix(in srgb, var(--comic-pink) 72%, #ffffff) !important;
+  outline-offset: 5px !important;
+  box-shadow:
+    var(--t8-shadow-panel),
+    0 0 0 8px color-mix(in srgb, var(--comic-pink) 16%, transparent),
+    0 0 26px color-mix(in srgb, var(--comic-gold) 24%, transparent) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-node-header,
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-b"] {
+  background:
+    linear-gradient(90deg, transparent 0 10px, color-mix(in srgb, var(--comic-pink) 22%, transparent) 10px calc(100% - 10px), transparent calc(100% - 10px)),
+    var(--t8-bg-node-header) !important;
+  border-color: color-mix(in srgb, var(--comic-pink) 30%, transparent) !important;
+  color: var(--comic-node-ink) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-input,
+html[data-theme-visual="romantic-comic"] .t8-select,
+html[data-theme-visual="romantic-comic"] .t8-textarea,
+html[data-theme-visual="romantic-comic"] input,
+html[data-theme-visual="romantic-comic"] textarea,
+html[data-theme-visual="romantic-comic"] select {
+  background: color-mix(in srgb, #ffffff 86%, var(--comic-pink) 14%) !important;
+  border: 1px solid color-mix(in srgb, var(--comic-pink) 38%, transparent) !important;
+  border-radius: var(--t8-radius-button) !important;
+  color: var(--comic-ink) !important;
+}
+
+html[data-theme-visual="romantic-comic"] input:focus,
+html[data-theme-visual="romantic-comic"] textarea:focus,
+html[data-theme-visual="romantic-comic"] select:focus,
+html[data-theme-visual="romantic-comic"] .t8-input:focus,
+html[data-theme-visual="romantic-comic"] .t8-select:focus,
+html[data-theme-visual="romantic-comic"] .t8-textarea:focus {
+  border-color: var(--t8-border-strong) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--comic-pink) 22%, transparent) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-image-v3-prompt-frame,
+html[data-theme-visual="romantic-comic"] .t8-image-v3-prompt,
+html[data-theme-visual="romantic-comic"] .t8-image-v4-prompt {
+  background: color-mix(in srgb, #ffffff 86%, var(--comic-pink) 14%) !important;
+  border-color: color-mix(in srgb, var(--comic-pink) 38%, transparent) !important;
+  color: #000000 !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-image-v3-prompt::before,
+html[data-theme-visual="romantic-comic"] .t8-image-v4-prompt::before {
+  color: color-mix(in srgb, #000000 44%, transparent) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-image-v3-prompt:focus,
+html[data-theme-visual="romantic-comic"] .t8-image-v4-prompt:focus {
+  border-color: var(--t8-border-strong) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--comic-pink) 22%, transparent) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-image-v4-toolbar-pop,
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop {
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--comic-pink) 24%, transparent) 0.6px, transparent 0.9px) 0 0 / 9px 9px,
+    linear-gradient(180deg, rgba(255,255,255,0.88), rgba(255,245,247,0.98)),
+    var(--t8-bg-node) !important;
+  border: 2px solid color-mix(in srgb, var(--comic-pink) 36%, transparent) !important;
+  color: #000000 !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-image-v4-toolbar-pop button,
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop button,
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop select {
+  background: color-mix(in srgb, #ffffff 86%, var(--comic-pink) 14%) !important;
+  border: 1px solid color-mix(in srgb, var(--comic-pink) 38%, transparent) !important;
+  color: #000000 !important;
+  box-shadow: none !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-image-v4-toolbar-pop button:hover,
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop button:hover,
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop select:focus {
+  border-color: var(--t8-border-strong) !important;
+  background: color-mix(in srgb, #ffffff 72%, var(--comic-pink) 28%) !important;
+  color: #000000 !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop .t8-image-v4-prompt,
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop [class*="bg-[#111]"],
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop [class*="bg-[#171717]"],
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop [class*="bg-[#181818]"],
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop [class*="bg-[#211"],
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop [class*="bg-[#2a2a2a]"],
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop [class*="bg-[#3a3120]"] {
+  background: color-mix(in srgb, #ffffff 86%, var(--comic-pink) 14%) !important;
+  border-color: color-mix(in srgb, var(--comic-pink) 38%, transparent) !important;
+  color: #000000 !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop [class*="text-[#"],
+html[data-theme-visual="romantic-comic"] .t8-image-v4-editor-pop [class*="text-white"],
+html[data-theme-visual="romantic-comic"] .t8-image-v4-toolbar-pop [class*="text-[#"],
+html[data-theme-visual="romantic-comic"] .t8-image-v4-toolbar-pop [class*="text-white"] {
+  color: #000000 !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node .t8-llm-main,
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node .t8-llm-chat-panel {
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--comic-pink) 24%, transparent) 0.6px, transparent 0.9px) 0 0 / 9px 9px,
+    linear-gradient(180deg, rgba(255,255,255,0.88), rgba(255,245,247,0.98)),
+    var(--t8-bg-node) !important;
+  border: 2px solid color-mix(in srgb, var(--comic-pink) 36%, transparent) !important;
+  color: #000000 !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node .t8-llm-header {
+  background:
+    linear-gradient(90deg, transparent 0 10px, color-mix(in srgb, var(--comic-pink) 22%, transparent) 10px calc(100% - 10px), transparent calc(100% - 10px)),
+    var(--t8-bg-node-header) !important;
+  border-color: color-mix(in srgb, var(--comic-pink) 30%, transparent) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node .t8-llm-icon {
+  background: color-mix(in srgb, #ffffff 78%, var(--comic-pink) 22%) !important;
+  color: #d84d74 !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--comic-pink) 48%, transparent) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node :where(div, span, label, button, textarea, input, select) {
+  color: #000000 !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node :where(textarea, input, select, [contenteditable="true"]),
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node .llm-chat-message,
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node [class*="bg-white/"],
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node [class*="bg-white["],
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node [class*="bg-emerald"],
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node [class*="bg-fuchsia"],
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node [class*="bg-sky"] {
+  background: color-mix(in srgb, #ffffff 86%, var(--comic-pink) 14%) !important;
+  border-color: color-mix(in srgb, var(--comic-pink) 38%, transparent) !important;
+  color: #000000 !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node [class*="border-white/"],
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node [class*="border-emerald"],
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node [class*="border-fuchsia"],
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node [class*="border-sky"] {
+  border-color: color-mix(in srgb, var(--comic-pink) 38%, transparent) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node button:hover,
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node .llm-chat-message:hover {
+  background: color-mix(in srgb, #ffffff 72%, var(--comic-pink) 28%) !important;
+  border-color: var(--t8-border-strong) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-llm-shortfilm-node ::placeholder {
+  color: color-mix(in srgb, #000000 44%, transparent) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child :where(p, span, div, label, h1, h2, h3, h4, h5, h6, strong, em, small, textarea, input, select),
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child [class~="text-white"],
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child [class*="text-white/"],
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child [class*="text-zinc-"],
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child [class*="text-slate-"],
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child [class*="text-neutral-"] {
+  color: var(--comic-node-ink) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-btn,
+html[data-theme-visual="romantic-comic"] button:not(.react-flow__edge button),
+html[data-theme-visual="romantic-comic"] .react-flow__controls-button,
+html[data-theme-visual="romantic-comic"] .t8-theme-music-toggle {
+  background: color-mix(in srgb, #ffffff 82%, var(--comic-pink) 18%) !important;
+  border: 1px solid color-mix(in srgb, var(--comic-pink) 42%, transparent) !important;
+  border-radius: var(--t8-radius-button) !important;
+  color: var(--comic-ink) !important;
+  box-shadow: none !important;
+  transition: transform 180ms ease, box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-btn:hover,
+html[data-theme-visual="romantic-comic"] button:not(.react-flow__edge button):hover,
+html[data-theme-visual="romantic-comic"] .react-flow__controls-button:hover,
+html[data-theme-visual="romantic-comic"] .t8-theme-music-toggle:hover {
+  background: color-mix(in srgb, #ffffff 68%, var(--comic-pink) 32%) !important;
+  border-color: var(--t8-border-strong) !important;
+  box-shadow: var(--t8-shadow-button) !important;
+  transform: scale(1.03);
+}
+
+html[data-theme-visual="romantic-comic"] .t8-btn-primary,
+html[data-theme-visual="romantic-comic"] .t8-theme-music-toggle.is-playing,
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-emerald"],
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-blue"],
+html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-purple"] {
+  background: linear-gradient(180deg, var(--t8-accent-hover), var(--t8-accent)) !important;
+  border-color: color-mix(in srgb, var(--comic-pink) 72%, transparent) !important;
+  color: var(--t8-accent-text) !important;
+  box-shadow: var(--t8-shadow-button) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-chip {
+  background: color-mix(in srgb, #ffffff 78%, var(--comic-rose) 22%) !important;
+  border: 1px solid color-mix(in srgb, var(--comic-pink) 30%, transparent) !important;
+  color: var(--comic-ink) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-sidebar-node {
+  border: 1px solid transparent !important;
+  border-radius: 14px !important;
+  color: var(--comic-ink) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-sidebar-node:hover,
+html[data-theme-visual="romantic-comic"] .t8-sidebar-node:focus-visible {
+  background: color-mix(in srgb, var(--comic-pink) 20%, #ffffff) !important;
+  border-color: color-mix(in srgb, var(--comic-pink) 42%, transparent) !important;
+  box-shadow: var(--comic-glow) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__handle {
+  width: 14px !important;
+  height: 14px !important;
+  background: var(--comic-pink) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--comic-pink) 18%, transparent), 0 0 12px color-mix(in srgb, var(--comic-pink) 46%, transparent) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__handle.target {
+  background: var(--comic-lavender) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__edge-path {
+  stroke: var(--t8-edge) !important;
+  stroke-width: 2.4px !important;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__edge.selected .react-flow__edge-path,
+html[data-theme-visual="romantic-comic"] .react-flow__edge:hover .react-flow__edge-path {
+  stroke: var(--t8-edge-selected) !important;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--t8-edge-selected) 42%, transparent));
+}
+
+html[data-theme-visual="romantic-comic"] .t8-group-box {
+  background: color-mix(in srgb, var(--comic-pink) 10%, transparent) !important;
+  border: 2px dashed color-mix(in srgb, var(--comic-pink) 48%, transparent) !important;
+  border-radius: 20px !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #ffffff 72%, transparent), var(--comic-glow) !important;
+}
+
+html[data-theme-visual="romantic-comic"] .react-flow__selection,
+html[data-theme-visual="romantic-comic"] .react-flow__nodesselection-rect {
+  background: color-mix(in srgb, var(--comic-pink) 18%, transparent) !important;
+  border: 1px dashed var(--t8-selection-border) !important;
+}
+
+.t8-theme-preview[data-theme-visual="romantic-comic"] {
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--comic-pink, #ffb7c5) 28%, transparent) 0.7px, transparent 1px) 0 0 / 9px 9px,
+    var(--t8-bg-canvas) !important;
+}
+
+.t8-theme-preview[data-theme-visual="romantic-comic"] .t8-panel,
+.t8-theme-preview[data-theme-visual="romantic-comic"] .t8-node {
+  border: 2px solid color-mix(in srgb, var(--t8-accent) 34%, transparent) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme-visual="romantic-comic"] .t8-btn,
+  html[data-theme-visual="romantic-comic"] button,
+  html[data-theme-visual="romantic-comic"] .t8-sidebar-node {
+    transition-duration: 0.01ms !important;
+  }
+
+  html[data-theme-visual="romantic-comic"] .t8-btn:hover,
+  html[data-theme-visual="romantic-comic"] button:hover {
+    transform: none !important;
+  }
+}

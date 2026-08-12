@@ -1,0 +1,690 @@
+/*
+ * RH visual skin
+ * RunningHub-inspired workspace layer: black/green contrast, clean cards,
+ * cloud workflow grid, and restrained neon feedback.
+ */
+
+html[data-theme-visual="rh"] {
+  --rh-bg: var(--t8-bg-app);
+  --rh-panel: var(--t8-bg-panel);
+  --rh-card: var(--t8-bg-panel-elevated);
+  --rh-muted: var(--t8-bg-panel-muted);
+  --rh-lime: var(--t8-accent);
+  --rh-lime-soft: color-mix(in srgb, var(--t8-accent) 18%, transparent);
+  --rh-lime-line: color-mix(in srgb, var(--t8-accent) 34%, transparent);
+  --rh-cyan: var(--t8-secondary);
+  --rh-card-border: color-mix(in srgb, var(--t8-accent) 14%, transparent);
+  --rh-card-shadow: 0 18px 54px color-mix(in srgb, #000 44%, transparent);
+  --rh-control-bg: color-mix(in srgb, var(--t8-bg-panel-elevated) 82%, var(--t8-accent) 18%);
+  --rh-control-bg-hover: color-mix(in srgb, var(--t8-bg-panel-elevated) 70%, var(--t8-accent) 30%);
+  --rh-control-active: linear-gradient(135deg, color-mix(in srgb, var(--t8-accent) 82%, #ffffff 8%), var(--t8-secondary));
+  --rh-icon-bg: color-mix(in srgb, var(--t8-bg-panel-elevated) 62%, var(--t8-accent) 18%);
+  --rh-ring: 0 0 0 3px color-mix(in srgb, var(--t8-accent) 24%, transparent);
+  --t8-cut-cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24' fill='none' stroke='%23a6ff3d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M8 12H3'/><path d='M21 12h-5'/><path d='M10 7l4 10'/><path d='M14 7l-4 10'/><circle cx='12' cy='12' r='2.2' fill='%2326d9a4'/></svg>") 14 14, crosshair;
+  --t8-cut-color: var(--rh-lime);
+  --t8-cut-track: color-mix(in srgb, var(--rh-lime) 86%, transparent);
+  --t8-cut-button-bg: var(--rh-card);
+  --t8-cut-button-fg: var(--rh-lime);
+  --t8-cut-button-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M8 5h4v3h-2v3H7v2h3v3h2v3H8v-3H5v-3H2v-2h3V8h3V5Zm8 0h-4v3h2v3h3v2h-3v3h-2v3h4v-3h3v-3h3v-2h-3V8h-3V5Z'/></svg>");
+}
+
+html[data-theme-visual="rh"][data-theme-mode="light"] {
+  --rh-card-shadow: 0 16px 42px rgba(23, 52, 28, 0.13);
+}
+
+html[data-theme-visual="rh"] body,
+html[data-theme-visual="rh"] #root {
+  background: var(--rh-bg);
+  color: var(--t8-text-main);
+  font-family: var(--t8-font-family);
+}
+
+html[data-theme-visual="rh"] .t8-app-shell {
+  background:
+    radial-gradient(circle at 18% 8%, color-mix(in srgb, var(--rh-lime) 11%, transparent), transparent 28%),
+    radial-gradient(circle at 78% 16%, color-mix(in srgb, var(--rh-cyan) 9%, transparent), transparent 30%),
+    linear-gradient(180deg, var(--t8-bg-app), var(--t8-bg-canvas)) !important;
+}
+
+html[data-theme-visual="rh"] .t8-topbar {
+  min-height: 50px;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--rh-panel) 92%, var(--rh-lime) 8%), var(--rh-panel)) !important;
+  border-bottom: 1px solid var(--rh-card-border) !important;
+  box-shadow: 0 8px 34px color-mix(in srgb, #000 28%, transparent);
+}
+
+html[data-theme-visual="rh"] .t8-rh-brand__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 65% 30%, #ffffff 0 3px, transparent 4px),
+    linear-gradient(135deg, var(--rh-lime), var(--rh-cyan));
+  color: #041006;
+  box-shadow: 0 0 22px color-mix(in srgb, var(--rh-lime) 30%, transparent);
+}
+
+html[data-theme-visual="rh"] .t8-rh-brand__title {
+  color: var(--t8-text-main);
+  letter-spacing: 0;
+}
+
+html[data-theme-visual="rh"] .t8-rh-brand__sub {
+  color: var(--rh-lime);
+}
+
+html[data-theme-visual="rh"] .t8-topbar button,
+html[data-theme-visual="rh"] .t8-topbar .px-btn,
+html[data-theme-visual="rh"] .t8-topbar .t8-btn {
+  border-color: var(--rh-card-border) !important;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--rh-card) 94%, var(--rh-lime) 6%), var(--rh-card)) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme-visual="rh"] .t8-topbar button:hover,
+html[data-theme-visual="rh"] .t8-topbar .t8-btn:hover {
+  border-color: var(--rh-lime-line) !important;
+  color: var(--rh-lime) !important;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--rh-lime) 18%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .t8-sidebar {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--rh-card) 95%, var(--rh-lime) 5%), var(--rh-panel)) !important;
+  border-right: 1px solid var(--rh-card-border) !important;
+  box-shadow: 8px 0 30px color-mix(in srgb, #000 24%, transparent);
+}
+
+html[data-theme-visual="rh"] .t8-sidebar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.48;
+  background-image:
+    linear-gradient(90deg, transparent 0 29px, var(--rh-card-border) 30px),
+    linear-gradient(180deg, transparent 0 29px, var(--rh-card-border) 30px);
+  background-size: 30px 30px;
+  mask-image: linear-gradient(180deg, #000, transparent 68%);
+}
+
+html[data-theme-visual="rh"] .t8-sidebar > * {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-theme-visual="rh"] .t8-sidebar input {
+  background: color-mix(in srgb, var(--rh-card) 92%, transparent) !important;
+  border: 1px solid var(--rh-card-border) !important;
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="rh"] .t8-sidebar-node,
+html[data-theme-visual="rh"] .t8-sidebar .px-row {
+  border: 1px solid transparent !important;
+  border-radius: 12px !important;
+}
+
+html[data-theme-visual="rh"] .t8-sidebar-node:hover,
+html[data-theme-visual="rh"] .t8-sidebar .px-row:hover,
+html[data-theme-visual="rh"] .t8-sidebar .px-row.is-active {
+  background: var(--rh-lime-soft) !important;
+  border-color: var(--rh-card-border) !important;
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="rh"] .t8-sidebar .px-group-title {
+  padding: 5px 8px !important;
+  border-radius: 10px !important;
+  background: transparent !important;
+  color: var(--rh-lime) !important;
+  letter-spacing: 0;
+}
+
+html[data-theme-visual="rh"] .t8-canvas-shell {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--rh-lime) 8%, transparent), transparent 30%),
+    var(--t8-bg-canvas) !important;
+}
+
+html[data-theme-visual="rh"] .t8-canvas-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, var(--t8-grid-dot) 1.2px, transparent 1.4px),
+    linear-gradient(90deg, transparent 0 58px, color-mix(in srgb, var(--rh-lime) 10%, transparent) 59px 60px),
+    linear-gradient(180deg, transparent 0 58px, color-mix(in srgb, var(--rh-lime) 10%, transparent) 59px 60px);
+  background-size: 20px 20px, 60px 60px, 60px 60px;
+  opacity: 0.92;
+}
+
+html[data-theme-visual="rh"] .react-flow {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-theme-visual="rh"] .react-flow__background {
+  background: transparent !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__background-pattern circle {
+  fill: var(--t8-grid-dot) !important;
+  opacity: 0.65;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="rh"] .t8-node,
+html[data-theme-visual="rh"] .t8-card,
+html[data-theme-visual="rh"] .t8-panel {
+  position: relative;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--rh-card) 94%, var(--rh-lime) 6%), var(--rh-card)) !important;
+  border: 1px solid var(--rh-card-border) !important;
+  border-radius: var(--t8-radius-node) !important;
+  box-shadow: var(--rh-card-shadow) !important;
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child::before,
+html[data-theme-visual="rh"] .t8-node::before,
+html[data-theme-visual="rh"] .t8-card::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--rh-lime), var(--rh-cyan), transparent);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+html[data-theme-visual="rh"] .react-flow__node.selected:not(.react-flow__node-groupBox) > div:first-child {
+  outline: 1px solid var(--rh-lime) !important;
+  outline-offset: 5px !important;
+  box-shadow:
+    var(--rh-card-shadow),
+    0 0 0 7px color-mix(in srgb, var(--rh-lime) 12%, transparent),
+    0 0 34px color-mix(in srgb, var(--rh-lime) 22%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"],
+html[data-theme-visual="rh"] .react-flow__node.selected:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] {
+  --rh-duck-red: #ff345f;
+  border-color: var(--rh-duck-red) !important;
+  outline-color: var(--rh-duck-red) !important;
+  box-shadow:
+    var(--rh-card-shadow),
+    0 0 0 5px color-mix(in srgb, var(--rh-duck-red) 18%, transparent),
+    0 0 34px color-mix(in srgb, var(--rh-duck-red) 34%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"]::before,
+html[data-theme-visual="rh"] .react-flow__node.selected:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"]::before {
+  background: linear-gradient(90deg, transparent, #ff345f, #ff6b8a, transparent) !important;
+  opacity: 0.92 !important;
+}
+
+/*
+ * RH internal-control adapter
+ * Many legacy nodes still use type-coded Tailwind colors or inline styles
+ * for header badges and buttons. A theme skin must normalize those small
+ * controls here so future templates do not need per-node business edits.
+ */
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class~="w-6"][class~="h-6"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class~="w-7"][class~="h-7"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class~="w-8"][class~="h-8"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class~="h-7"][class~="w-7"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class~="h-8"][class~="w-8"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [style*="width: 24px"][style*="height: 24px"][style*="justify-content: center"] {
+  background: var(--rh-icon-bg) !important;
+  color: var(--rh-lime) !important;
+  border: 1px solid var(--rh-lime-line) !important;
+  border-radius: 9px !important;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--rh-lime) 11%, transparent),
+    0 0 16px color-mix(in srgb, var(--rh-lime) 16%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class~="w-6"][class~="h-6"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class~="w-7"][class~="h-7"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class~="w-8"][class~="h-8"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class~="h-7"][class~="w-7"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class~="h-8"][class~="w-8"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [style*="width: 24px"][style*="height: 24px"][style*="justify-content: center"] svg {
+  color: var(--rh-lime) !important;
+  stroke: currentColor !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) button:not(.react-flow__controls-button):not([class*="text-red"]):not([class*="bg-red"]):not([title*="删除"]):not([aria-label*="删除"]) {
+  background: var(--rh-control-bg) !important;
+  border: 1px solid var(--rh-card-border) !important;
+  color: var(--t8-text-main) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) button:not(.react-flow__controls-button):not([class*="text-red"]):not([class*="bg-red"]):not([title*="删除"]):not([aria-label*="删除"]):hover {
+  background: var(--rh-control-bg-hover) !important;
+  border-color: var(--rh-lime-line) !important;
+  color: var(--rh-lime) !important;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--rh-lime) 16%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) button:not(.react-flow__controls-button)[class*="bg-"]:not([class*="bg-white"]):not([class*="bg-black"]):not([class*="bg-zinc"]):not([class*="bg-red"]) {
+  background: var(--rh-control-active) !important;
+  border-color: color-mix(in srgb, var(--rh-lime) 46%, transparent) !important;
+  color: var(--t8-accent-text) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) button:disabled {
+  opacity: 0.48 !important;
+  cursor: not-allowed !important;
+  filter: saturate(0.75);
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) input[type="checkbox"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) input[type="radio"] {
+  accent-color: var(--rh-lime) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-cyan"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-violet"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-purple"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-amber"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-orange"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-rose"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-sky"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-blue"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-emerald"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-green"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-fuchsia"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-pink"] {
+  color: var(--rh-lime) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-cyan"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-violet"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-purple"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-amber"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-orange"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-rose"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-sky"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-blue"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-emerald"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-green"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-fuchsia"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-pink"] {
+  border-color: var(--rh-lime-line) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-cyan"]:not(button),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-violet"]:not(button),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-purple"]:not(button),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-amber"]:not(button),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-orange"]:not(button),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-rose"]:not(button),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-sky"]:not(button),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-blue"]:not(button),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-emerald"]:not(button),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-green"]:not(button),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-fuchsia"]:not(button),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-pink"]:not(button) {
+  background-color: var(--rh-lime-soft) !important;
+}
+
+html[data-theme-visual="rh"] .t8-node-header {
+  background: color-mix(in srgb, var(--t8-bg-node-header) 88%, var(--rh-lime) 12%) !important;
+  border-bottom: 1px solid var(--rh-card-border) !important;
+}
+
+html[data-theme-visual="rh"] .t8-group-box {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--rh-card) 58%, transparent), color-mix(in srgb, var(--rh-panel) 44%, transparent)) !important;
+  border: 1px dashed var(--rh-lime-line) !important;
+  border-radius: 18px !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rh-lime) 8%, transparent), 0 18px 46px rgba(0, 0, 0, 0.18) !important;
+  pointer-events: none;
+}
+
+html[data-theme-visual="rh"] .t8-group-box > .react-flow__handle {
+  pointer-events: all;
+}
+
+html[data-theme-visual="rh"] .t8-group-box .t8-group-box__header {
+  pointer-events: auto;
+}
+
+html[data-theme-visual="rh"] .t8-group-box button {
+  pointer-events: auto;
+}
+
+html[data-theme-visual="rh"] .t8-group-box input {
+  pointer-events: auto;
+}
+
+html[data-theme-visual="rh"] .t8-group-box::before {
+  content: "RH";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 72px;
+  line-height: 1;
+  font-weight: 900;
+  color: var(--rh-lime);
+  opacity: 0.055;
+  pointer-events: none;
+}
+
+html[data-theme-visual="rh"] .react-flow__handle {
+  width: 15px !important;
+  height: 15px !important;
+  border: 2px solid var(--t8-bg-canvas) !important;
+  border-radius: 999px !important;
+  background: var(--rh-lime) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--rh-lime) 16%, transparent), 0 0 18px color-mix(in srgb, var(--rh-lime) 34%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__handle.target {
+  background: var(--rh-cyan) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--rh-cyan) 16%, transparent), 0 0 18px color-mix(in srgb, var(--rh-cyan) 34%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--t8-edge) 78%, var(--rh-lime)) !important;
+  stroke-width: 2.3px !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__edge.selected .react-flow__edge-path,
+html[data-theme-visual="rh"] .react-flow__edge:hover .react-flow__edge-path {
+  stroke: var(--rh-lime) !important;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--rh-lime) 58%, transparent));
+}
+
+html[data-theme-visual="rh"] .t8-input,
+html[data-theme-visual="rh"] .t8-select,
+html[data-theme-visual="rh"] .t8-textarea,
+html[data-theme-visual="rh"] .react-flow__node input,
+html[data-theme-visual="rh"] .react-flow__node textarea,
+html[data-theme-visual="rh"] .react-flow__node select {
+  background: color-mix(in srgb, var(--rh-card) 92%, #000 8%) !important;
+  border: 1px solid var(--rh-card-border) !important;
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="rh"] .t8-input:focus,
+html[data-theme-visual="rh"] .t8-select:focus,
+html[data-theme-visual="rh"] .t8-textarea:focus,
+html[data-theme-visual="rh"] .react-flow__node input:focus,
+html[data-theme-visual="rh"] .react-flow__node textarea:focus,
+html[data-theme-visual="rh"] .react-flow__node select:focus {
+  border-color: var(--rh-lime-line) !important;
+  box-shadow: var(--rh-ring) !important;
+}
+
+html[data-theme-visual="rh"] .t8-btn {
+  border-color: var(--rh-card-border) !important;
+  background: color-mix(in srgb, var(--rh-card) 90%, var(--rh-lime) 10%) !important;
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="rh"] .t8-btn:hover {
+  border-color: var(--rh-lime-line) !important;
+  color: var(--rh-lime) !important;
+  transform: translateY(-1px);
+}
+
+html[data-theme-visual="rh"] .t8-btn-primary {
+  background: linear-gradient(135deg, var(--rh-lime), var(--rh-cyan)) !important;
+  border-color: color-mix(in srgb, var(--rh-lime) 56%, transparent) !important;
+  color: var(--t8-accent-text) !important;
+  box-shadow: var(--t8-shadow-button) !important;
+}
+
+html[data-theme-visual="rh"] .t8-chip {
+  background: var(--rh-lime-soft) !important;
+  border-color: var(--rh-card-border) !important;
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="rh"] .t8-canvas-toolbar {
+  right: 14px !important;
+  top: 14px !important;
+}
+
+html[data-theme-visual="rh"] .t8-toolbar-panel,
+html[data-theme-visual="rh"] .react-flow__controls,
+html[data-theme-visual="rh"] .react-flow__minimap {
+  background: color-mix(in srgb, var(--rh-card) 88%, transparent) !important;
+  border: 1px solid var(--rh-card-border) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--rh-card-shadow) !important;
+  backdrop-filter: blur(14px);
+}
+
+html[data-theme-visual="rh"] .t8-toolbar-button,
+html[data-theme-visual="rh"] .react-flow__controls-button {
+  color: var(--t8-text-muted) !important;
+  background: transparent !important;
+}
+
+html[data-theme-visual="rh"] .t8-toolbar-button:hover,
+html[data-theme-visual="rh"] .react-flow__controls-button:hover {
+  color: var(--rh-lime) !important;
+  background: var(--rh-lime-soft) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__minimap {
+  width: 168px !important;
+  height: 116px !important;
+  overflow: hidden !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__minimap::before {
+  content: "RUNNING MAP";
+  position: absolute;
+  left: 10px;
+  top: 8px;
+  z-index: 2;
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--rh-lime);
+  letter-spacing: 0.08em;
+  pointer-events: none;
+}
+
+html[data-theme-visual="rh"] .react-flow__minimap-mask {
+  fill: color-mix(in srgb, var(--rh-lime) 18%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__minimap-node {
+  fill: var(--rh-lime) !important;
+  stroke: transparent !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__selection,
+html[data-theme-visual="rh"] .react-flow__nodesselection-rect {
+  background: color-mix(in srgb, var(--rh-lime) 13%, transparent) !important;
+  border: 1px dashed var(--rh-lime) !important;
+}
+
+html[data-theme-visual="rh"] .t8-theme-music-toggle {
+  background: color-mix(in srgb, var(--rh-card) 88%, transparent) !important;
+  border-color: var(--rh-card-border) !important;
+  color: var(--rh-lime) !important;
+  box-shadow: var(--rh-card-shadow) !important;
+}
+
+html[data-theme-visual="rh"] .t8-theme-music-toggle.is-playing {
+  background: linear-gradient(135deg, var(--rh-lime), var(--rh-cyan)) !important;
+  color: var(--t8-accent-text) !important;
+}
+
+.t8-theme-preview[data-theme-visual="rh"] {
+  --rh-lime: var(--t8-accent);
+  --rh-cyan: var(--t8-secondary);
+  --rh-card: var(--t8-bg-panel-elevated);
+  --rh-card-border: color-mix(in srgb, var(--t8-accent) 16%, transparent);
+  background:
+    radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--rh-lime) 12%, transparent), transparent 38%),
+    var(--t8-bg-canvas) !important;
+}
+
+.t8-theme-preview[data-theme-visual="rh"] .t8-panel,
+.t8-theme-preview[data-theme-visual="rh"] .t8-node {
+  border: 1px solid var(--rh-card-border) !important;
+  box-shadow: 0 14px 34px color-mix(in srgb, #000 22%, transparent) !important;
+}
+
+.t8-theme-preview[data-theme-visual="rh"] .t8-node::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--rh-lime), var(--rh-cyan), transparent);
+}
+
+/*
+ * RH hidden duck decode mode.
+ * Keep this block after the generic RH adapters: those adapters intentionally
+ * normalize legacy controls to lime, while hidden decode must switch the whole
+ * upload/output affordance to red only when the explicit data flag is present.
+ */
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"],
+html[data-theme-visual="rh"] .react-flow__node.selected:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"],
+html[data-theme-visual="rh"] .react-flow__node.selected:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"],
+html[data-theme-visual="rh"] [data-rh-duck-output-frame="true"] {
+  --rh-duck-red: #ff345f;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--rh-card) 90%, var(--rh-duck-red) 10%), var(--rh-card)) !important;
+  border-color: color-mix(in srgb, var(--rh-duck-red) 82%, transparent) !important;
+  outline: 1px solid var(--rh-duck-red) !important;
+  outline-offset: 5px !important;
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.42),
+    0 0 0 5px color-mix(in srgb, var(--rh-duck-red) 18%, transparent),
+    0 0 34px color-mix(in srgb, var(--rh-duck-red) 34%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"]::before,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"]::before {
+  background: linear-gradient(90deg, transparent, #ff345f, #ff6b8a, transparent) !important;
+  opacity: 0.94 !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] .react-flow__handle,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] .react-flow__handle {
+  background: var(--rh-duck-red) !important;
+  border-color: var(--t8-bg-canvas) !important;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--rh-duck-red) 18%, transparent),
+    0 0 20px color-mix(in srgb, var(--rh-duck-red) 44%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] [class~="w-6"][class~="h-6"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] [class~="w-6"][class~="h-6"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] [class~="w-7"][class~="h-7"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] [class~="w-7"][class~="h-7"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] [class~="w-8"][class~="h-8"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] [class~="w-8"][class~="h-8"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] [style*="width: 24px"][style*="height: 24px"][style*="justify-content: center"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] [style*="width: 24px"][style*="height: 24px"][style*="justify-content: center"] {
+  background: color-mix(in srgb, var(--rh-duck-red) 18%, var(--rh-card)) !important;
+  border-color: color-mix(in srgb, var(--rh-duck-red) 60%, transparent) !important;
+  color: var(--rh-duck-red) !important;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--rh-duck-red) 18%, transparent),
+    0 0 16px color-mix(in srgb, var(--rh-duck-red) 22%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] [class~="w-6"][class~="h-6"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] [class~="w-6"][class~="h-6"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] [class~="w-7"][class~="h-7"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] [class~="w-7"][class~="h-7"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] [class~="w-8"][class~="h-8"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] [class~="w-8"][class~="h-8"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] [style*="width: 24px"][style*="height: 24px"][style*="justify-content: center"] svg,
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] [style*="width: 24px"][style*="height: 24px"][style*="justify-content: center"] svg {
+  color: var(--rh-duck-red) !important;
+  stroke: currentColor !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] button:not(.react-flow__controls-button):not([class*="text-red"]):not([class*="bg-red"]):not([title*="删除"]):not([aria-label*="删除"]),
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] button:not(.react-flow__controls-button):not([class*="text-red"]):not([class*="bg-red"]):not([title*="删除"]):not([aria-label*="删除"]) {
+  background: color-mix(in srgb, var(--rh-duck-red) 16%, var(--rh-card)) !important;
+  border-color: color-mix(in srgb, var(--rh-duck-red) 56%, transparent) !important;
+  color: color-mix(in srgb, var(--rh-duck-red) 86%, #fff 14%) !important;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--rh-duck-red) 18%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] [class*="text-green"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-mode="true"] [class*="text-emerald"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] [class*="text-green"],
+html[data-theme-visual="rh"] .react-flow__node:not(.react-flow__node-groupBox) > [data-rh-duck-output="true"] [class*="text-emerald"] {
+  color: var(--rh-duck-red) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node.selected:not(.react-flow__node-groupBox):has(> [data-rh-duck-mode="true"]) > div:first-child,
+html[data-theme-visual="rh"] .react-flow__node.selected:not(.react-flow__node-groupBox):has(> [data-rh-duck-output="true"]) > div:first-child {
+  --rh-duck-red: #ff345f;
+  outline: 1px solid var(--rh-duck-red) !important;
+  outline-offset: 5px !important;
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.42),
+    0 0 0 7px color-mix(in srgb, var(--rh-duck-red) 18%, transparent),
+    0 0 36px color-mix(in srgb, var(--rh-duck-red) 38%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__node.selected:not(.react-flow__node-groupBox):has(> [data-rh-duck-mode="true"]) .react-flow__resize-control.handle.t8-resize-handle,
+html[data-theme-visual="rh"] .react-flow__node.selected:not(.react-flow__node-groupBox):has(> [data-rh-duck-output="true"]) .react-flow__resize-control.handle.t8-resize-handle {
+  --rh-duck-red: #ff345f;
+  --t8-resize-accent: var(--rh-duck-red) !important;
+  border-color: var(--rh-duck-red) !important;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    0 0 14px color-mix(in srgb, var(--rh-duck-red) 42%, transparent) !important;
+}
+
+html[data-theme-visual="rh"] .react-flow__edge.rh-duck-edge .react-flow__edge-path,
+html[data-theme-visual="rh"] .react-flow__edge-path.rh-duck-edge,
+html[data-theme-visual="rh"] .react-flow__edge.selected.rh-duck-edge .react-flow__edge-path,
+html[data-theme-visual="rh"] .react-flow__edge.rh-duck-edge:hover .react-flow__edge-path {
+  --rh-duck-red: #ff345f;
+  stroke: var(--rh-duck-red) !important;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--rh-duck-red) 62%, transparent)) !important;
+}
+
+html[data-theme-visual="rh"] .t8-context-menu {
+  --t8-context-menu-bg: color-mix(in srgb, var(--rh-card, #102310) 96%, transparent);
+  --t8-context-menu-border: 1px solid color-mix(in srgb, var(--rh-lime, #9cff4d) 32%, transparent);
+  --t8-context-menu-radius: 14px;
+  --t8-context-menu-shadow: 0 16px 42px rgba(0, 0, 0, 0.48), 0 0 22px color-mix(in srgb, var(--rh-lime, #9cff4d) 10%, transparent);
+  --t8-context-menu-header-bg: color-mix(in srgb, var(--rh-lime, #9cff4d) 16%, var(--rh-card, #102310));
+  --t8-context-menu-header-text: var(--t8-text-main, #f4ffe8);
+  --t8-context-menu-item-text: var(--t8-text-main, #f4ffe8);
+  --t8-context-menu-item-hover: color-mix(in srgb, var(--rh-lime, #9cff4d) 16%, transparent);
+  --t8-context-menu-divider: 1px solid color-mix(in srgb, var(--rh-lime, #9cff4d) 18%, transparent);
+}
+
+html[data-theme-visual="rh"] .t8-node-action-bar {
+  --t8-actionbar-bg: color-mix(in srgb, var(--rh-card, #102310) 94%, transparent);
+  --t8-actionbar-border: 1px solid color-mix(in srgb, var(--rh-lime, #9cff4d) 40%, transparent);
+  --t8-actionbar-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), 0 0 18px color-mix(in srgb, var(--rh-lime, #9cff4d) 14%, transparent);
+}

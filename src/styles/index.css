@@ -1,0 +1,2322 @@
+/* 科技�?/ RH 风格主题 - @import 必须置顶 */
+@import './theme-core.css';
+@import './theme-rh.css';
+@import './theme-fluent.css';
+@import './theme-romantic-comic.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html[data-theme-visual] .react-flow__node.selected:not(.react-flow__node-groupBox) > [data-text-v2-node="true"] {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* API settings semantic theme adapter */
+.t8-api-settings-modal {
+  background: color-mix(in srgb, var(--t8-bg-panel, #111827) 96%, transparent) !important;
+  border-color: var(--t8-border-strong, var(--t8-border, rgba(255, 255, 255, 0.18))) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+  box-shadow: var(--t8-shadow-panel, 0 24px 68px rgba(0, 0, 0, 0.38)) !important;
+}
+
+.t8-api-settings-header,
+.t8-api-settings-footer {
+  border-color: var(--t8-border, rgba(255, 255, 255, 0.16)) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+.t8-api-settings-header {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 92%, var(--t8-accent, #38bdf8) 8%), var(--t8-bg-panel, #111827)) !important;
+}
+
+.t8-api-settings-body {
+  background: color-mix(in srgb, var(--t8-bg-panel, #111827) 94%, transparent) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+.t8-api-settings-footer {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 72%, transparent) !important;
+}
+
+.t8-api-settings-title,
+.t8-api-settings-label {
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+.t8-api-settings-hint {
+  color: var(--t8-text-muted, rgba(248, 250, 252, 0.68)) !important;
+}
+
+.t8-api-settings-icon {
+  color: var(--t8-text-muted, rgba(248, 250, 252, 0.72)) !important;
+}
+
+.t8-api-settings-icon-btn,
+.t8-api-settings-secondary-btn,
+.t8-api-settings-action-btn {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 82%, transparent) !important;
+  border-color: var(--t8-border, rgba(255, 255, 255, 0.14)) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+.t8-api-settings-primary-btn {
+  background: linear-gradient(180deg, var(--t8-accent-hover, #0ea5e9), var(--t8-accent, #38bdf8)) !important;
+  border-color: var(--t8-border-strong, var(--t8-accent, #38bdf8)) !important;
+  color: var(--t8-accent-text, #031522) !important;
+  box-shadow: var(--t8-shadow-button, 0 10px 24px rgba(0, 0, 0, 0.24)) !important;
+}
+
+.t8-api-settings-primary-btn:hover {
+  filter: brightness(1.04);
+}
+
+.t8-api-settings-icon-btn:hover,
+.t8-api-settings-secondary-btn:hover,
+.t8-api-settings-action-btn:hover {
+  background: color-mix(in srgb, var(--t8-accent, #38bdf8) 18%, var(--t8-bg-panel-elevated, #1f2937)) !important;
+  border-color: var(--t8-border-strong, var(--t8-accent, #38bdf8)) !important;
+}
+
+.t8-api-settings-divider {
+  border-color: var(--t8-border, rgba(255, 255, 255, 0.16)) !important;
+}
+
+.t8-api-settings-input {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 88%, transparent) !important;
+  border-color: var(--t8-border, rgba(255, 255, 255, 0.16)) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+.t8-api-settings-input::placeholder {
+  color: var(--t8-text-dim, rgba(148, 163, 184, 0.72)) !important;
+}
+
+.t8-api-settings-input:focus {
+  border-color: var(--t8-border-strong, var(--t8-accent, #38bdf8)) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--t8-accent, #38bdf8) 22%, transparent) !important;
+}
+
+.t8-api-settings-toggle {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 88%, transparent) !important;
+  border-color: var(--t8-border-strong, var(--t8-border, rgba(255, 255, 255, 0.18))) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+  min-width: 0;
+}
+
+.t8-api-settings-toggle:hover,
+.t8-api-settings-toggle[data-open="true"] {
+  background: color-mix(in srgb, var(--t8-accent, #38bdf8) 16%, var(--t8-bg-panel-elevated, #1f2937)) !important;
+  border-color: var(--t8-border-strong, var(--t8-accent, #38bdf8)) !important;
+}
+
+.t8-api-settings-badge,
+.t8-api-settings-pill {
+  background: color-mix(in srgb, var(--t8-bg-panel-muted, #334155) 88%, transparent) !important;
+  border-color: var(--t8-border, rgba(255, 255, 255, 0.16)) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+  text-shadow: none !important;
+  white-space: nowrap;
+}
+
+.t8-api-settings-badge[data-tone="success"] {
+  background: color-mix(in srgb, var(--t8-success, #34d399) 24%, var(--t8-bg-panel-elevated, #1f2937)) !important;
+  border-color: color-mix(in srgb, var(--t8-success, #34d399) 58%, var(--t8-border, rgba(255, 255, 255, 0.16))) !important;
+}
+
+.t8-api-settings-badge[data-tone="muted"] {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 82%, transparent) !important;
+  color: var(--t8-text-muted, rgba(248, 250, 252, 0.68)) !important;
+}
+
+.t8-api-settings-provider-card {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 80%, transparent) !important;
+  border-color: var(--t8-border, rgba(255, 255, 255, 0.16)) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+.t8-api-settings-provider-card:hover,
+.t8-api-settings-provider-card[data-active="true"] {
+  background: color-mix(in srgb, var(--t8-accent, #38bdf8) 18%, var(--t8-bg-panel-elevated, #1f2937)) !important;
+  border-color: var(--t8-border-strong, var(--t8-accent, #38bdf8)) !important;
+}
+
+.t8-api-settings-provider-panel,
+.t8-api-settings-section,
+.t8-api-settings-guide {
+  border-color: var(--t8-border, rgba(255, 255, 255, 0.16)) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+.t8-api-settings-provider-panel {
+  background: color-mix(in srgb, var(--t8-bg-panel, #111827) 92%, transparent) !important;
+}
+
+.t8-api-settings-section {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 84%, transparent) !important;
+}
+
+.t8-api-settings-guide {
+  background: color-mix(in srgb, var(--t8-warning, #f59e0b) 11%, var(--t8-bg-panel-elevated, #1f2937)) !important;
+  color: var(--t8-text-muted, rgba(248, 250, 252, 0.72)) !important;
+}
+
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-toggle,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-provider-card,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-icon-btn,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-secondary-btn,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-action-btn,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-primary-btn {
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-primary-btn {
+  background: linear-gradient(180deg, var(--t8-accent-hover, #0ea5e9), var(--t8-accent, #38bdf8)) !important;
+  border-color: var(--t8-border-strong, var(--t8-accent, #38bdf8)) !important;
+  color: var(--t8-accent-text, #031522) !important;
+  box-shadow: var(--t8-shadow-button, 0 10px 24px rgba(0, 0, 0, 0.24)) !important;
+}
+
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-toggle,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-provider-card {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 88%, transparent) !important;
+  border-color: var(--t8-border-strong, var(--t8-border, rgba(255, 255, 255, 0.18))) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-toggle:hover,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-toggle[data-open="true"],
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-provider-card:hover,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-provider-card[data-active="true"] {
+  background: color-mix(in srgb, var(--t8-accent, #38bdf8) 18%, var(--t8-bg-panel-elevated, #1f2937)) !important;
+  border-color: var(--t8-border-strong, var(--t8-accent, #38bdf8)) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-badge,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-pill,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-input,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-provider-panel,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-section,
+html[data-theme-template] .t8-api-settings-modal .t8-api-settings-guide {
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+/* 「在线画布」推广浮�?下拉入场动画 */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes t8ImageV4EditorJelly {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.92, 1.08);
+  }
+  42% {
+    opacity: 1;
+    transform: translateY(-5px) scale(1.035, 0.975);
+  }
+  68% {
+    transform: translateY(2px) scale(0.99, 1.01);
+  }
+  84% {
+    transform: translateY(-1px) scale(1.006, 0.996);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.t8-image-v4-editor-pop {
+  transform-origin: 50% 0;
+  animation: t8ImageV4EditorJelly 420ms cubic-bezier(0.2, 1.35, 0.32, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes t8ConnectionPanPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    box-shadow:
+      inset 0 0 0 2px color-mix(in srgb, var(--t8-flow-controls-accent, #38bdf8) 78%, transparent),
+      inset 0 0 28px color-mix(in srgb, var(--t8-flow-controls-accent, #38bdf8) 16%, transparent);
+  }
+  50% {
+    opacity: 0.95;
+    box-shadow:
+      inset 0 0 0 3px color-mix(in srgb, var(--t8-flow-controls-accent, #38bdf8) 96%, transparent),
+      inset 0 0 52px color-mix(in srgb, var(--t8-flow-controls-accent, #38bdf8) 28%, transparent);
+  }
+}
+
+@keyframes t8ConnectionPanDot {
+  0%,
+  100% {
+    transform: scale(0.75);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+}
+
+
+/* T8-penguin-canvas 全局样式 */
+@keyframes t8AgentAssistantFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -7px, 0) scale(1.035) rotate(-1.2deg);
+  }
+}
+
+@keyframes t8AgentAssistantGlow {
+  0%,
+  100% {
+    opacity: 0.48;
+    transform: scale(0.86);
+    filter: blur(12px);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.2);
+    filter: blur(18px);
+  }
+}
+
+@keyframes t8AgentAssistantPing {
+  0% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  18% {
+    opacity: 0.85;
+  }
+  72%,
+  100% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+}
+
+@keyframes t8AgentAssistantSweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-150%) rotate(24deg);
+  }
+  18% {
+    opacity: 0;
+  }
+  36% {
+    opacity: 0.72;
+  }
+  62%,
+  100% {
+    opacity: 0;
+    transform: translateX(145%) rotate(24deg);
+  }
+}
+
+@keyframes t8AgentAssistantShimmer {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.96;
+    filter:
+      drop-shadow(0 0 11px rgba(56, 189, 248, 0.64))
+      drop-shadow(0 0 22px rgba(168, 85, 247, 0.38));
+  }
+  50% {
+    transform: scale(1.025);
+    opacity: 1;
+    filter:
+      drop-shadow(0 0 18px rgba(103, 232, 249, 0.94))
+      drop-shadow(0 0 34px rgba(236, 72, 153, 0.62));
+  }
+}
+
+.t8-agent-assistant-button {
+  overflow: visible;
+  isolation: isolate;
+  transform-origin: 50% 62%;
+  will-change: transform, opacity;
+  animation: t8AgentAssistantFloat 3.1s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+  filter: drop-shadow(0 14px 22px rgba(15, 23, 42, 0.28));
+  touch-action: manipulation;
+}
+
+.t8-agent-assistant-button::before,
+.t8-agent-assistant-button::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  z-index: -1;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.t8-agent-assistant-button::before {
+  background:
+    radial-gradient(circle, rgba(125, 211, 252, 0.72) 0%, rgba(168, 85, 247, 0.48) 45%, transparent 73%);
+  animation: t8AgentAssistantGlow 2.4s ease-in-out infinite;
+}
+
+.t8-agent-assistant-button::after {
+  inset: 10px;
+  border: 1px solid rgba(125, 211, 252, 0.68);
+  box-shadow:
+    0 0 0 6px rgba(56, 189, 248, 0.06),
+    0 0 18px rgba(56, 189, 248, 0.66),
+    0 0 34px rgba(168, 85, 247, 0.46),
+    inset 0 0 16px rgba(255, 255, 255, 0.2);
+  opacity: 0;
+  animation: t8AgentAssistantPing 2.8s ease-out infinite;
+}
+
+.t8-agent-assistant-button__img {
+  position: relative;
+  z-index: 1;
+  animation: t8AgentAssistantShimmer 2.35s ease-in-out infinite;
+  will-change: transform, filter, opacity;
+}
+
+.t8-agent-assistant-button__shine {
+  position: absolute;
+  inset: 13px;
+  z-index: 2;
+  overflow: hidden;
+  border-radius: 999px;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.t8-agent-assistant-button__shine::before {
+  content: "";
+  position: absolute;
+  top: -22%;
+  bottom: -22%;
+  left: 18%;
+  width: 22px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.84), transparent);
+  filter: blur(1px);
+  transform: translateX(-150%) rotate(24deg);
+  animation: t8AgentAssistantSweep 3.8s ease-in-out infinite;
+}
+
+.t8-agent-assistant-button:hover,
+.t8-agent-assistant-button:focus-visible {
+  animation: none;
+  transform: translate3d(0, -5px, 0) scale(1.1) rotate(0deg);
+  filter: drop-shadow(0 18px 30px rgba(15, 23, 42, 0.32));
+}
+
+.t8-agent-assistant-button:active {
+  transform: translate3d(0, -1px, 0) scale(0.97);
+}
+
+.t8-agent-assistant-button:hover::before,
+.t8-agent-assistant-button:focus-visible::before {
+  opacity: 1;
+  transform: scale(1.18);
+}
+
+.t8-agent-assistant-button:hover::after,
+.t8-agent-assistant-button:focus-visible::after {
+  opacity: 0.9;
+  animation: none;
+  transform: scale(1.16);
+}
+
+.t8-agent-assistant-button:hover .t8-agent-assistant-button__img,
+.t8-agent-assistant-button:focus-visible .t8-agent-assistant-button__img {
+  transform: scale(1.025);
+  filter:
+    drop-shadow(0 0 20px rgba(103, 232, 249, 1))
+    drop-shadow(0 0 42px rgba(236, 72, 153, 0.82));
+}
+
+:root {
+  font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+  color-scheme: light dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  --t8-cut-cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24' fill='%230f172a' stroke='%2338bdf8' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'><path d='M17 2 7 13h6l-3 9 10-12h-6l3-8Z'/><path d='M5 20 20 5'/></svg>") 14 14, crosshair;
+  --t8-cut-color: #38bdf8;
+  --t8-cut-track: rgba(56, 189, 248, 0.86);
+  --t8-cut-button-bg: #ffffff;
+  --t8-cut-button-fg: #ef4444;
+  --t8-cut-button-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M17 2 7 13h6l-3 9 10-12h-6l3-8Z'/></svg>");
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Theme canvas contract:
+   - theme watermarks live on the shell background layer, never above nodes
+   - theme music and ReactFlow controls share one left rail and vertical stack */
+.t8-canvas-shell {
+  --t8-floating-control-left: 14px;
+  --t8-floating-control-bottom: 12px;
+  --t8-flow-controls-height: 132px;
+  --t8-floating-control-gap: 10px;
+  --t8-theme-music-size: 32px;
+  --t8-theme-music-left-offset: 0px;
+  --t8-flow-controls-bg: var(--t8-bg-panel, rgba(20, 20, 22, 0.92));
+  --t8-flow-controls-fg: var(--t8-text-main, #f4f4f5);
+  --t8-flow-controls-muted: var(--t8-text-muted, rgba(244, 244, 245, 0.58));
+  --t8-flow-controls-border: var(--t8-border, rgba(255, 255, 255, 0.14));
+  --t8-flow-controls-button-bg: color-mix(in srgb, var(--t8-bg-panel, #141416) 88%, transparent);
+  --t8-flow-controls-button-hover-bg: color-mix(in srgb, var(--t8-accent, #38bdf8) 18%, var(--t8-bg-panel, #141416));
+  --t8-flow-controls-accent: var(--t8-accent, #38bdf8);
+  position: relative;
+  isolation: isolate;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.t8-canvas-shell input,
+.t8-canvas-shell textarea,
+.t8-canvas-shell select,
+.t8-canvas-shell [contenteditable="true"],
+.t8-canvas-shell .select-text {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.t8-canvas-shell::before,
+.t8-canvas-shell::after {
+  pointer-events: none;
+  z-index: 0;
+}
+
+html[data-theme-visual] .t8-canvas-shell::before,
+html[data-theme-visual] .t8-canvas-shell::after,
+.t8-canvas-shell[data-theme-visual]::before,
+.t8-canvas-shell[data-theme-visual]::after {
+  z-index: 0 !important;
+  pointer-events: none !important;
+}
+
+.t8-canvas-shell > .react-flow {
+  position: relative;
+  z-index: 2 !important;
+  contain: layout style paint;
+}
+
+.t8-canvas-shell .react-flow__background {
+  z-index: 0 !important;
+}
+
+.t8-canvas-shell .react-flow__edges {
+  z-index: 2 !important;
+}
+
+.t8-canvas-shell .react-flow__nodes {
+  z-index: 3 !important;
+}
+
+.t8-canvas-shell .react-flow__node {
+  isolation: isolate;
+  overflow: visible !important;
+}
+
+.t8-canvas-shell .react-flow__node-groupBox {
+  pointer-events: none;
+}
+
+.t8-canvas-shell .react-flow__node-groupBox .t8-group-box__header,
+.t8-canvas-shell .react-flow__node-groupBox .t8-group-box__handle,
+.t8-canvas-shell .react-flow__node-groupBox .t8-group-box__button,
+.t8-canvas-shell .react-flow__node-groupBox .t8-group-box__swatch,
+.t8-canvas-shell .react-flow__node-groupBox .react-flow__handle,
+.t8-canvas-shell .react-flow__node-groupBox .nodrag {
+  pointer-events: auto;
+}
+
+.t8-canvas-shell .react-flow__node > .react-flow__handle,
+.t8-canvas-shell .react-flow__node .react-flow__handle {
+  z-index: 60 !important;
+  pointer-events: all;
+  overflow: visible;
+}
+
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 62px;
+  height: 46px;
+  transform: translateY(-50%);
+  pointer-events: auto;
+}
+
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle.source::before,
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle-right::before {
+  left: -8px;
+}
+
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle.target::before,
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle-left::before {
+  right: -8px;
+}
+
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle::after {
+  content: "+";
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  width: 34px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--t8-border-strong, #64748b) 78%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 94%, transparent);
+  color: var(--t8-text-muted, #94a3b8);
+  box-shadow: var(--t8-shadow-button, 0 8px 20px rgba(0, 0, 0, 0.28));
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) scale(0.86);
+  transition: opacity 120ms ease, transform 120ms ease, border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle.source::after,
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle-right::after {
+  left: 18px;
+}
+
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle.target::after,
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle-left::after {
+  right: 18px;
+}
+
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle:hover::after,
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle:focus-visible::after {
+  border-color: var(--t8-border-strong, var(--t8-accent, #38bdf8));
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 78%, var(--t8-accent, #38bdf8) 22%);
+  color: var(--t8-accent, #38bdf8);
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+
+html[data-theme-visual] .t8-canvas-shell .react-flow__controls,
+.t8-canvas-shell[data-theme-visual] .react-flow__controls {
+  left: var(--t8-floating-control-left, 14px) !important;
+  bottom: var(--t8-floating-control-bottom, 12px) !important;
+}
+
+html[data-theme-visual] .t8-canvas-shell .t8-theme-music-toggle,
+.t8-canvas-shell[data-theme-visual] .t8-theme-music-toggle {
+  left: calc(var(--t8-floating-control-left, 14px) + var(--t8-theme-music-left-offset, 0px)) !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: calc(
+    var(--t8-floating-control-bottom, 12px) +
+    var(--t8-flow-controls-height, 132px) +
+    var(--t8-floating-control-gap, 10px)
+  ) !important;
+  width: var(--t8-theme-music-size, 32px) !important;
+  height: var(--t8-theme-music-size, 32px) !important;
+  min-width: var(--t8-theme-music-size, 32px) !important;
+  min-height: var(--t8-theme-music-size, 32px) !important;
+}
+
+.t8-control-rail {
+  position: absolute;
+  left: var(--t8-floating-control-left, 14px);
+  bottom: var(--t8-floating-control-bottom, 12px);
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--t8-floating-control-gap, 10px);
+  pointer-events: all;
+}
+
+html[data-theme-visual] .t8-canvas-shell .t8-control-rail,
+.t8-canvas-shell[data-theme-visual] .t8-control-rail {
+  left: var(--t8-floating-control-left, 14px) !important;
+  bottom: var(--t8-floating-control-bottom, 12px) !important;
+}
+
+html[data-theme-visual] .t8-canvas-shell .t8-control-rail .t8-theme-music-toggle,
+.t8-canvas-shell[data-theme-visual] .t8-control-rail .t8-theme-music-toggle {
+  position: relative !important;
+  left: auto !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: auto !important;
+  flex: 0 0 auto !important;
+}
+
+html[data-theme-visual] .t8-canvas-shell .t8-control-rail .react-flow__controls,
+.t8-canvas-shell[data-theme-visual] .t8-control-rail .react-flow__controls {
+  position: relative !important;
+  left: auto !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: auto !important;
+  margin: 0 !important;
+  transform: none !important;
+  flex: 0 0 auto !important;
+}
+
+.t8-canvas-shell .t8-control-rail .react-flow__controls {
+  overflow: hidden !important;
+  background: var(--t8-flow-controls-bg) !important;
+  border: 1px solid var(--t8-flow-controls-border) !important;
+  border-radius: 10px !important;
+  box-shadow: var(--t8-shadow-button, 0 8px 22px rgba(0, 0, 0, 0.24)) !important;
+}
+
+.t8-canvas-shell .t8-control-rail .react-flow__controls-button {
+  box-sizing: border-box !important;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  min-height: 32px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: var(--t8-flow-controls-button-bg) !important;
+  color: var(--t8-flow-controls-fg) !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--t8-flow-controls-border) !important;
+}
+
+.t8-canvas-shell .t8-control-rail .react-flow__controls-button:last-child {
+  border-bottom: 0 !important;
+}
+
+.t8-canvas-shell .t8-control-rail .react-flow__controls-button svg {
+  color: currentColor !important;
+  fill: currentColor !important;
+  stroke: currentColor !important;
+}
+
+.t8-canvas-shell .t8-control-rail .react-flow__controls-button svg [stroke] {
+  stroke: currentColor !important;
+}
+
+.t8-canvas-shell .t8-control-rail .react-flow__controls-button svg [fill]:not([fill="none"]) {
+  fill: currentColor !important;
+}
+
+.t8-canvas-shell .t8-control-rail .react-flow__controls-button:hover {
+  background: var(--t8-flow-controls-button-hover-bg) !important;
+  color: var(--t8-flow-controls-accent) !important;
+}
+
+.t8-canvas-shell .t8-control-rail .react-flow__controls-button:disabled {
+  color: var(--t8-flow-controls-muted) !important;
+  opacity: 0.5 !important;
+}
+
+.t8-control-rail-help {
+  box-sizing: border-box;
+  width: var(--t8-theme-music-size, 32px);
+  height: var(--t8-theme-music-size, 32px);
+  min-width: var(--t8-theme-music-size, 32px);
+  min-height: var(--t8-theme-music-size, 32px);
+  padding: 0;
+  border: 1px solid var(--t8-flow-controls-border);
+  border-radius: 999px;
+  background: var(--t8-flow-controls-bg);
+  color: var(--t8-flow-controls-fg);
+  box-shadow: var(--t8-shadow-button, 0 8px 22px rgba(0, 0, 0, 0.24));
+  cursor: pointer;
+  transition:
+    transform 160ms ease,
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.t8-control-rail-help:hover,
+.t8-control-rail-help.is-active {
+  background: var(--t8-flow-controls-button-hover-bg);
+  border-color: var(--t8-flow-controls-accent);
+  color: var(--t8-flow-controls-accent);
+  box-shadow:
+    var(--t8-shadow-button, 0 8px 22px rgba(0, 0, 0, 0.24)),
+    0 0 0 3px color-mix(in srgb, var(--t8-flow-controls-accent) 18%, transparent);
+}
+
+.t8-control-rail-help:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.t8-model-help-panel {
+  position: absolute;
+  left: calc(var(--t8-floating-control-left, 14px) + var(--t8-theme-music-size, 32px) + 14px);
+  bottom: var(--t8-floating-control-bottom, 12px);
+  z-index: 70;
+  width: min(760px, calc(100vw - var(--t8-floating-control-left, 14px) - 84px));
+  max-height: min(74vh, 680px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--t8-text-main, #f4f4f5);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--t8-bg-panel, #141416) 96%, var(--t8-accent, #38bdf8) 4%), var(--t8-bg-panel, #141416));
+  border: 1px solid color-mix(in srgb, var(--t8-border-strong, var(--t8-border, rgba(255, 255, 255, 0.2))) 78%, var(--t8-accent, #38bdf8) 22%);
+  border-radius: var(--t8-radius-lg, 16px);
+  box-shadow: var(--t8-shadow-node, 0 22px 60px rgba(0, 0, 0, 0.42));
+}
+
+.t8-model-help-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px 14px;
+  border-bottom: 1px solid var(--t8-border, rgba(255, 255, 255, 0.14));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--t8-accent, #38bdf8) 18%, transparent), transparent);
+}
+
+.t8-model-help-panel__eyebrow {
+  margin-bottom: 4px;
+  color: var(--t8-accent, #38bdf8);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.t8-model-help-panel__header h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.2;
+  font-weight: 800;
+}
+
+.t8-model-help-panel__close {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 1px solid var(--t8-border-strong, var(--t8-border, rgba(255, 255, 255, 0.2)));
+  border-radius: 999px;
+  color: var(--t8-text-main, #f4f4f5);
+  background: color-mix(in srgb, var(--t8-bg-panel, #141416) 88%, transparent);
+  cursor: pointer;
+}
+
+.t8-model-help-panel__close:hover {
+  color: var(--t8-accent, #38bdf8);
+  border-color: var(--t8-accent, #38bdf8);
+  background: var(--t8-flow-controls-button-hover-bg);
+}
+
+.t8-model-help-panel__body {
+  overflow: auto;
+  padding: 16px 18px 18px;
+}
+
+.t8-model-help-panel__text {
+  white-space: pre-wrap;
+  color: var(--t8-text-main, #f4f4f5);
+  font-size: 14px;
+  line-height: 1.78;
+}
+
+/* === xyflow 内置保留 type 名防�?===
+   xyflow �?style.css 中会�?.react-flow__node-input / -output / -default / -group
+   这几个“内置节点类型”自动套上默认样�?
+     padding:10px; width:150px; background:#fff; border:1px solid #1a192b; 等�?   我们项目用了 type="output" 作为节点类型�? 会被这些样式吞下�?
+   体现为节点周围多一圈白色矩�?+ 额外边框 + �?padding�?   这里重置所有潜在被点名的名�? 避免主题什么都修不了�?*/
+.react-flow__node-input,
+.react-flow__node-output,
+.react-flow__node-default,
+.react-flow__node-group {
+  padding: 0 !important;
+  width: auto !important;
+  font-size: inherit !important;
+  color: inherit !important;
+  text-align: left !important;
+  border: none !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+.react-flow__node-input.selectable:hover,
+.react-flow__node-output.selectable:hover,
+.react-flow__node-default.selectable:hover,
+.react-flow__node-group.selectable:hover,
+.react-flow__node-input.selectable.selected,
+.react-flow__node-output.selectable.selected,
+.react-flow__node-default.selectable.selected,
+.react-flow__node-group.selectable.selected {
+  box-shadow: none !important;
+}
+
+.t8-output-node {
+  color: var(--t8-text-main) !important;
+}
+
+.t8-output-node .t8-output-frame {
+  background: var(--t8-bg-node) !important;
+  border-color: var(--t8-border) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+.t8-output-node .t8-output-header {
+  background: var(--t8-bg-node-header) !important;
+  border-color: var(--t8-border) !important;
+}
+
+.t8-output-node :where(.text-white, [class*="text-white/"], [class*="text-zinc-"]) {
+  color: var(--t8-text-muted) !important;
+}
+
+.t8-output-node :where(input, textarea, select, .nowheel, [class*="bg-white/"], [class*="bg-black/"]) {
+  background: var(--t8-bg-panel-muted) !important;
+  border-color: var(--t8-border) !important;
+  color: var(--t8-text-main) !important;
+}
+
+.t8-output-node :where(button, a) {
+  color: var(--t8-text-muted) !important;
+}
+
+.t8-output-node :where(button:hover, a:hover) {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated) 78%, var(--t8-accent) 22%) !important;
+  color: var(--t8-text-main) !important;
+}
+
+.t8-output-node .t8-btn,
+.t8-output-node .t8-mini-icon-button {
+  background: var(--t8-bg-panel-elevated) !important;
+  border-color: var(--t8-border-strong) !important;
+  color: var(--t8-text-main) !important;
+}
+
+.t8-output-node .t8-output-primary-action {
+  background: var(--t8-accent) !important;
+  color: var(--t8-accent-text) !important;
+}
+
+.t8-output-node .t8-output-primary-action:hover {
+  background: var(--t8-accent-hover) !important;
+  color: var(--t8-accent-text) !important;
+}
+
+.generation-history-drawer,
+.resource-library-drawer,
+.t8-workflow-template-popover,
+.t8-shortcut-settings-modal {
+  background: color-mix(in srgb, var(--t8-bg-panel) 96%, transparent) !important;
+  border-color: var(--t8-border) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+.generation-history-drawer :where(.border-white\/10, .border-black\/10),
+.resource-library-drawer :where(.border-white\/10, .border-black\/10),
+.t8-workflow-template-popover :where(.border-white\/10, .border-black\/10),
+.t8-shortcut-settings-modal :where(.border-white\/10, .border-black\/10),
+.generation-history-drawer :where([class*="border-white/"], [class*="border-black/"]),
+.resource-library-drawer :where([class*="border-white/"], [class*="border-black/"]),
+.t8-workflow-template-popover :where([class*="border-white/"], [class*="border-black/"]),
+.t8-shortcut-settings-modal :where([class*="border-white/"], [class*="border-black/"]) {
+  border-color: var(--t8-border) !important;
+}
+
+.generation-history-drawer :where(.bg-white, .bg-zinc-900, .bg-zinc-950, [class*="bg-white/"], [class*="bg-black/"], [class*="bg-zinc-"]),
+.resource-library-drawer :where(.bg-white, .bg-zinc-900, .bg-zinc-950, [class*="bg-white/"], [class*="bg-black/"], [class*="bg-zinc-"]),
+.t8-workflow-template-popover :where(.bg-white, .bg-zinc-900, .bg-zinc-950, [class*="bg-white/"], [class*="bg-black/"], [class*="bg-zinc-"]),
+.t8-shortcut-settings-modal :where(.bg-white, .bg-zinc-900, .bg-zinc-950, [class*="bg-white/"], [class*="bg-black/"], [class*="bg-zinc-"]) {
+  background: var(--t8-bg-panel-muted) !important;
+}
+
+.generation-history-drawer :where(input, select, textarea),
+.resource-library-drawer :where(input, select, textarea),
+.t8-shortcut-settings-modal :where(input, select, textarea) {
+  background: var(--t8-bg-panel-muted) !important;
+  border-color: var(--t8-border) !important;
+  color: var(--t8-text-main) !important;
+}
+
+.generation-history-drawer :where(input::placeholder, textarea::placeholder),
+.resource-library-drawer :where(input::placeholder, textarea::placeholder),
+.t8-shortcut-settings-modal :where(input::placeholder, textarea::placeholder) {
+  color: var(--t8-text-dim) !important;
+}
+
+.generation-history-drawer :where(.text-white, [class*="text-white/"], [class*="text-zinc-"]),
+.resource-library-drawer :where(.text-white, [class*="text-white/"], [class*="text-zinc-"]),
+.t8-workflow-template-popover :where(.text-white, [class*="text-white/"], [class*="text-zinc-"]),
+.t8-shortcut-settings-modal :where(.text-white, [class*="text-white/"], [class*="text-zinc-"]) {
+  color: var(--t8-text-muted) !important;
+}
+
+.generation-history-drawer :where(.font-semibold, .font-bold, .font-medium),
+.resource-library-drawer :where(.font-semibold, .font-bold, .font-medium),
+.t8-workflow-template-popover :where(.font-semibold, .font-bold, .font-medium),
+.t8-shortcut-settings-modal :where(.font-semibold, .font-bold, .font-medium) {
+  color: var(--t8-text-main) !important;
+}
+
+.generation-history-drawer :where(article, .resource-card),
+.resource-library-drawer :where(article, .resource-card),
+.t8-shortcut-settings-modal section > div > div,
+.t8-shortcut-settings-modal .grid > div {
+  background: var(--t8-bg-panel-elevated) !important;
+  border-color: var(--t8-border) !important;
+  color: var(--t8-text-main) !important;
+}
+
+.generation-history-drawer :where(button, a),
+.resource-library-drawer :where(button, a),
+.t8-workflow-template-popover :where(button, a),
+.t8-shortcut-settings-modal :where(button, a) {
+  color: var(--t8-text-muted) !important;
+}
+
+.generation-history-drawer :where(button:hover, a:hover),
+.resource-library-drawer :where(button:hover, a:hover),
+.t8-workflow-template-popover :where(button:hover, a:hover),
+.t8-shortcut-settings-modal :where(button:hover, a:hover) {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated) 78%, var(--t8-accent) 22%) !important;
+  color: var(--t8-text-main) !important;
+}
+
+.generation-history-drawer :where(button[style*="background"], .text-zinc-950),
+.resource-library-drawer :where(button[style*="background"], .text-zinc-950),
+.t8-shortcut-settings-modal :where(button[style*="background"], .text-zinc-950) {
+  color: var(--t8-accent-text) !important;
+}
+
+.t8-workflow-template-popover > div:first-child,
+.generation-history-drawer > div:first-child,
+.resource-library-drawer > div:first-child,
+.t8-shortcut-settings-modal > div:first-child {
+  background: var(--t8-bg-panel-elevated) !important;
+  border-color: var(--t8-border) !important;
+}
+
+.t8-shortcut-settings-overlay {
+  background: color-mix(in srgb, var(--t8-bg-app) 58%, rgba(0, 0, 0, 0.42)) !important;
+}
+
+/* === 科技风浅�?legacy node adapter ===
+   早期节点里仍有硬编码的深�?Tailwind class / inline background�?   科技风浅色也必须像官方强风格主题一样统一兜底，否则会出现部分节点仍是黑卡片�?*/
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child {
+  background: var(--t8-bg-node) !important;
+  color: var(--t8-text-main) !important;
+  border-color: var(--t8-border) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-b"] {
+  border-color: var(--t8-border) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class~="text-white"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/80"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/90"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-100"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-200"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-neutral-100"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-slate-100"] {
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/60"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/70"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-300"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-400"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-neutral-300"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-slate-300"] {
+  color: var(--t8-text-muted) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/20"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/30"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/40"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/50"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-500"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-neutral-400"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-slate-400"] {
+  color: var(--t8-text-dim) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-cyan-"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-sky-"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-blue-"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-emerald-"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-green-"] {
+  color: var(--t8-accent-hover) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-amber-"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-yellow-"] {
+  color: var(--t8-warning) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-white/5"]:not(input):not(textarea):not(select),
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-white/10"]:not(input):not(textarea):not(select),
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-zinc-900"]:not(input):not(textarea):not(select):not(img):not(video):not(canvas),
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-zinc-950"]:not(input):not(textarea):not(select):not(img):not(video):not(canvas),
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-neutral-900"]:not(input):not(textarea):not(select):not(img):not(video):not(canvas),
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-slate-900"]:not(input):not(textarea):not(select):not(img):not(video):not(canvas),
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-black/"]:not(input):not(textarea):not(select):not(img):not(video):not(canvas) {
+  background-color: var(--t8-bg-panel-muted) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-white/"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-cyan-"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-sky-"],
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-blue-"] {
+  border-color: var(--t8-border-strong) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) input,
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) select,
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) textarea {
+  background: color-mix(in srgb, var(--t8-bg-panel) 92%, var(--t8-accent) 3%) !important;
+  border-color: var(--t8-border) !important;
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) input::placeholder,
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) textarea::placeholder {
+  color: var(--t8-text-dim) !important;
+}
+
+html[data-theme-visual="tech"][data-theme-mode="light"] .react-flow__node:not(.react-flow__node-groupBox) option {
+  background: var(--t8-bg-panel) !important;
+  color: var(--t8-text-main) !important;
+}
+
+/* 隐藏滚动�?*/
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* v1.3.4 资源库卡�? 悬停放大素材预览,不改变卡片布局 */
+.resource-card:hover .resource-media {
+  transform: scale(1.08);
+}
+.resource-card {
+  transform-origin: center;
+}
+.resource-card:hover {
+  transform: translateY(-1px);
+}
+
+.resource-card-preview-trigger {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 6;
+  inline-size: 28px !important;
+  block-size: 28px !important;
+  min-inline-size: 28px !important;
+  min-block-size: 28px !important;
+  padding: 0 !important;
+  border: 1px solid var(--t8-border-strong, rgba(255, 255, 255, 0.32));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--t8-bg-panel, #111827) 72%, transparent);
+  color: var(--t8-text-main, #f8fafc);
+  box-shadow: var(--t8-shadow-button, 0 8px 20px rgba(0, 0, 0, 0.26));
+  opacity: 0;
+  transform: translateY(-3px) scale(0.92);
+  transition: opacity 160ms ease, transform 160ms ease, background 160ms ease, color 160ms ease;
+  backdrop-filter: blur(8px);
+}
+
+.resource-library-drawer .resource-card .resource-card-preview-trigger {
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
+  inline-size: 28px !important;
+  block-size: 28px !important;
+  min-inline-size: 28px !important;
+  min-block-size: 28px !important;
+}
+
+.resource-card:hover .resource-card-preview-trigger,
+.resource-card-preview-trigger:hover,
+.resource-card-preview-trigger:focus-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.resource-card-preview-trigger:hover,
+.resource-card-preview-trigger:focus-visible {
+  background: var(--t8-accent, #38bdf8);
+  color: var(--t8-accent-text, #031522);
+}
+
+.resource-card-image-hover-preview {
+  position: fixed;
+  z-index: 80;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(380px, calc(100vh - 24px));
+  overflow: hidden;
+  padding: 8px;
+  border: 1px solid var(--t8-border-strong, rgba(255, 255, 255, 0.18));
+  border-radius: 10px;
+  background: var(--t8-bg-panel-elevated, var(--t8-bg-panel, #111827));
+  color: var(--t8-text-main, #f8fafc);
+  box-shadow: var(--t8-shadow-panel, 0 18px 50px rgba(0, 0, 0, 0.38));
+  pointer-events: none;
+}
+
+.resource-card-image-hover-preview img {
+  display: block;
+  width: 100%;
+  max-height: 324px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #050505;
+}
+
+.resource-card-image-hover-preview__title {
+  margin-top: 6px;
+  overflow: hidden;
+  color: var(--t8-text-muted, rgba(248, 250, 252, 0.72));
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 极细无感滚动�?科技�? */
+.react-flow__node ::-webkit-scrollbar,
+.react-flow__node *::-webkit-scrollbar {
+  width: 2px !important;
+  height: 2px !important;
+}
+.react-flow__node ::-webkit-scrollbar-track,
+.react-flow__node *::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+.react-flow__node ::-webkit-scrollbar-thumb,
+.react-flow__node *::-webkit-scrollbar-thumb {
+  background: rgba(255,255,255,0.15) !important;
+  border-radius: 9999px !important;
+}
+.react-flow__node ::-webkit-scrollbar-thumb:hover,
+.react-flow__node *::-webkit-scrollbar-thumb:hover {
+  background: rgba(255,255,255,0.3) !important;
+}
+.react-flow__node ::-webkit-scrollbar-button,
+.react-flow__node *::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+.react-flow__node,
+.react-flow__node * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,0.15) transparent;
+}
+
+/* === xyflow Handle 交互优化 === */
+/* 1. 默认光标�?grab(手掌) 改为 crosshair(十字准星),
+      更直观地提示「拖拽连线」动�?(与拖动节点本体区分开) */
+.react-flow__handle {
+  cursor: crosshair !important;
+}
+.react-flow__handle:hover {
+  /* hover 亦保�?crosshair, 避免 xyflow 内置 :hover 样式反转�?grab */
+  cursor: crosshair !important;
+}
+/* 2. 扩大 hit area: 透明 ::before 伪元素定位到四周外扩 8px,
+      接收鼠标事件 (点击 / hover / 拖拽起点), 视觉 handle 本体不变
+      (.react-flow__handle 本身已是 position:absolute, 伪元素以其为定位基准) */
+.react-flow__handle::before {
+  content: '';
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  right: -8px;
+  bottom: -8px;
+  border-radius: 9999px;
+  background: transparent;
+  /* 不设 pointer-events: 默认继承 auto, 与本体一起接收事�?*/
+}
+
+/* === SHIFT 批量移线交互反馈 === */
+/* 按住 SHIFT �?所�?handle 显示 grab 光标,提示可批量拖拽迁移连�?*/
+body.shift-mode .react-flow__handle {
+  cursor: grab !important;
+}
+body.shift-mode .react-flow__handle:active,
+body.bulk-reconnecting,
+body.bulk-reconnecting * {
+  cursor: grabbing !important;
+}
+/* 拖拽期间高亮其他可作为目标的同类�?handle */
+body.bulk-reconnecting .react-flow__handle {
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.35);
+}
+
+/* === 拖线�?Space 连线导航模式 === */
+body.connection-pan-mode,
+body.connection-pan-mode .react-flow__pane,
+body.connection-pan-mode .react-flow__selectionpane {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+.t8-canvas-shell.connection-pan-mode-active .react-flow__pane::after {
+  content: '';
+  position: absolute;
+  inset: 10px;
+  z-index: 8;
+  border-radius: 18px;
+  pointer-events: none;
+  animation: t8ConnectionPanPulse 1.35s ease-in-out infinite;
+}
+
+.t8-connection-pan-hud {
+  position: absolute;
+  left: 50%;
+  top: 76px;
+  z-index: 55;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 9px 13px;
+  border: 1px solid color-mix(in srgb, var(--t8-flow-controls-accent, #38bdf8) 70%, var(--t8-flow-controls-border, transparent));
+  border-radius: 999px;
+  background:
+    linear-gradient(135deg,
+      color-mix(in srgb, var(--t8-flow-controls-accent, #38bdf8) 18%, transparent),
+      transparent 38%),
+    color-mix(in srgb, var(--t8-flow-controls-bg, rgba(20, 20, 22, 0.92)) 92%, transparent);
+  color: var(--t8-flow-controls-fg, #f4f4f5);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.28),
+    0 0 0 4px color-mix(in srgb, var(--t8-flow-controls-accent, #38bdf8) 12%, transparent),
+    inset 0 0 22px color-mix(in srgb, var(--t8-flow-controls-accent, #38bdf8) 10%, transparent);
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+}
+
+.t8-connection-pan-hud__signal {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--t8-flow-controls-accent, #38bdf8);
+  box-shadow: 0 0 18px var(--t8-flow-controls-accent, #38bdf8);
+  animation: t8ConnectionPanDot 1.1s ease-in-out infinite;
+}
+
+.t8-connection-pan-hud__title {
+  flex: 0 0 auto;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.t8-connection-pan-hud__hint {
+  min-width: 0;
+  color: var(--t8-flow-controls-muted, rgba(244, 244, 245, 0.66));
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* === SHIFT 剩刀划线断连模式 === */
+/* 预览�?仅按�?SHIFT, 未拖�?: 在画布空�?/ GroupBoxNode 本体 光标预点为剩刀,
+   让用户一眼看出「在这里拖动可划断连线�? 避免默认 grab 手掌误导�?panning */
+body.shift-mode .react-flow__pane {
+  cursor: var(--t8-cut-cursor, crosshair) !important;
+}
+body.shift-mode .react-flow__node-groupBox {
+  cursor: var(--t8-cut-cursor, crosshair) !important;
+}
+/* 组节点内交互元素 SHIFT 期间仍保持各自语义光�? 避免被剩刀覆盖 */
+body.shift-mode .react-flow__node-groupBox button {
+  cursor: pointer !important;
+}
+body.shift-mode .react-flow__node-groupBox input,
+body.shift-mode .react-flow__node-groupBox textarea,
+body.shift-mode .react-flow__node-groupBox [contenteditable="true"] {
+  cursor: text !important;
+}
+/* 实际拖动后进�?cut-mode, 全局全接管为剩刀(下面原规�? */
+/* 触发: SHIFT + 画布空白 / GroupBoxNode 空白 左键拖动
+   - body.cut-mode 期间全局光标变为剩刀(双主题不同颜�?
+   - .cut-marked 表示被划过的 edge, 红色高亮预览
+   - .cut-overlay-svg/cut-overlay-path 为临时轨迹覆盖层 */
+body.cut-mode,
+body.cut-mode * {
+  cursor: var(--t8-cut-cursor, crosshair) !important;
+  user-select: none !important;
+}
+/* 待切 edge 高亮(主路径变�?+ 变粗 + 虚线) */
+.react-flow__edge.cut-marked .react-flow__edge-path {
+  stroke: var(--t8-cut-color, #ef4444) !important;
+  stroke-width: 3.2 !important;
+  stroke-dasharray: 6 4 !important;
+  opacity: 0.9 !important;
+}
+/* cut-mode 全局加宽未选中 edge �?stroke 及命中区, 避免黑色细线快速划动跳�?*/
+body.cut-mode .react-flow__edge .react-flow__edge-path {
+  stroke-width: 3.5 !important;
+}
+body.cut-mode .react-flow__edge .react-flow__edge-interaction {
+  stroke-width: 36 !important;
+}
+/* 轨迹 SVG overlay (鼠标划过的轨�? 红色虚线) */
+.cut-overlay-svg .cut-overlay-path {
+  stroke: var(--t8-cut-track, rgba(239, 68, 68, 0.85));
+  stroke-width: 2.5;
+  stroke-dasharray: 6 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.t8-edge-cut-button {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--t8-cut-button-bg, #ffffff);
+  border: 1.5px solid var(--t8-cut-button-fg, #ef4444);
+  color: var(--t8-cut-button-fg, #ef4444);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  padding: 0;
+  transition: transform 0.15s, background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.t8-edge-cut-button:hover {
+  background: var(--t8-cut-button-fg, #ef4444);
+  color: var(--t8-cut-button-bg, #ffffff);
+  transform: scale(1.15);
+}
+
+.t8-edge-cut-glyph {
+  width: 15px;
+  height: 15px;
+  display: block;
+  background: currentColor;
+  -webkit-mask: var(--t8-cut-button-mask) center / contain no-repeat;
+  mask: var(--t8-cut-button-mask) center / contain no-repeat;
+}
+
+.t8-edge-theme-marker {
+  display: none;
+}
+
+/* 节点容器在视觉上高于边容�?*/
+.t8-canvas-shell .react-flow__edges {
+  z-index: 2 !important;
+  position: relative;
+}
+
+.t8-canvas-shell .react-flow__nodes {
+  z-index: 3 !important;
+  position: relative;
+}
+
+/* Nodes must receive pointer events for drag/select. Group boxes opt out below so
+   their background stays behind member nodes. */
+.t8-canvas-shell .react-flow__node {
+  pointer-events: none !important;
+}
+
+.t8-canvas-shell .react-flow__node > * {
+  pointer-events: auto !important;
+}
+
+.t8-canvas-shell .react-flow__node.react-flow__node-groupBox {
+  pointer-events: none !important;
+}
+
+.t8-canvas-shell .react-flow__handle {
+  pointer-events: all !important;
+  z-index: 100 !important;
+  position: absolute !important;
+}
+
+.t8-canvas-shell .react-flow__node button,
+.t8-canvas-shell .react-flow__node input,
+.t8-canvas-shell .react-flow__node textarea,
+.t8-canvas-shell .react-flow__node select,
+.t8-canvas-shell .react-flow__node .nowheel {
+  pointer-events: auto !important;
+}
+
+/* 组节点背景不拦截鼠标事件，并且置于底�?*/
+.t8-group-box {
+  pointer-events: none !important;
+  z-index: -1 !important;
+}
+
+/* 组节点内的交互元素仍然可以点�?*/
+.t8-group-box > .react-flow__handle {
+  pointer-events: all !important;
+  z-index: 100 !important;
+}
+
+.t8-group-box .t8-group-box__header {
+  pointer-events: auto !important;
+  z-index: 100 !important;
+}
+
+.t8-group-box button {
+  pointer-events: auto !important;
+  z-index: 100 !important;
+}
+
+.t8-group-box input {
+  pointer-events: auto !important;
+  z-index: 100 !important;
+}
+
+html[data-t8-edge-motion="reduced"] .react-flow__edge-path,
+html[data-t8-edge-motion="reduced"] .react-flow__connection-path,
+html[data-t8-edge-motion="reduced"] .t8-edge-yyh-red-segment,
+.t8-canvas-shell.t8-edge-motion-reduced .react-flow__edge-path,
+.t8-canvas-shell.t8-edge-motion-reduced .react-flow__connection-path,
+.t8-canvas-shell.t8-edge-motion-reduced .t8-edge-yyh-red-segment {
+  animation: none !important;
+  filter: none !important;
+}
+
+html[data-t8-edge-motion="reduced"] .t8-edge-pass-ball,
+html[data-t8-edge-motion="reduced"] .t8-edge-soccer-ball,
+.t8-canvas-shell.t8-edge-motion-reduced .t8-edge-pass-ball,
+.t8-canvas-shell.t8-edge-motion-reduced .t8-edge-soccer-ball {
+  display: none !important;
+}
+
+.t8-canvas-shell.t8-viewport-moving .react-flow__node,
+.t8-canvas-shell.t8-node-dragging .react-flow__node {
+  transition: none !important;
+}
+
+
+/* === Edge flow glow: flowing light from source → target === */
+@keyframes t8EdgeFlowDash {
+  from { stroke-dashoffset: 40; }
+  to   { stroke-dashoffset: 0; }
+}
+
+.react-flow__edge-path {
+  animation: t8EdgeFlowDash 1.2s linear infinite;
+  stroke-dasharray: 8 32;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--t8-edge, #94a3b8) 60%, transparent))
+          drop-shadow(0 0 8px color-mix(in srgb, var(--t8-accent, #38bdf8) 40%, transparent));
+}
+
+/* Selected/hovered edges: brighter glow */
+.react-flow__edge.selected .react-flow__edge-path,
+.react-flow__edge:hover .react-flow__edge-path {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--t8-edge-selected, #ff8ab8) 70%, transparent))
+          drop-shadow(0 0 14px color-mix(in srgb, var(--t8-edge-selected, #ff8ab8) 50%, transparent));
+  animation-duration: 0.8s;
+}
+
+/* Theme-specific edge overrides keep their own styling */
+html[data-theme-visual] .react-flow__edge-path {
+  animation: t8EdgeFlowDash 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__edge-path,
+  .react-flow__connection-path,
+  .t8-edge-yyh-red-segment,
+  .react-flow__edge-path {
+    animation: none !important;
+    filter: none !important;
+  }
+
+  .t8-edge-pass-ball,
+  .t8-edge-soccer-ball {
+    display: none !important;
+  }
+}
+
+/* === 批量移线 phantom 节点(透明锚点) === */
+.react-flow__node-bulkPhantom {
+  width: 1px !important;
+  height: 1px !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
+  opacity: 0;
+}
+
+/* === 图像编辑弹窗 (ImageEditModal) === */
+/* OutputNode 中图片双�?�?裁剪 / 宫格切分 弹窗
+   科技风默认样�? 像素风升级在 theme-pixel.css */
+.img-edit-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: img-edit-fade-in 0.18s ease-out;
+}
+@keyframes img-edit-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.img-edit-modal {
+  width: min(1280px, 94vw);
+  height: min(860px, 94vh);
+  max-height: 94vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.img-edit-stage {
+  /* 滚动条美�? 长图也能查看 */
+  scrollbar-width: thin;
+}
+.img-edit-stage .crop-box {
+  user-select: none;
+  touch-action: none;
+}
+.img-edit-stage .crop-handle {
+  user-select: none;
+  touch-action: none;
+  z-index: 2;
+}
+
+/* mask / brush 画布 overlay (�?ImageEditModal 内联 style 控制位置，这里仅安全兑底) */
+.img-edit-stage .img-edit-draw {
+  user-select: none;
+  touch-action: none;
+  z-index: 2;
+}
+.img-edit-stage[data-mode="mask"] .img-edit-draw,
+.img-edit-stage[data-mode="brush"] .img-edit-draw {
+  z-index: 3;
+}
+/* 笔刷跟随�?(由内�?style 控制�?尺寸，CSS 仅保证层�? */
+.img-edit-stage .img-edit-cursor {
+  z-index: 4;
+}
+
+/* ===========================================
+ * 节点四角同比例缩�?handle (ResizableCorners.tsx 配套)
+ *
+ * 设计:
+ *   - �?4 �? 不显示边�?handle (组件本身就只渲染 4 �?NodeResizeControl)
+ *   - 默认透明�?0.45 低调存在, 节点 hover/handle hover 时高�? *   - 4 套主�? 科技�?科技�?像素�?像素�? 视觉与各自主题语言一�? *   - 同比例缩放由 NodeResizeControl �?keepAspectRatio 保证 (拖任意角)
+ * =========================================== */
+.react-flow__resize-control.handle.t8-resize-handle {
+  width: 14px !important;
+  height: 14px !important;
+  /* 基础重置: 让具体主题类决定外观 */
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  z-index: 22;
+  opacity: 0.5;
+  transition: opacity 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+  /* 命中区域放大 (避免精准命中�? �?利用伪元素扩�?8px hit-box, 但视觉仍 14x14 */
+  position: absolute;
+}
+.react-flow__resize-control.handle.t8-resize-handle::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+/* 节点选中后整体出�? 鼠标在节点上时全�?4 个角更明�?*/
+.react-flow__node.selected:hover .react-flow__resize-control.handle.t8-resize-handle {
+  opacity: 0.85;
+}
+.react-flow__resize-control.handle.t8-resize-handle:hover {
+  opacity: 1;
+  transform: scale(1.18);
+}
+
+/* --- 科技�?· 浅色 --- */
+.t8-resize-handle--tech-light {
+  background: #ffffff;
+  border: 1.5px solid var(--t8-resize-accent, #0ea5e9);
+  border-radius: 3px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+.t8-resize-handle--tech-light:hover {
+  background: var(--t8-resize-accent, #0ea5e9);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--t8-resize-accent, #0ea5e9) 22%, transparent),
+    0 2px 10px color-mix(in srgb, var(--t8-resize-accent, #0ea5e9) 55%, transparent);
+}
+
+/* --- 科技�?· 深色 --- */
+.t8-resize-handle--tech-dark {
+  background: #0a0a0b;
+  border: 1.5px solid var(--t8-resize-accent, #38bdf8);
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+.t8-resize-handle--tech-dark:hover {
+  background: var(--t8-resize-accent, #38bdf8);
+  border-color: #ffffff;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--t8-resize-accent, #38bdf8) 30%, transparent),
+    0 2px 12px color-mix(in srgb, var(--t8-resize-accent, #38bdf8) 65%, transparent);
+}
+
+/* --- 像素�?· 浅色 (糖果�?+ 黑描�?+ 硬阴�? --- */
+.t8-resize-handle--pixel-light {
+  background: var(--px-yellow, #FFE08A);
+  border: 2px solid var(--px-ink, #1A1410);
+  border-radius: 0 !important;
+  box-shadow: 2px 2px 0 var(--px-ink, #1A1410);
+  width: 13px !important;
+  height: 13px !important;
+}
+.t8-resize-handle--pixel-light:hover {
+  background: var(--px-pink-deep, #FF89A7);
+  box-shadow: 3px 3px 0 var(--px-ink, #1A1410);
+}
+/* 像素�?4 角对应的阴影方向 (硬阴影朝外才好看): 右下角默�?OK, 其余 3 角微�?*/
+.t8-resize-handle--pixel-light.t8-resize-handle--top-left {
+  box-shadow: -2px -2px 0 var(--px-ink, #1A1410);
+}
+.t8-resize-handle--pixel-light.t8-resize-handle--top-left:hover {
+  box-shadow: -3px -3px 0 var(--px-ink, #1A1410);
+}
+.t8-resize-handle--pixel-light.t8-resize-handle--top-right {
+  box-shadow: 2px -2px 0 var(--px-ink, #1A1410);
+}
+.t8-resize-handle--pixel-light.t8-resize-handle--top-right:hover {
+  box-shadow: 3px -3px 0 var(--px-ink, #1A1410);
+}
+.t8-resize-handle--pixel-light.t8-resize-handle--bottom-left {
+  box-shadow: -2px 2px 0 var(--px-ink, #1A1410);
+}
+.t8-resize-handle--pixel-light.t8-resize-handle--bottom-left:hover {
+  box-shadow: -3px 3px 0 var(--px-ink, #1A1410);
+}
+
+/* --- 像素�?· 深色 (反相: 浅色�?+ 浅描�? --- */
+.t8-resize-handle--pixel-dark {
+  background: var(--px-yellow, #E5C462);
+  border: 2px solid var(--px-ink, #F5EBD7);
+  border-radius: 0 !important;
+  box-shadow: 2px 2px 0 var(--px-ink, #F5EBD7);
+  width: 13px !important;
+  height: 13px !important;
+}
+.t8-resize-handle--pixel-dark:hover {
+  background: var(--px-pink, #FF89A7);
+  box-shadow: 3px 3px 0 var(--px-ink, #F5EBD7);
+}
+.t8-resize-handle--pixel-dark.t8-resize-handle--top-left {
+  box-shadow: -2px -2px 0 var(--px-ink, #F5EBD7);
+}
+.t8-resize-handle--pixel-dark.t8-resize-handle--top-left:hover {
+  box-shadow: -3px -3px 0 var(--px-ink, #F5EBD7);
+}
+.t8-resize-handle--pixel-dark.t8-resize-handle--top-right {
+  box-shadow: 2px -2px 0 var(--px-ink, #F5EBD7);
+}
+.t8-resize-handle--pixel-dark.t8-resize-handle--top-right:hover {
+  box-shadow: 3px -3px 0 var(--px-ink, #F5EBD7);
+}
+.t8-resize-handle--pixel-dark.t8-resize-handle--bottom-left {
+  box-shadow: -2px 2px 0 var(--px-ink, #F5EBD7);
+}
+.t8-resize-handle--pixel-dark.t8-resize-handle--bottom-left:hover {
+  box-shadow: -3px 3px 0 var(--px-ink, #F5EBD7);
+}
+
+/* OP 模板最终覆盖：放在 Tailwind utilities 之后，兜住节点里�?!border-0 �?Handle�?*/
+html[data-theme-visual="op"] .react-flow__handle {
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px !important;
+  min-height: 16px !important;
+  border: 3px double var(--op-ink) !important;
+  border-radius: 999px !important;
+  background: var(--op-gold) !important;
+  box-shadow:
+    1px 1px 0 var(--op-ink),
+    0 0 0 5px color-mix(in srgb, var(--op-gold) 22%, transparent) !important;
+}
+
+html[data-theme-visual="op"] .react-flow__handle.target {
+  background: var(--op-ocean) !important;
+  box-shadow:
+    1px 1px 0 var(--op-ink),
+    0 0 0 5px color-mix(in srgb, var(--op-ocean) 24%, transparent) !important;
+}
+
+html[data-theme-visual="op"] .react-flow__handle.source {
+  background: var(--op-red) !important;
+  box-shadow:
+    1px 1px 0 var(--op-ink),
+    0 0 0 5px color-mix(in srgb, var(--op-red) 22%, transparent) !important;
+}
+
+html[data-theme-visual="op"] .t8-group-box__handle {
+  position: relative;
+  width: 22px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  min-height: 22px !important;
+  right: -13px !important;
+  border-radius: 999px !important;
+  background:
+    radial-gradient(circle at 50% 50%, var(--op-paper) 0 34%, transparent 35%),
+    var(--op-red) !important;
+  transform: translateY(-50%) !important;
+  z-index: 2147483000 !important;
+  pointer-events: all !important;
+}
+
+/* 主题模板默认音乐按钮：默认静音，用户点击后才播放�?*/
+.t8-theme-music-toggle {
+  position: absolute;
+  left: calc(var(--t8-floating-control-left, 14px) + var(--t8-theme-music-left-offset, 0px));
+  bottom: calc(
+    var(--t8-floating-control-bottom, 12px) +
+    var(--t8-flow-controls-height, 132px) +
+    var(--t8-floating-control-gap, 10px)
+  );
+  z-index: 12;
+  width: var(--t8-theme-music-size, 32px);
+  height: var(--t8-theme-music-size, 32px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--t8-border, rgba(255, 255, 255, 0.14));
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0)),
+    var(--t8-bg-panel, rgba(20, 20, 22, 0.92));
+  color: var(--t8-text-main, #f4f4f5);
+  box-shadow: var(--t8-shadow-button, 0 6px 16px rgba(0, 0, 0, 0.22));
+  cursor: pointer;
+  pointer-events: all;
+  transition:
+    transform 140ms ease,
+    color 140ms ease,
+    background 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.t8-theme-music-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+
+.t8-theme-music-toggle:hover {
+  transform: translateY(-1px);
+  border-color: var(--t8-border-strong, var(--t8-accent, #38bdf8));
+  color: var(--t8-accent, #38bdf8);
+  box-shadow:
+    var(--t8-shadow-button, 0 8px 22px rgba(0, 0, 0, 0.26)),
+    0 0 0 4px color-mix(in srgb, var(--t8-accent, #38bdf8) 18%, transparent);
+}
+
+.t8-theme-music-toggle.is-playing {
+  background: var(--t8-accent, #38bdf8);
+  color: var(--t8-accent-text, #031522);
+  border-color: var(--t8-border-strong, var(--t8-accent, #38bdf8));
+}
+
+.t8-theme-music-toggle.is-playing svg {
+  animation: t8-theme-music-spin 2.4s linear infinite;
+}
+
+@keyframes t8-theme-music-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.t8-mini-icon-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  flex: 0 0 auto;
+  aspect-ratio: 1 / 1;
+}
+
+.t8-mini-icon-button svg {
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+
+.panorama-avatar-overlay-toggle {
+  box-shadow: none !important;
+}
+
+.panorama-avatar-overlay-toggle.is-active {
+  border-color: var(--t8-border-strong);
+  background: var(--t8-accent);
+  color: var(--t8-accent-text);
+  box-shadow: none !important;
+}
+
+.panorama-avatar-overlay-toggle.is-active:hover {
+  background: var(--t8-accent-hover);
+}
+
+.t8-image-preview-trigger {
+  border-color: color-mix(in srgb, var(--t8-border-strong, #38bdf8) 72%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--t8-bg-panel-elevated, #111827) 88%, transparent), color-mix(in srgb, var(--t8-bg-panel, #020617) 92%, transparent));
+  color: var(--t8-accent, #38bdf8);
+  backdrop-filter: blur(8px);
+}
+
+.t8-image-preview-trigger:hover,
+.t8-image-preview-trigger:focus-visible {
+  border-color: var(--t8-accent, #38bdf8);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--t8-accent, #38bdf8) 24%, var(--t8-bg-panel-elevated, #111827)), var(--t8-bg-panel-elevated, #111827));
+  color: var(--t8-accent, #38bdf8);
+  box-shadow:
+    var(--t8-shadow-button, 0 8px 22px rgba(0, 0, 0, 0.26)),
+    0 0 0 3px color-mix(in srgb, var(--t8-accent, #38bdf8) 24%, transparent);
+}
+
+.t8-image-preview-popover {
+  position: fixed;
+  z-index: 9500;
+  overflow: hidden;
+  pointer-events: none;
+  border: 1px solid var(--t8-border-strong, var(--t8-border, #334155));
+  border-radius: min(var(--t8-radius-panel, 12px), 12px);
+  background: var(--t8-bg-panel-elevated, #0f172a);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--t8-accent, #38bdf8) 24%, transparent),
+    0 18px 48px rgba(0, 0, 0, 0.36);
+}
+
+.t8-image-preview-popover__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.t8-node-serial-badge {
+  --t8-node-serial-offset-x: 9px;
+  --t8-node-serial-offset-y: -10px;
+  position: absolute;
+  top: var(--t8-node-serial-anchor-top, 0px);
+  left: var(--t8-node-serial-anchor-left, 100%);
+  right: auto;
+  transform: translate(calc(-100% + var(--t8-node-serial-offset-x)), var(--t8-node-serial-offset-y));
+  z-index: 62;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  max-width: 58px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--t8-accent, #38bdf8) 62%, transparent);
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #111827) 88%, transparent);
+  color: var(--t8-accent, #38bdf8);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--t8-bg-canvas, transparent) 70%, transparent),
+    0 6px 14px rgba(0, 0, 0, 0.28);
+}
+
+.react-flow__node.t8-nearest-node-pulse {
+  z-index: 1000 !important;
+}
+
+.react-flow__node.t8-nearest-node-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  border: 2px solid var(--t8-accent, #38bdf8);
+  border-radius: 18px;
+  pointer-events: none;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--t8-accent, #38bdf8) 44%, transparent);
+  animation: t8-nearest-node-pulse 1.15s ease-out both;
+}
+
+@keyframes t8-nearest-node-pulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--t8-accent, #38bdf8) 46%, transparent);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
+    box-shadow: 0 0 0 14px color-mix(in srgb, var(--t8-accent, #38bdf8) 0%, transparent);
+  }
+}
+
+.t8-context-menu {
+  background: var(--t8-context-menu-bg, color-mix(in srgb, var(--t8-bg-panel-elevated, #111827) 96%, transparent));
+  color: var(--t8-text-main, #f8fafc);
+  border: var(--t8-context-menu-border, 1.5px solid var(--t8-border-strong, rgba(255, 255, 255, 0.16)));
+  border-radius: var(--t8-context-menu-radius, 10px);
+  box-shadow: var(--t8-context-menu-shadow, var(--t8-shadow-panel, 0 18px 50px rgba(0, 0, 0, 0.36)));
+  backdrop-filter: var(--t8-context-menu-backdrop, blur(10px));
+}
+
+.t8-context-menu__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--t8-context-menu-header-text, var(--t8-text-main, #f8fafc));
+  background: var(--t8-context-menu-header-bg, color-mix(in srgb, var(--t8-accent, #38bdf8) 18%, var(--t8-bg-panel, #111827)));
+  border-bottom: var(--t8-context-menu-divider, 1px solid var(--t8-border, rgba(255, 255, 255, 0.12)));
+}
+
+.t8-context-menu__item {
+  width: 100%;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--t8-context-menu-item-text, var(--t8-text-main, #f8fafc));
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.t8-context-menu__item:hover:not(:disabled),
+.t8-context-menu__item:focus-visible:not(:disabled) {
+  outline: none;
+  background: var(--t8-context-menu-item-hover, color-mix(in srgb, var(--t8-accent, #38bdf8) 18%, transparent));
+}
+
+.t8-context-menu__item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.t8-context-menu__item--danger {
+  color: var(--t8-danger, #ef4444) !important;
+}
+
+.t8-context-menu__empty {
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--t8-text-dim, rgba(148, 163, 184, 0.75));
+}
+
+.t8-context-menu__node-icon {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  border-radius: 6px;
+  color: var(--t8-menu-icon-color, var(--t8-accent, #38bdf8));
+  background: color-mix(in srgb, var(--t8-menu-icon-color, var(--t8-accent, #38bdf8)) 20%, var(--t8-bg-panel, #111827));
+  border: 1px solid color-mix(in srgb, var(--t8-menu-icon-color, var(--t8-accent, #38bdf8)) 48%, transparent);
+}
+
+.t8-node-action-bar {
+  --t8-actionbar-bg: color-mix(in srgb, var(--t8-bg-panel-elevated, #111827) 94%, transparent);
+  --t8-actionbar-border: 1px solid var(--t8-border-strong, rgba(255, 255, 255, 0.18));
+  --t8-actionbar-shadow: var(--t8-shadow-button, 0 8px 24px rgba(0, 0, 0, 0.34));
+}
+
+.llm-chat-message {
+  min-height: 28px;
+}
+
+html[data-theme-visual] .t8-llm-node-shell {
+  --t8-llm-surface: color-mix(in srgb, var(--t8-bg-node, #111827) 96%, transparent);
+  --t8-llm-panel: color-mix(in srgb, var(--t8-bg-panel-elevated, #111827) 94%, transparent);
+  --t8-llm-muted-panel: color-mix(in srgb, var(--t8-bg-panel-muted, #1f2937) 88%, transparent);
+  --t8-llm-control: color-mix(in srgb, var(--t8-bg-panel-muted, #1f2937) 82%, var(--t8-accent, #38bdf8) 4%);
+  --t8-llm-control-hover: color-mix(in srgb, var(--t8-bg-panel-muted, #1f2937) 72%, var(--t8-accent, #38bdf8) 12%);
+  --t8-llm-border: color-mix(in srgb, var(--t8-border, rgba(255, 255, 255, 0.14)) 86%, transparent);
+  --t8-llm-border-strong: var(--t8-border-strong, var(--t8-accent, #38bdf8));
+  color: var(--t8-text-main, #f8fafc);
+}
+
+html[data-theme-visual] .t8-llm-node-shell .t8-llm-main,
+html[data-theme-visual] .t8-llm-node-shell .t8-llm-chat-panel {
+  background: var(--t8-llm-surface) !important;
+  border-color: var(--t8-llm-border) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+  box-shadow: var(--t8-shadow-panel, 0 18px 42px rgba(0, 0, 0, 0.28)) !important;
+}
+
+html[data-theme-visual] .t8-llm-node-shell .t8-llm-header {
+  background: var(--t8-bg-node-header, var(--t8-llm-panel)) !important;
+  border-color: var(--t8-llm-border) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-visual] .t8-llm-node-shell .t8-llm-icon {
+  background: color-mix(in srgb, var(--t8-accent, #38bdf8) 16%, var(--t8-bg-panel-elevated, #111827)) !important;
+  color: var(--t8-accent, #38bdf8) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t8-accent, #38bdf8) 36%, transparent) !important;
+}
+
+html[data-theme-visual] .t8-llm-node-shell :where(.text-white, [class*="text-white/80"], [class*="text-white/90"], [class*="text-zinc-100"], [class*="text-zinc-200"]) {
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-visual] .t8-llm-node-shell :where(label, [class*="text-white/30"], [class*="text-white/40"], [class*="text-white/45"], [class*="text-white/50"], [class*="text-white/60"], [class*="text-white/70"], [class*="text-zinc-300"], [class*="text-zinc-400"]) {
+  color: var(--t8-text-muted, rgba(148, 163, 184, 0.78)) !important;
+}
+
+html[data-theme-visual] .t8-llm-node-shell :where(input, textarea, select, .t8-textarea, .t8-input, .t8-select, [contenteditable="true"]),
+html[data-theme-visual] .t8-llm-node-shell :where([class*="bg-white/5"], [class*="bg-white/10"], [class*="bg-white["], [class*="bg-zinc-900"]) {
+  background: var(--t8-llm-control) !important;
+  border-color: var(--t8-llm-border) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-visual] .t8-llm-node-shell :where(input, textarea, select, .t8-textarea, .t8-input, .t8-select, [contenteditable="true"]):focus {
+  border-color: var(--t8-llm-border-strong) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--t8-accent, #38bdf8) 18%, transparent) !important;
+}
+
+html[data-theme-visual] .t8-llm-node-shell :where(option) {
+  background: var(--t8-bg-panel-elevated, #111827) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-visual] .t8-llm-node-shell ::placeholder {
+  color: var(--t8-text-dim, rgba(148, 163, 184, 0.55)) !important;
+}
+
+html[data-theme-visual] .t8-llm-node-shell .llm-chat-message,
+html[data-theme-visual] .t8-llm-node-shell .whitespace-pre-wrap {
+  background: var(--t8-llm-muted-panel) !important;
+  border-color: var(--t8-llm-border) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-visual] .t8-llm-node-shell .llm-chat-message:hover {
+  background: var(--t8-llm-control-hover) !important;
+}
+
+.llm-chat-action-button {
+  position: absolute;
+  top: 4px;
+  width: 23px;
+  min-width: 23px;
+  height: 23px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--t8-border-strong, rgba(255, 255, 255, 0.22));
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #111827) 88%, transparent);
+  color: var(--t8-accent, #38bdf8);
+  box-shadow: var(--t8-shadow-button, 0 8px 18px rgba(0, 0, 0, 0.24));
+  opacity: 0.78;
+  cursor: pointer;
+}
+
+.llm-chat-action-button--single {
+  right: 31px;
+}
+
+.llm-chat-action-button--smart {
+  right: 4px;
+}
+
+.llm-chat-action-button:hover,
+.llm-chat-action-button:focus-visible {
+  opacity: 1;
+  outline: none;
+  background: var(--t8-accent, #38bdf8);
+  color: var(--t8-accent-text, #031522);
+}
+
+html[data-theme-visual="pixel"] .t8-context-menu {
+  --t8-context-menu-bg: #ffffff;
+  --t8-context-menu-border: 2px solid var(--px-ink, #1A1410);
+  --t8-context-menu-radius: 12px;
+  --t8-context-menu-shadow: 4px 4px 0 var(--px-ink, #1A1410);
+  --t8-context-menu-backdrop: none;
+  --t8-context-menu-header-bg: var(--px-candy-mint, #A8E6C9);
+  --t8-context-menu-header-text: var(--px-ink, #1A1410);
+  --t8-context-menu-item-text: var(--px-ink, #1A1410);
+  --t8-context-menu-item-hover: var(--px-yellow, #FFE08A);
+  --t8-context-menu-divider: 2px solid var(--px-ink, #1A1410);
+}
+
+html[data-theme-visual="pixel"] .t8-context-menu__node-icon {
+  border: 2px solid var(--px-ink, #1A1410);
+  color: var(--px-ink, #1A1410);
+  background: var(--t8-menu-icon-color, var(--px-candy-mint, #A8E6C9));
+}
+
+html[data-theme-style="pixel"] .t8-theme-music-toggle {
+  --t8-theme-music-size: 34px;
+  border: var(--px-border-w, 2px) solid var(--px-ink, #1A1410);
+  border-radius: 999px;
+  background: var(--px-yellow, #FFE08A);
+  color: var(--px-ink, #1A1410);
+  box-shadow: var(--px-shadow-hard, 3px 3px 0 #1A1410);
+}
+
+html[data-theme-style="pixel"] .t8-theme-music-toggle:hover {
+  transform: translate(-1px, -1px);
+  background: var(--px-candy-mint, #A8E6C9);
+  color: var(--px-ink, #1A1410);
+  box-shadow: 4px 4px 0 var(--px-ink, #1A1410);
+}
+
+html[data-theme-style="pixel"] .t8-theme-music-toggle.is-playing {
+  background: var(--px-candy-pink, #FFB5C5);
+}
+
+html[data-theme-visual="op"] .t8-theme-music-toggle {
+  --t8-theme-music-size: 34px;
+  border: 3px solid var(--op-ink, #2b1b10);
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 50% 52%, var(--op-paper, #fff3cf) 0 38%, transparent 39%),
+    var(--op-gold, #f2c94c);
+  color: var(--op-ink, #2b1b10);
+  box-shadow: 3px 3px 0 var(--op-ink, #2b1b10);
+}
+
+html[data-theme-visual="op"] .t8-theme-music-toggle:hover {
+  transform: translate(-1px, -1px);
+  background:
+    radial-gradient(circle at 50% 52%, var(--op-paper, #fff3cf) 0 38%, transparent 39%),
+    var(--op-red, #c82828);
+  color: #fff7dc;
+  box-shadow: 4px 4px 0 var(--op-ink, #2b1b10);
+}
+
+html[data-theme-visual="op"] .t8-theme-music-toggle.is-playing {
+  background:
+    radial-gradient(circle at 50% 52%, var(--op-paper, #fff3cf) 0 38%, transparent 39%),
+    var(--op-ocean, #0f7c8c);
+  color: #fff7dc;
+}
+
+
+
+
+
+
+
+/* === Edge flow glow: flowing light from source → target === */
+@keyframes t8EdgeFlowDash {
+  from { stroke-dashoffset: 40; }
+  to   { stroke-dashoffset: 0; }
+}
+
+.react-flow__edge-path {
+  animation: t8EdgeFlowDash 1.2s linear infinite;
+  stroke-dasharray: 8 32;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--t8-edge, #94a3b8) 60%, transparent))
+          drop-shadow(0 0 8px color-mix(in srgb, var(--t8-accent, #38bdf8) 40%, transparent));
+}
+
+/* Selected/hovered edges: brighter glow */
+.react-flow__edge.selected .react-flow__edge-path,
+.react-flow__edge:hover .react-flow__edge-path {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--t8-edge-selected, #ff8ab8) 70%, transparent))
+          drop-shadow(0 0 14px color-mix(in srgb, var(--t8-edge-selected, #ff8ab8) 50%, transparent));
+  animation-duration: 0.8s;
+}
+
+/* Theme-specific edge overrides keep their own styling */
+html[data-theme-visual] .react-flow__edge-path {
+  animation: t8EdgeFlowDash 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t8-image-v4-editor-pop {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .t8-agent-assistant-button,
+  .t8-agent-assistant-button::before,
+  .t8-agent-assistant-button::after,
+  .t8-agent-assistant-button__img,
+  .t8-agent-assistant-button__shine::before {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* Ensure textareas have visible scrollbars */
+textarea {
+  scrollbar-width: auto;
+  scrollbar-color: rgba(255,255,255,.18) transparent;
+}

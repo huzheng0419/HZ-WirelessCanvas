@@ -1,0 +1,128 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+
+# Local Codex/agent state and caches
+.agents/
+.codex/
+.codex-logs/
+.codex-rh/
+.npm-cache/
+
+# Build output
+dist
+dist-ssr
+*.local
+
+# Local scratch files and temporary workspaces
+/tmp/
+/tmp-seedance-build/
+/+$err+
+/+$out+
+/err2.txt
+/vite-error.txt
+/tmp-vite-*.config.mjs
+/vite.config.js
+/vite.config.d.ts
+
+# Local reference/test artifacts that must not enter public release
+/public/vendor/js/three-0.160.0.module.js
+/upstream-jimeng-cli-issues-*.md
+/yolov8n.pt
+/_update-test/
+/src/assets/soccer-ball-cursor.svg
+/src/assets/soccer-ball.svg
+/src/assets/soccer-jersey-10.svg
+
+# Electron 鎵撳寘浜х墿涓庝腑闂翠骇鐗?(涓嶄笂浼犱粨搴?
+dist_electron/
+build/
+*.tsbuildinfo
+
+# Electron 鍘嗗彶娈嬬暀 .js 绌烘枃浠?(宸叉敼鐢?.cjs)
+electron/*.js
+
+# 涓存椂澶囦唤鏂囦欢
+_temp_*
+# AI agent / shell 涓存椂鑴氭湰涓庢棩蹇?_*.ps1
+_*.txt
+_*.log
+_preview_*.svg
+.codex-*-dev.log
+_test_body.json
+
+# Local project operating manual and planning notes (do not publish)
+/skill.md
+/roadmap.md
+/local-private/**
+
+# Local-only private billing/recharge overlay. Public GitHub releases must not
+# contain these modules, routes, UI components, or private patch files.
+/backend/src/routes/recharge.js
+/src/components/R[e]charge*.tsx
+/src/private/recharge/**
+/backend/src/private/recharge/**
+/private/recharge/**
+/local-private/recharge/**
+/recharge.private.*
+
+# Local reference copy of external SS_tools project (do not publish binaries/assets)
+/SS_tools/
+
+# Optional remove-ai-watermarks Python/Torch sidecar runtime.
+# Keep the slot docs, but never commit the multi-GB runtime itself.
+/tools/remove-ai-watermarks-runtime/**
+!/tools/remove-ai-watermarks-runtime/
+!/tools/remove-ai-watermarks-runtime/README.md
+
+# Local ParseHub upstream clone and generated Python dependency target.
+# Keep bridge/docs tracked; refresh dependencies locally before Electron release builds.
+/ParseHub/
+/tools/parsehub-pythonlibs/**
+!/tools/parsehub-pythonlibs/
+!/tools/parsehub-pythonlibs/README.md
+
+# Generated Electron runtime archives. Built locally by npm run prepack:runtimes;
+# shipped via extraResources, never committed to Git.
+/tools/runtime-archives/**
+!/tools/runtime-archives/
+!/tools/runtime-archives/README.md
+
+# Dependencies
+node_modules
+.pnp
+.pnp.js
+
+# Auto-downloaded portable runtime
+.runtime/
+
+# Backend data(鏈湴鏁版嵁,涓嶅叆搴?
+data/
+!src/data/
+!src/data/**
+input/
+output/
+thumbnails/
+userdata/
+backend/data/
+**/recharge.private.json
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# Local license signing private key. The packaged app only ships the public key.
+license.private.pem
+
+# OS
+Thumbs.db

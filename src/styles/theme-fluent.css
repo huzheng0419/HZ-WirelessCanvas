@@ -1,0 +1,571 @@
+/* Fluent Glass: restrained acrylic UI with a deep, multi-hue workspace surface. */
+
+html[data-theme-visual="fluent"] {
+  --fluent-acrylic-bg: color-mix(in srgb, var(--t8-bg-panel) 86%, transparent);
+  --fluent-acrylic-strong: color-mix(in srgb, var(--t8-bg-panel-elevated) 90%, transparent);
+  --fluent-acrylic-soft: color-mix(in srgb, var(--t8-bg-panel-muted) 82%, transparent);
+  --fluent-control-bg: color-mix(in srgb, var(--t8-bg-panel-elevated) 72%, transparent);
+  --fluent-control-hover: color-mix(in srgb, var(--t8-accent) 14%, var(--t8-bg-panel-elevated));
+  --fluent-highlight: rgba(255,255,255,0.32);
+  --fluent-highlight-soft: rgba(255,255,255,0.10);
+  --fluent-edge-glow: color-mix(in srgb, var(--t8-accent) 30%, transparent);
+  --fluent-node-glow: color-mix(in srgb, var(--t8-accent) 12%, transparent);
+  --fluent-node-outline: color-mix(in srgb, var(--t8-accent) 34%, var(--t8-border));
+  --fluent-node-outline-soft: color-mix(in srgb, var(--t8-secondary) 20%, transparent);
+  --fluent-group-bg: color-mix(in srgb, var(--t8-bg-panel-elevated) 14%, transparent);
+  --fluent-group-border: color-mix(in srgb, var(--t8-accent) 42%, transparent);
+  --fluent-cyan-glow: color-mix(in srgb, var(--t8-secondary) 24%, transparent);
+  --fluent-noise-opacity: 0.042;
+  --fluent-blur: 24px;
+  --fluent-icon-bg: color-mix(in srgb, var(--node-accent, var(--t8-accent)) 18%, var(--t8-bg-panel-elevated));
+  --fluent-icon-border: color-mix(in srgb, var(--node-accent, var(--t8-accent)) 46%, transparent);
+}
+
+html[data-theme-visual="fluent"][data-theme-mode="light"] {
+  --fluent-highlight: rgba(255,255,255,0.82);
+  --fluent-highlight-soft: rgba(255,255,255,0.36);
+  --fluent-edge-glow: color-mix(in srgb, var(--t8-accent) 20%, transparent);
+  --fluent-node-glow: color-mix(in srgb, var(--t8-accent) 10%, transparent);
+  --fluent-node-outline: color-mix(in srgb, var(--t8-accent) 34%, var(--t8-border));
+  --fluent-node-outline-soft: color-mix(in srgb, var(--t8-secondary) 18%, transparent);
+  --fluent-group-bg: color-mix(in srgb, var(--t8-bg-panel-elevated) 24%, transparent);
+  --fluent-group-border: color-mix(in srgb, var(--t8-accent) 34%, transparent);
+  --fluent-cyan-glow: color-mix(in srgb, var(--t8-secondary) 14%, transparent);
+  --fluent-noise-opacity: 0.024;
+}
+
+html[data-theme-visual="fluent"] body,
+html[data-theme-visual="fluent"] #root {
+  background: var(--t8-bg-app);
+  color: var(--t8-text-main);
+  font-family: var(--t8-font-family);
+}
+
+html[data-theme-visual="fluent"] .t8-app-shell {
+  background:
+    linear-gradient(118deg, color-mix(in srgb, var(--t8-accent) 16%, transparent), transparent 36%, color-mix(in srgb, var(--t8-secondary) 10%, transparent) 72%, transparent),
+    linear-gradient(205deg, color-mix(in srgb, var(--t8-success) 5%, transparent), transparent 38%, color-mix(in srgb, var(--t8-accent) 8%, transparent) 86%, transparent),
+    linear-gradient(135deg, var(--t8-bg-app) 0%, color-mix(in srgb, var(--t8-bg-canvas) 80%, #000 20%) 52%, var(--t8-bg-app) 100%) !important;
+}
+
+html[data-theme-visual="fluent"][data-theme-mode="light"] .t8-app-shell {
+  background:
+    linear-gradient(118deg, color-mix(in srgb, var(--t8-accent) 11%, transparent), transparent 34%, color-mix(in srgb, var(--t8-secondary) 8%, transparent) 72%, transparent),
+    linear-gradient(205deg, color-mix(in srgb, var(--t8-success) 6%, transparent), transparent 42%, color-mix(in srgb, var(--t8-accent) 6%, transparent) 88%, transparent),
+    linear-gradient(135deg, #f8fbff 0%, var(--t8-bg-canvas) 52%, #e7f0f9 100%) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-topbar,
+html[data-theme-visual="fluent"] .t8-sidebar,
+html[data-theme-visual="fluent"] .t8-panel,
+html[data-theme-visual="fluent"] .t8-card,
+html[data-theme-visual="fluent"] .t8-toolbar-panel,
+html[data-theme-visual="fluent"] .react-flow__controls,
+html[data-theme-visual="fluent"] .react-flow__minimap,
+html[data-theme-visual="fluent"] .t8-context-menu,
+html[data-theme-visual="fluent"] .t8-node-action-bar {
+  background:
+    linear-gradient(180deg, var(--fluent-highlight), transparent 58%),
+    linear-gradient(135deg, color-mix(in srgb, var(--t8-accent) 10%, transparent), transparent 42%),
+    var(--fluent-acrylic-bg) !important;
+  border: 1px solid var(--t8-border) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+  backdrop-filter: blur(var(--fluent-blur)) saturate(1.28);
+  -webkit-backdrop-filter: blur(var(--fluent-blur)) saturate(1.28);
+}
+
+html[data-theme-visual="fluent"] .t8-topbar {
+  min-height: 52px;
+  border-bottom-color: var(--t8-border-strong) !important;
+  box-shadow:
+    var(--t8-shadow-panel),
+    0 0 42px var(--fluent-edge-glow) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-sidebar {
+  border-right-color: var(--t8-border-strong) !important;
+  box-shadow:
+    var(--t8-shadow-panel),
+    0 0 46px var(--fluent-edge-glow) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-canvas-shell {
+  position: relative;
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--t8-bg-canvas) 94%, #000 6%) !important;
+  background-image:
+    linear-gradient(180deg, var(--fluent-highlight-soft), transparent 34%),
+    linear-gradient(126deg, color-mix(in srgb, var(--t8-accent) 18%, transparent) 0%, transparent 28%, color-mix(in srgb, var(--t8-secondary) 13%, transparent) 58%, transparent 82%),
+    linear-gradient(238deg, color-mix(in srgb, var(--t8-success) 7%, transparent) 0%, transparent 34%, color-mix(in srgb, var(--t8-warning) 4%, transparent) 74%, transparent 100%),
+    linear-gradient(180deg, color-mix(in srgb, var(--t8-bg-canvas) 90%, #02040d 10%), var(--t8-bg-app)) !important;
+  background-size: 100% 100%, 240% 240%, 260% 260%, 100% 100% !important;
+  background-repeat: no-repeat !important;
+  animation: fluentCanvasGradientDrift 68s ease-in-out infinite alternate;
+}
+
+html[data-theme-visual="fluent"][data-theme-mode="light"] .t8-canvas-shell {
+  background-color: var(--t8-bg-canvas) !important;
+  background-image:
+    linear-gradient(180deg, var(--fluent-highlight-soft), transparent 38%),
+    linear-gradient(126deg, color-mix(in srgb, var(--t8-accent) 12%, transparent) 0%, transparent 30%, color-mix(in srgb, var(--t8-secondary) 10%, transparent) 62%, transparent 86%),
+    linear-gradient(238deg, color-mix(in srgb, var(--t8-success) 8%, transparent) 0%, transparent 42%, color-mix(in srgb, var(--t8-warning) 5%, transparent) 76%, transparent 100%),
+    linear-gradient(180deg, #f9fcff, var(--t8-bg-canvas)) !important;
+  background-size: 100% 100%, 240% 240%, 260% 260%, 100% 100% !important;
+  background-repeat: no-repeat !important;
+}
+
+html[data-theme-visual="fluent"] .t8-canvas-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, var(--t8-grid-dot) 1px, transparent 1.25px),
+    linear-gradient(90deg, rgba(255,255,255,var(--fluent-noise-opacity)), transparent 18%, rgba(255,255,255,var(--fluent-noise-opacity)) 36%, transparent 54%);
+  background-size: 24px 24px, 220px 220px;
+  opacity: 0.36;
+  animation: fluentCanvasTextureDrift 82s linear infinite;
+}
+
+html[data-theme-visual="fluent"] .t8-canvas-shell::after {
+  content: "";
+  position: absolute;
+  inset: 18px;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(100deg, transparent 0%, color-mix(in srgb, var(--t8-accent) 6%, transparent) 46%, color-mix(in srgb, var(--t8-secondary) 5%, transparent) 54%, transparent 100%);
+  opacity: 0.16;
+  transform: translate3d(0, 0, 0);
+}
+
+html[data-theme-visual="fluent"] .react-flow {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-theme-visual="fluent"] .react-flow__background {
+  background: transparent !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__background-pattern circle {
+  fill: var(--t8-grid-dot) !important;
+  opacity: 0.34;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="fluent"] .t8-node {
+  position: relative;
+  background:
+    linear-gradient(180deg, var(--fluent-highlight-soft), transparent 54%),
+    linear-gradient(135deg, color-mix(in srgb, var(--t8-accent) 8%, transparent), transparent 52%),
+    var(--t8-bg-node) !important;
+  border: 1px solid var(--fluent-node-outline) !important;
+  border-radius: var(--t8-radius-node) !important;
+  box-shadow:
+    var(--t8-shadow-panel),
+    0 0 0 1px var(--fluent-node-outline-soft),
+    0 0 0 3px color-mix(in srgb, var(--t8-accent) 8%, transparent),
+    0 0 24px var(--fluent-node-glow) !important;
+  color: var(--t8-text-main) !important;
+  backdrop-filter: blur(20px) saturate(1.22);
+  -webkit-backdrop-filter: blur(20px) saturate(1.22);
+}
+
+html[data-theme-visual="fluent"] .react-flow__node.selected:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="fluent"] .t8-node:focus-within {
+  outline: 1px solid var(--t8-border-strong) !important;
+  outline-offset: 5px !important;
+  box-shadow:
+    var(--t8-shadow-panel),
+    0 0 0 6px color-mix(in srgb, var(--t8-accent) 14%, transparent),
+    0 0 42px color-mix(in srgb, var(--t8-accent) 24%, transparent) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-node-header,
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-b"] {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--t8-accent) 12%, transparent), transparent),
+    var(--t8-bg-node-header) !important;
+  border-color: var(--t8-border) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class~="text-white"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/80"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/90"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-100"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-200"] {
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/30"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/40"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/50"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/60"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/70"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-300"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-400"] {
+  color: var(--t8-text-muted) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-white/5"]:not(input):not(textarea):not(select),
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-white/10"]:not(input):not(textarea):not(select),
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-black/"]:not(input):not(textarea):not(select):not(img):not(video):not(canvas),
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-zinc-900"]:not(input):not(textarea):not(select):not(img):not(video):not(canvas) {
+  background-color: var(--t8-bg-panel-muted) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-input,
+html[data-theme-visual="fluent"] .t8-select,
+html[data-theme-visual="fluent"] .t8-textarea,
+html[data-theme-visual="fluent"] input,
+html[data-theme-visual="fluent"] textarea,
+html[data-theme-visual="fluent"] select {
+  background: var(--fluent-control-bg) !important;
+  border-color: var(--t8-border) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: 0 1px 0 color-mix(in srgb, #ffffff 10%, transparent) inset !important;
+}
+
+html[data-theme-visual="fluent"] input:focus,
+html[data-theme-visual="fluent"] textarea:focus,
+html[data-theme-visual="fluent"] select:focus,
+html[data-theme-visual="fluent"] .t8-input:focus,
+html[data-theme-visual="fluent"] .t8-select:focus,
+html[data-theme-visual="fluent"] .t8-textarea:focus {
+  border-color: var(--t8-border-strong) !important;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--t8-accent) 18%, transparent),
+    0 0 24px color-mix(in srgb, var(--t8-accent) 12%, transparent) !important;
+}
+
+html[data-theme-visual="fluent"] select option {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated) 96%, #000 4%) !important;
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-btn,
+html[data-theme-visual="fluent"] button:not(.react-flow__edge button),
+html[data-theme-visual="fluent"] .react-flow__controls-button {
+  border-color: var(--t8-border) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme-visual="fluent"] .t8-btn,
+html[data-theme-visual="fluent"] .t8-topbar button,
+html[data-theme-visual="fluent"] .t8-toolbar-button,
+html[data-theme-visual="fluent"] .react-flow__controls-button,
+html[data-theme-visual="fluent"] .t8-theme-music-toggle {
+  background:
+    linear-gradient(180deg, var(--fluent-highlight-soft), transparent 72%),
+    var(--fluent-control-bg) !important;
+  border: 1px solid var(--t8-border) !important;
+  border-radius: var(--t8-radius-button) !important;
+  backdrop-filter: blur(14px) saturate(1.18);
+  -webkit-backdrop-filter: blur(14px) saturate(1.18);
+}
+
+html[data-theme-visual="fluent"] .t8-btn:hover,
+html[data-theme-visual="fluent"] .t8-topbar button:hover,
+html[data-theme-visual="fluent"] .t8-toolbar-button:hover,
+html[data-theme-visual="fluent"] .react-flow__controls-button:hover,
+html[data-theme-visual="fluent"] .t8-theme-music-toggle:hover {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--t8-accent) 20%, var(--fluent-highlight-soft)), transparent 72%),
+    var(--fluent-control-hover) !important;
+  border-color: var(--t8-border-strong) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--t8-shadow-button) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-btn-primary,
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-emerald"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-blue"],
+html[data-theme-visual="fluent"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-purple"] {
+  background: linear-gradient(180deg, var(--t8-accent-hover), var(--t8-accent)) !important;
+  border-color: var(--t8-border-strong) !important;
+  color: var(--t8-accent-text) !important;
+  box-shadow: var(--t8-shadow-button) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-chip {
+  background: var(--fluent-control-bg) !important;
+  border: 1px solid var(--t8-border) !important;
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-sidebar-node {
+  min-height: 36px;
+  width: calc(100% - 8px) !important;
+  margin-left: auto;
+  margin-right: auto;
+  background:
+    linear-gradient(180deg, var(--fluent-highlight-soft), transparent 68%),
+    var(--fluent-acrylic-soft) !important;
+  border-color: color-mix(in srgb, var(--t8-border) 78%, transparent) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: 0 1px 0 color-mix(in srgb, #ffffff 6%, transparent) inset !important;
+  transform: translateZ(0) scale(1) !important;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+html[data-theme-visual="fluent"] .t8-sidebar-node:hover,
+html[data-theme-visual="fluent"] .t8-sidebar-node:focus-visible {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--t8-accent) 13%, var(--fluent-highlight-soft)), transparent 68%),
+    linear-gradient(120deg, color-mix(in srgb, var(--node-accent, var(--t8-accent)) 12%, transparent), transparent 58%),
+    var(--fluent-control-hover) !important;
+  border-color: color-mix(in srgb, var(--node-accent, var(--t8-accent)) 46%, var(--t8-border-strong)) !important;
+  box-shadow:
+    0 12px 28px color-mix(in srgb, #000 20%, transparent),
+    0 0 22px color-mix(in srgb, var(--node-accent, var(--t8-accent)) 20%, transparent) !important;
+  transform: translate3d(0, -1px, 0) scale(1.035) !important;
+}
+
+html[data-theme-visual="fluent"][data-theme-icon-pack="fluent"] .t8-sidebar-node > span:first-child,
+html[data-theme-visual="fluent"][data-theme-icon-pack="fluent"] .t8-node-header > div:first-child,
+html[data-theme-visual="fluent"][data-theme-icon-pack="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class~="w-6"][class~="h-6"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="fluent"][data-theme-icon-pack="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class~="w-7"][class~="h-7"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle),
+html[data-theme-visual="fluent"][data-theme-icon-pack="fluent"] .react-flow__node:not(.react-flow__node-groupBox) [class~="w-8"][class~="h-8"][class~="items-center"][class~="justify-center"]:not(button):not(.react-flow__handle) {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, #ffffff 30%, transparent), transparent 66%),
+    color-mix(in srgb, var(--node-accent, var(--t8-accent)) 20%, var(--t8-bg-panel-elevated)) !important;
+  border: 1px solid color-mix(in srgb, var(--node-accent, var(--t8-accent)) 54%, transparent) !important;
+  border-radius: 10px !important;
+  color: var(--node-accent, var(--t8-accent)) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, #ffffff 10%, transparent) inset,
+    0 0 18px color-mix(in srgb, var(--node-accent, var(--t8-accent)) 28%, transparent) !important;
+}
+
+html[data-theme-visual="fluent"][data-theme-icon-pack="fluent"] svg {
+  stroke-width: 1.95;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, currentColor 38%, transparent));
+}
+
+html[data-theme-visual="fluent"] .react-flow__handle {
+  background: linear-gradient(180deg, var(--t8-accent-hover), var(--t8-accent)) !important;
+  border: 2px solid color-mix(in srgb, var(--t8-bg-panel) 76%, #ffffff 24%) !important;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--t8-accent) 16%, transparent),
+    0 0 18px color-mix(in srgb, var(--t8-accent) 42%, transparent) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--t8-edge) 60%, var(--t8-text-main) 40%) !important;
+  stroke-width: 2.75 !important;
+  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--t8-edge) 58%, transparent));
+}
+
+html[data-theme-visual="fluent"] .react-flow__edge.selected .react-flow__edge-path,
+html[data-theme-visual="fluent"] .react-flow__edge:hover .react-flow__edge-path {
+  stroke: var(--t8-edge-selected) !important;
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--t8-edge-selected) 54%, transparent));
+}
+
+html[data-theme-visual="fluent"] .t8-group-box {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--fluent-highlight-soft) 34%, transparent), transparent 66%),
+    linear-gradient(135deg, color-mix(in srgb, var(--t8-accent) 3%, transparent), transparent 66%),
+    var(--fluent-group-bg) !important;
+  border-color: var(--fluent-group-border) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, #ffffff 5%, transparent) inset,
+    0 0 18px color-mix(in srgb, var(--t8-accent) 6%, transparent) inset,
+    0 12px 30px color-mix(in srgb, #000 10%, transparent) !important;
+  backdrop-filter: blur(4px) saturate(1.04) !important;
+  -webkit-backdrop-filter: blur(4px) saturate(1.04) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-theme-music-toggle.is-playing {
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--t8-accent) 14%, transparent),
+    var(--t8-shadow-button) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-context-menu__header {
+  background: color-mix(in srgb, var(--t8-accent) 18%, var(--t8-bg-panel-elevated)) !important;
+  border-color: var(--t8-border) !important;
+}
+
+html[data-theme-visual="fluent"] .t8-context-menu__item:hover:not(:disabled),
+html[data-theme-visual="fluent"] .t8-context-menu__item:focus-visible:not(:disabled) {
+  background: color-mix(in srgb, var(--t8-accent) 16%, transparent) !important;
+}
+
+.t8-theme-preview[data-theme-visual="fluent"] {
+  background:
+    radial-gradient(circle at 18% 4%, color-mix(in srgb, var(--t8-accent) 22%, transparent), transparent 36%),
+    radial-gradient(circle at 84% 8%, color-mix(in srgb, var(--t8-secondary) 16%, transparent), transparent 30%),
+    var(--t8-bg-canvas) !important;
+}
+
+.t8-theme-preview[data-theme-visual="fluent"] .t8-panel,
+.t8-theme-preview[data-theme-visual="fluent"] .t8-node {
+  background:
+    linear-gradient(180deg, var(--fluent-highlight, rgba(255,255,255,0.42)), transparent 58%),
+    var(--t8-bg-node) !important;
+  backdrop-filter: blur(16px) saturate(1.18);
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] > .relative.flex.items-start.gap-0 > div:first-of-type,
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .relative.rounded-xl.border-2,
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .llm-chat-panel {
+  background:
+    linear-gradient(180deg, var(--fluent-highlight-soft), transparent 58%),
+    linear-gradient(135deg, color-mix(in srgb, var(--t8-accent) 8%, transparent), transparent 52%),
+    var(--t8-bg-node) !important;
+  border: 1px solid var(--fluent-node-outline) !important;
+  border-radius: var(--t8-radius-node) !important;
+  box-shadow:
+    var(--t8-shadow-panel),
+    0 0 0 1px var(--fluent-node-outline-soft),
+    0 0 0 3px color-mix(in srgb, var(--t8-accent) 8%, transparent),
+    0 0 24px var(--fluent-node-glow) !important;
+  color: var(--t8-text-main) !important;
+  backdrop-filter: blur(20px) saturate(1.2) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(1.2) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .relative.rounded-xl.border-2 > div:first-child,
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] > .relative.flex.items-start.gap-0 > div:first-of-type > div:first-child {
+  background: var(--t8-bg-node-header) !important;
+  border-color: var(--t8-border) !important;
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"].selected > .relative.flex.items-start.gap-0 > div:first-of-type,
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .llm-chat-panel:focus-within {
+  border-color: var(--t8-border-strong) !important;
+  box-shadow:
+    var(--t8-shadow-panel),
+    0 0 0 5px color-mix(in srgb, var(--t8-accent) 14%, transparent),
+    0 0 44px color-mix(in srgb, var(--t8-accent) 22%, transparent) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] [style*="rgba(16,185,129"] {
+  background: var(--fluent-icon-bg) !important;
+  color: var(--t8-accent) !important;
+  box-shadow: inset 0 0 0 1px var(--fluent-icon-border), 0 0 18px color-mix(in srgb, var(--t8-accent) 20%, transparent) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .llm-chat-panel {
+  scrollbar-color: color-mix(in srgb, var(--t8-accent) 48%, transparent) transparent;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .llm-chat-message {
+  background: var(--t8-bg-panel-muted) !important;
+  border: 1px solid color-mix(in srgb, var(--t8-border) 78%, transparent) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 10%, transparent);
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .llm-chat-message:hover {
+  background: color-mix(in srgb, var(--t8-accent) 12%, var(--t8-bg-panel-muted)) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .llm-chat-action-button {
+  background: var(--fluent-control-bg) !important;
+  border-color: var(--t8-border) !important;
+  color: var(--t8-accent) !important;
+  box-shadow: var(--t8-shadow-button) !important;
+  backdrop-filter: blur(12px) saturate(1.18);
+  -webkit-backdrop-filter: blur(12px) saturate(1.18);
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .llm-chat-action-button--delete {
+  color: var(--t8-danger) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .llm-chat-action-button:hover,
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .llm-chat-action-button:focus-visible {
+  background: linear-gradient(180deg, var(--t8-accent-hover), var(--t8-accent)) !important;
+  color: var(--t8-accent-text) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .llm-chat-action-button--delete:hover,
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .llm-chat-action-button--delete:focus-visible {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--t8-danger) 86%, #ffffff 14%), var(--t8-danger)) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] label,
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .t8-material-preview-group-label {
+  color: var(--t8-text-muted) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .t8-material-preview-header {
+  background: color-mix(in srgb, var(--t8-accent) 14%, var(--t8-bg-panel-elevated)) !important;
+  border-color: color-mix(in srgb, var(--t8-accent) 34%, transparent) !important;
+  color: var(--t8-accent) !important;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 12%, transparent), 0 0 18px color-mix(in srgb, var(--t8-accent) 12%, transparent);
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .t8-material-preview-count,
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .t8-material-preview-upload {
+  background: var(--fluent-control-bg) !important;
+  border-color: color-mix(in srgb, var(--t8-border-strong) 64%, transparent) !important;
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] .t8-material-preview-upload:hover {
+  border-color: var(--t8-border-strong) !important;
+  color: var(--t8-accent) !important;
+  background: var(--fluent-control-hover) !important;
+}
+
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] [class*="bg-sky"],
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] [class*="bg-amber"],
+html[data-theme-visual="fluent"] .react-flow__node[class*="react-flow__node-llm"] [class*="bg-emerald"]:not(button) {
+  background-color: color-mix(in srgb, var(--t8-accent) 10%, var(--t8-bg-panel-muted)) !important;
+  border-color: color-mix(in srgb, var(--t8-accent) 24%, transparent) !important;
+}
+
+@keyframes fluentCanvasGradientDrift {
+  0% {
+    background-position: 0% 48%, 100% 50%, 50% 50%;
+  }
+  50% {
+    background-position: 72% 52%, 28% 46%, 50% 50%;
+  }
+  100% {
+    background-position: 100% 50%, 0% 52%, 50% 50%;
+  }
+}
+
+@keyframes fluentCanvasTextureDrift {
+  from {
+    background-position: 0 0, 0 0;
+  }
+  to {
+    background-position: 24px 24px, 220px 0;
+  }
+}
+
+html[data-theme-visual="fluent"] .t8-canvas-shell.t8-viewport-moving,
+html[data-theme-visual="fluent"] .t8-canvas-shell.t8-node-dragging {
+  animation-play-state: paused;
+}
+
+html[data-theme-visual="fluent"] .t8-canvas-shell.t8-viewport-moving::before,
+html[data-theme-visual="fluent"] .t8-canvas-shell.t8-node-dragging::before {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme-visual="fluent"] .t8-canvas-shell,
+  html[data-theme-visual="fluent"] .t8-canvas-shell::before {
+    animation: none !important;
+  }
+
+  html[data-theme-visual="fluent"] .t8-sidebar-node,
+  html[data-theme-visual="fluent"] .t8-sidebar-node > span:first-child,
+  html[data-theme-visual="fluent"] .t8-sidebar-node svg {
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,364 @@
+/* Neumorphism Soft: same-surface UI with convex and inset depth. */
+
+html[data-theme-visual="neumorphism"] {
+  --neumo-surface: var(--t8-bg-panel);
+  --neumo-surface-raised: var(--t8-bg-panel-elevated);
+  --neumo-surface-pressed: var(--t8-bg-panel-muted);
+  --neumo-shadow-raised: var(--t8-shadow-panel);
+  --neumo-shadow-button: var(--t8-shadow-button);
+  --neumo-shadow-strong: var(--t8-shadow-strong);
+  --neumo-shadow-inset: inset 7px 7px 16px color-mix(in srgb, #8fa0b2 36%, transparent), inset -7px -7px 16px rgba(255,255,255,0.72);
+  --neumo-highlight: rgba(255,255,255,0.72);
+  --neumo-lowlight: rgba(126,142,158,0.30);
+  --neumo-focus-ring: 0 0 0 4px color-mix(in srgb, var(--t8-accent) 18%, transparent);
+  --neumo-line: color-mix(in srgb, var(--t8-border-strong) 54%, transparent);
+}
+
+html[data-theme-visual="neumorphism"][data-theme-mode="dark"] {
+  --neumo-shadow-inset: inset 7px 7px 16px rgba(8,12,16,0.38), inset -7px -7px 16px rgba(68,84,100,0.24);
+  --neumo-highlight: rgba(255,255,255,0.08);
+  --neumo-lowlight: rgba(5,8,11,0.38);
+}
+
+html[data-theme-visual="neumorphism"] body,
+html[data-theme-visual="neumorphism"] #root {
+  background: var(--t8-bg-app);
+  color: var(--t8-text-main);
+  font-family: var(--t8-font-family);
+}
+
+html[data-theme-visual="neumorphism"] .t8-app-shell {
+  background:
+    radial-gradient(circle at 18% 14%, color-mix(in srgb, var(--t8-accent) 10%, transparent), transparent 32%),
+    radial-gradient(circle at 82% 18%, color-mix(in srgb, var(--t8-secondary) 9%, transparent), transparent 30%),
+    linear-gradient(145deg, var(--t8-bg-app), var(--t8-bg-canvas)) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-topbar,
+html[data-theme-visual="neumorphism"] .t8-sidebar,
+html[data-theme-visual="neumorphism"] .t8-panel,
+html[data-theme-visual="neumorphism"] .t8-card,
+html[data-theme-visual="neumorphism"] .t8-toolbar-panel,
+html[data-theme-visual="neumorphism"] .react-flow__controls,
+html[data-theme-visual="neumorphism"] .react-flow__minimap,
+html[data-theme-visual="neumorphism"] .t8-context-menu,
+html[data-theme-visual="neumorphism"] .t8-node-action-bar {
+  background: var(--neumo-surface) !important;
+  border: 1px solid color-mix(in srgb, var(--t8-border) 70%, transparent) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--neumo-shadow-raised) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-topbar {
+  min-height: 52px;
+  border-bottom-color: transparent !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-sidebar {
+  border-right-color: transparent !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-canvas-shell {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--t8-accent) 7%, transparent), transparent 34%),
+    var(--t8-bg-canvas) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-canvas-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, var(--t8-grid-dot) 1px, transparent 1.35px),
+    linear-gradient(135deg, var(--neumo-highlight), transparent 36%, var(--neumo-lowlight));
+  background-size: 24px 24px, 100% 100%;
+  opacity: 0.42;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__background {
+  background: transparent !important;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__background-pattern circle {
+  fill: var(--t8-grid-dot) !important;
+  opacity: 0.35;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="neumorphism"] .t8-node {
+  position: relative;
+  background: var(--t8-bg-node) !important;
+  border: 1px solid color-mix(in srgb, var(--t8-border) 62%, transparent) !important;
+  border-radius: var(--t8-radius-node) !important;
+  box-shadow: var(--neumo-shadow-raised) !important;
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__node.selected:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="neumorphism"] .t8-node:focus-within {
+  outline: 1px solid var(--neumo-line) !important;
+  outline-offset: 6px !important;
+  box-shadow:
+    var(--neumo-shadow-strong),
+    0 0 0 8px color-mix(in srgb, var(--t8-accent) 11%, transparent) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-node-header,
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-b"] {
+  background: var(--t8-bg-node-header) !important;
+  border-color: color-mix(in srgb, var(--t8-border) 62%, transparent) !important;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class~="text-white"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/80"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/90"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-100"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-200"] {
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/30"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/40"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/50"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/60"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-white/70"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-300"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="text-zinc-400"] {
+  color: var(--t8-text-muted) !important;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-white/5"]:not(input):not(textarea):not(select),
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-white/10"]:not(input):not(textarea):not(select),
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-black/"]:not(input):not(textarea):not(select):not(img):not(video):not(canvas),
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) [class*="bg-zinc-900"]:not(input):not(textarea):not(select):not(img):not(video):not(canvas) {
+  background-color: var(--t8-bg-panel-muted) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-input,
+html[data-theme-visual="neumorphism"] .t8-select,
+html[data-theme-visual="neumorphism"] .t8-textarea,
+html[data-theme-visual="neumorphism"] input,
+html[data-theme-visual="neumorphism"] textarea,
+html[data-theme-visual="neumorphism"] select {
+  background: var(--neumo-surface-pressed) !important;
+  border: 1px solid color-mix(in srgb, var(--t8-border) 52%, transparent) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--neumo-shadow-inset) !important;
+}
+
+html[data-theme-visual="neumorphism"] input:focus,
+html[data-theme-visual="neumorphism"] textarea:focus,
+html[data-theme-visual="neumorphism"] select:focus,
+html[data-theme-visual="neumorphism"] .t8-input:focus,
+html[data-theme-visual="neumorphism"] .t8-select:focus,
+html[data-theme-visual="neumorphism"] .t8-textarea:focus {
+  border-color: var(--t8-border-strong) !important;
+  box-shadow: var(--neumo-shadow-inset), var(--neumo-focus-ring) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-btn,
+html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button),
+html[data-theme-visual="neumorphism"] .react-flow__controls-button,
+html[data-theme-visual="neumorphism"] .t8-theme-music-toggle {
+  background: var(--neumo-surface-raised) !important;
+  border: 1px solid color-mix(in srgb, var(--t8-border) 58%, transparent) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--neumo-shadow-button) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-btn:hover,
+html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):hover,
+html[data-theme-visual="neumorphism"] .react-flow__controls-button:hover,
+html[data-theme-visual="neumorphism"] .t8-theme-music-toggle:hover {
+  transform: translateY(-1px);
+  color: var(--t8-accent) !important;
+  border-color: var(--t8-border-strong) !important;
+  box-shadow: var(--neumo-shadow-strong) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-btn:active,
+html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):active {
+  transform: translateY(0);
+  box-shadow: var(--neumo-shadow-inset) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-btn-primary,
+html[data-theme-visual="neumorphism"] .t8-theme-music-toggle.is-playing,
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-emerald"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-blue"],
+html[data-theme-visual="neumorphism"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-purple"] {
+  background: linear-gradient(145deg, var(--t8-accent-hover), var(--t8-accent)) !important;
+  border-color: color-mix(in srgb, var(--t8-accent) 70%, transparent) !important;
+  color: var(--t8-accent-text) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-chip {
+  background: var(--neumo-surface-raised) !important;
+  border-color: color-mix(in srgb, var(--t8-border) 52%, transparent) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: 4px 4px 10px color-mix(in srgb, #8fa0b2 25%, transparent), -4px -4px 10px color-mix(in srgb, #fff 48%, transparent) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-sidebar-node {
+  border-radius: 14px !important;
+  border: 1px solid transparent !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-sidebar-node:hover,
+html[data-theme-visual="neumorphism"] .t8-sidebar-node:focus-visible {
+  background: var(--neumo-surface-raised) !important;
+  border-color: var(--t8-border) !important;
+  box-shadow: var(--neumo-shadow-button) !important;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__handle {
+  width: 15px !important;
+  height: 15px !important;
+  border: 2px solid var(--neumo-surface-raised) !important;
+  background: var(--t8-port-text) !important;
+  box-shadow: var(--neumo-shadow-button) !important;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__handle.target {
+  background: var(--t8-secondary) !important;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__edge-path {
+  stroke: var(--t8-edge) !important;
+  stroke-width: 2.2 !important;
+  filter: none !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-llm-shortfilm-node .t8-llm-main,
+html[data-theme-visual="neumorphism"] .t8-llm-shortfilm-node .llm-chat-panel {
+  background: var(--neumo-surface) !important;
+  border: 1px solid color-mix(in srgb, var(--t8-border) 64%, transparent) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--neumo-shadow-raised) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-llm-shortfilm-node .t8-llm-header {
+  background: var(--t8-bg-node-header) !important;
+  border-color: color-mix(in srgb, var(--t8-border) 62%, transparent) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-llm-shortfilm-node .t8-llm-icon {
+  background: color-mix(in srgb, var(--t8-accent) 16%, var(--t8-bg-panel-elevated)) !important;
+  color: var(--t8-accent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t8-accent) 32%, transparent) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-llm-shortfilm-node :where(div, span, label, button, textarea, input, select) {
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-llm-shortfilm-node :where(textarea, input, select, [contenteditable="true"]),
+html[data-theme-visual="neumorphism"] .t8-llm-shortfilm-node .llm-chat-message,
+html[data-theme-visual="neumorphism"] .t8-llm-shortfilm-node [class*="bg-white/"]{
+  background: var(--neumo-surface-pressed) !important;
+  border-color: color-mix(in srgb, var(--t8-border) 54%, transparent) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--neumo-shadow-inset) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-llm-shortfilm-node .llm-chat-message:hover,
+html[data-theme-visual="neumorphism"] .t8-llm-shortfilm-node button:hover {
+  background: color-mix(in srgb, var(--t8-accent) 10%, var(--neumo-surface-raised)) !important;
+  border-color: var(--t8-border-strong) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-llm-shortfilm-node ::placeholder {
+  color: var(--t8-text-dim) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-script-director-node {
+  background: var(--neumo-surface) !important;
+  border: 1px solid color-mix(in srgb, var(--t8-border) 64%, transparent) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--neumo-shadow-raised) !important;
+  backdrop-filter: none !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-script-director-node > div:first-of-type {
+  background: var(--t8-bg-node-header) !important;
+  border-color: color-mix(in srgb, var(--t8-border) 62%, transparent) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-script-director-node :where(div, span, label, button, textarea, input, select) {
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-script-director-node :where(textarea, input, select),
+html[data-theme-visual="neumorphism"] .t8-script-director-node [class*="bg-white/"],
+html[data-theme-visual="neumorphism"] .t8-script-director-node [class*="bg-zinc-"],
+html[data-theme-visual="neumorphism"] .t8-script-director-node [class*="bg-black/"] {
+  background: var(--neumo-surface-pressed) !important;
+  border-color: color-mix(in srgb, var(--t8-border) 54%, transparent) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--neumo-shadow-inset) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-script-director-node button {
+  background: var(--neumo-surface-raised) !important;
+  border-color: color-mix(in srgb, var(--t8-border) 58%, transparent) !important;
+  color: var(--t8-text-main) !important;
+  box-shadow: var(--neumo-shadow-button) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-script-director-node button:hover {
+  color: var(--t8-accent) !important;
+  border-color: var(--t8-border-strong) !important;
+  box-shadow: var(--neumo-shadow-strong) !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-script-director-node ::placeholder {
+  color: var(--t8-text-dim) !important;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__edge.selected .react-flow__edge-path,
+html[data-theme-visual="neumorphism"] .react-flow__edge:hover .react-flow__edge-path {
+  stroke: var(--t8-edge-selected) !important;
+  stroke-width: 3 !important;
+}
+
+html[data-theme-visual="neumorphism"] .t8-group-box {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated) 22%, transparent) !important;
+  border-color: color-mix(in srgb, var(--t8-border-strong) 48%, transparent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--neumo-highlight) 46%, transparent) !important;
+}
+
+html[data-theme-visual="neumorphism"] .react-flow__selection,
+html[data-theme-visual="neumorphism"] .react-flow__nodesselection-rect {
+  background: var(--t8-selection-bg) !important;
+  border-color: var(--t8-selection-border) !important;
+  box-shadow: var(--neumo-focus-ring) !important;
+}
+
+.t8-theme-preview[data-theme-visual="neumorphism"] {
+  border-radius: 18px;
+  background: var(--t8-bg-canvas) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+.t8-theme-preview[data-theme-visual="neumorphism"] .t8-panel,
+.t8-theme-preview[data-theme-visual="neumorphism"] .t8-node {
+  background: var(--t8-bg-panel) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme-visual="neumorphism"] .t8-btn,
+  html[data-theme-visual="neumorphism"] button,
+  html[data-theme-visual="neumorphism"] .t8-sidebar-node {
+    transition: none !important;
+  }
+}
