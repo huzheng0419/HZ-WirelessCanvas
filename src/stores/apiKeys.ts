@@ -3,7 +3,7 @@ import type { ApiSettings } from '../types/canvas';
 import * as api from '../services/api';
 
 // 三套 Key 的固定 base URL
-export const FIXED_ZHENZHEN_BASE = 'https://ai.t8star.org';
+export const FIXED_ZHENZHEN_BASE = '';
 export const RH_BASE = 'https://www.runninghub.cn';
 
 interface ApiKeysState {
@@ -19,13 +19,13 @@ interface ApiKeysState {
 
 const DEFAULT: ApiSettings = {
   zhenzhenApiKey: '',
-  zhenzhenBaseUrl: FIXED_ZHENZHEN_BASE,
+  zhenzhenBaseUrl: '',
   rhApiKey: '',
   rhBaseUrl: RH_BASE,
   llmApiKey: '',
-  llmBaseUrl: FIXED_ZHENZHEN_BASE,
+  llmBaseUrl: '',
   agentApiKey: '',
-  agentBaseUrl: FIXED_ZHENZHEN_BASE,
+  agentBaseUrl: '',
   // 分类独立 Key（留空时 fallback 到 zhenzhenApiKey）
   gptImageApiKey: '',
   nanoBananaApiKey: '',

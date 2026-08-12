@@ -4,6 +4,7 @@ const path = require("path");
 const multer = require("multer");
 const config = require("../config");
 const {
+  ensureRequiredAdvancedProviders,
   maskAdvancedProviders,
   normalizeAdvancedProviders,
   summarizeAdvancedProviders,
@@ -61,7 +62,7 @@ const DEFAULT_SETTINGS = {
   resourceLibraryPath: config.DEFAULT_RESOURCE_LIBRARY_DIR,
   themeTemplatePath: config.DEFAULT_THEME_TEMPLATE_DIR,
   eagleApiBase: config.DEFAULT_EAGLE_API_BASE,
-  advancedProviders: normalizeAdvancedProviders(),
+  advancedProviders: ensureRequiredAdvancedProviders(),
   cloudUploadTargets: normalizeCloudUploadTargets(),
   taskCompletionSound: { ...TASK_COMPLETION_SOUND_DEFAULT },
   preferences: { theme: "dark", language: "zh-CN" },
@@ -204,7 +205,7 @@ function loadSettings({ persistMigrations = true } = {}) {
       rhBaseUrl: data.rhBaseUrl || "",
     };
     if (typeof data.agentApiKey === "undefined" && typeof data.agentKey === "string") merged.agentApiKey = data.agentKey;
-    if (data.advancedProviders) merged.advancedProviders = normalizeAdvancedProviders(data.advancedProviders, merged.advancedProviders);
+    if (data.advancedProviders) merged.advancedProviders = ensureRequiredAdvancedProviders(normalizeAdvancedProviders(data.advancedProviders, merged.advancedProviders));
     if (data.cloudUploadTargets) merged.cloudUploadTargets = normalizeCloudUploadTargets(data.cloudUploadTargets, merged.cloudUploadTargets);
     merged.taskCompletionSound = normalizeTaskCompletionSoundSettings(merged.taskCompletionSound);
     const migrated = migrateLegacyDefaultPaths(merged);
@@ -247,6 +248,12 @@ function normalizeBaseUrl(raw) {
     }
   }
   return s;
+}
+
+function mergeBaseUrlField(target, source, field) {
+  if (typeof source[field] !== "string") return;
+  const value = source[field].trim();
+  if (!value || isValidBaseUrl(value)) target[field] = value;
 }
 
 const TEST_KEY_CONFIG = {
@@ -402,13 +409,13 @@ router.post("/", (req, res) => {
     const stringFields = ["zhenzhenApiKey", "rhApiKey", "llmApiKey", "agentApiKey", "fileSavePath", "canvasAutoSavePath", "resourceLibraryPath", "themeTemplatePath", "eagleApiBase"];
     for (const f of stringFields) if (typeof incoming[f] === "string") merged[f] = incoming[f].trim();
     for (const f of CLASSIFIED_KEY_FIELDS) if (typeof incoming[f] === "string") merged[f] = incoming[f].trim();
-    if (isValidBaseUrl(incoming.zhenzhenBaseUrl)) merged.zhenzhenBaseUrl = String(incoming.zhenzhenBaseUrl).trim();
-    if (isValidBaseUrl(incoming.llmBaseUrl)) merged.llmBaseUrl = String(incoming.llmBaseUrl).trim();
-    if (isValidBaseUrl(incoming.agentBaseUrl)) merged.agentBaseUrl = String(incoming.agentBaseUrl).trim();
-    if (isValidBaseUrl(incoming.rhBaseUrl)) merged.rhBaseUrl = String(incoming.rhBaseUrl).trim();
+    mergeBaseUrlField(merged, incoming, "zhenzhenBaseUrl");
+    mergeBaseUrlField(merged, incoming, "llmBaseUrl");
+    mergeBaseUrlField(merged, incoming, "agentBaseUrl");
+    mergeBaseUrlField(merged, incoming, "rhBaseUrl");
     if (incoming.preferences && typeof incoming.preferences === "object") merged.preferences = { ...current.preferences, ...incoming.preferences };
     const hasAdvancedProviders = incoming.advancedProviders && typeof incoming.advancedProviders === "object";
-    if (hasAdvancedProviders) merged.advancedProviders = normalizeAdvancedProviders(incoming.advancedProviders, current.advancedProviders);
+    if (hasAdvancedProviders) merged.advancedProviders = ensureRequiredAdvancedProviders(normalizeAdvancedProviders(incoming.advancedProviders, current.advancedProviders));
     const hasCloudUploadTargets = incoming.cloudUploadTargets && typeof incoming.cloudUploadTargets === "object";
     if (hasCloudUploadTargets) merged.cloudUploadTargets = normalizeCloudUploadTargets(incoming.cloudUploadTargets, current.cloudUploadTargets);
     merged.taskCompletionSound = normalizeTaskCompletionSoundSettings(current.taskCompletionSound);

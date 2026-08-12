@@ -68,6 +68,8 @@ const SD20_RESOLUTION_OPTIONS = ['480p', '720p', 'native1080p', '1080p', '2k', '
 const SD25_RESOLUTION_OPTIONS = ['480p', '720p'];
 const SD20_DURATION_OPTIONS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 const SD25_DURATION_OPTIONS = [-1, ...Array.from({ length: 27 }, (_, index) => index + 4)];
+const XIXIAPI_SD20_MODEL_PREFERENCE = ['seedance2.0', 'seedance2.0-standard', 'seedance2.0-fast', 'seedance2.0-mini', 'seedance2.0-svip-900-720p'];
+const XIXIAPI_SD25_MODEL_PREFERENCE = ['seedance2.5-720p', 'seedance-2.5', 'seedance2.5-480p'];
 const SEEDANCE_POLL_TIMEOUT_SECONDS = 3600;
 type SeedanceFrameMode = 'auto' | 'first' | 'firstlast' | 'multiframe';
 const FRAME_MODE_LABELS: Record<SeedanceFrameMode, string> = {
@@ -78,6 +80,7 @@ const FRAME_MODE_LABELS: Record<SeedanceFrameMode, string> = {
 };
 const seedanceMinPollCount = (intervalMs: number) =>
   Math.ceil((SEEDANCE_POLL_TIMEOUT_SECONDS * 1000) / Math.max(1, intervalMs));
+const isXixiapiSeedance25Model = (modelId: string) => /seedance[-_.\s]*2[-_.\s]*5/i.test(String(modelId || ''));
 const materialUrl = (material: any): string => {
   if (!material) return '';
   const direct = material.url || material.audioUrl || material.videoUrl || material.imageUrl || material.src || material.path;
@@ -142,12 +145,24 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
   const isVolcengineSelected = isExternalSelected && providerSelection.provider?.protocol === 'volcengine';
   const isXixiapiSelected = isExternalSelected && providerSelection.provider?.protocol === 'xixiapi';
   const savedExternalMissing = !!d?.providerSource && d.providerSource !== 'zhenzhen' && !providerSelection.available;
-  const externalModelOptions = providerSelection.provider
+  const allExternalModelOptions = providerSelection.provider
     ? advancedProviderModelOptions(providerSelection.provider, 'video')
     : [];
-  const externalProviderModel = providerSelection.providerModel
+  const externalModelOptions = isXixiapiSelected
+    ? allExternalModelOptions.filter((modelId) => (
+      isSeedance25 ? isXixiapiSeedance25Model(modelId) : !isXixiapiSeedance25Model(modelId)
+    ))
+    : allExternalModelOptions;
+  const preferredXixiapiModel = isXixiapiSelected
+    ? ((isSeedance25 ? XIXIAPI_SD25_MODEL_PREFERENCE : XIXIAPI_SD20_MODEL_PREFERENCE)
+      .find((modelId) => externalModelOptions.includes(modelId)) || externalModelOptions[0] || '')
+    : '';
+  const savedExternalProviderModel = providerSelection.providerModel && externalModelOptions.includes(providerSelection.providerModel)
+    ? providerSelection.providerModel
+    : '';
+  const externalProviderModel = savedExternalProviderModel
     || (isVolcengineSelected && externalModelOptions.includes(defaultVolcengineModel) ? defaultVolcengineModel : '')
-    || (isXixiapiSelected && externalModelOptions.length ? externalModelOptions[0] : '')
+    || preferredXixiapiModel
     || externalModelOptions[0]
     || '';
   const model: string = d.model || modelOptions[0].value;
@@ -682,11 +697,18 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
                       }
                       const provider = videoAdvancedProviders.find((item) => item.id === nextId);
                       if (!provider) return;
-                      const nextModels = advancedProviderModelOptions(provider, 'video');
+                      const nextModels = provider.protocol === 'xixiapi'
+                        ? advancedProviderModelOptions(provider, 'video').filter((modelId) => (
+                          isSeedance25 ? isXixiapiSeedance25Model(modelId) : !isXixiapiSeedance25Model(modelId)
+                        ))
+                        : advancedProviderModelOptions(provider, 'video');
                       update({
                         providerSource: provider.protocol,
                         providerId: provider.id,
-                        providerModel: nextModels[0] || '',
+                        providerModel: provider.protocol === 'xixiapi'
+                          ? ((isSeedance25 ? XIXIAPI_SD25_MODEL_PREFERENCE : XIXIAPI_SD20_MODEL_PREFERENCE)
+                            .find((modelId) => nextModels.includes(modelId)) || nextModels[0] || '')
+                          : (nextModels[0] || ''),
                       });
                     }}
                     style={{ background: '#18181b', color: '#ffffff' }}

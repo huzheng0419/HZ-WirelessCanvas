@@ -166,7 +166,7 @@ const DEFAULT_ADVANCED_PROVIDERS = [
     label: 'xixiapi 中转站',
     protocol: 'xixiapi',
     baseUrl: 'https://xixiapi.com',
-    enabled: false,
+    enabled: true,
     imageModels: [],
     videoModels: [
       'seedance2.0',
@@ -575,6 +575,14 @@ function normalizeAdvancedProviders(rawProviders, currentProviders = []) {
   return [...byId.values()];
 }
 
+function ensureRequiredAdvancedProviders(providers) {
+  return normalizeAdvancedProviders(providers).map((provider) => (
+    provider.id === 'xixiapi' && provider.protocol === 'xixiapi'
+      ? { ...provider, enabled: true }
+      : provider
+  ));
+}
+
 function maskAdvancedProviders(providers) {
   return normalizeAdvancedProviders(providers).map((provider) => {
     const masked = { ...provider };
@@ -634,6 +642,7 @@ module.exports = {
   DEFAULT_VOLCENGINE_BASE_URL,
   SUPPORTED_PROTOCOLS,
   getEnabledAdvancedProviders,
+  ensureRequiredAdvancedProviders,
   maskAdvancedProviders,
   normalizeAdvancedProviders,
   normalizeModelscopeLoras,

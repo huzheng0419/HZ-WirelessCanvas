@@ -140,6 +140,10 @@ function isSeedance25Model(model) {
   return /seedance[-_.\s]*2[-_.\s]*5/i.test(String(model || ''));
 }
 
+function seedanceModelGroup(model) {
+  return isSeedance25Model(model) ? 'seedance2.5' : 'seedance2.0';
+}
+
 function normalizeVideoPrompt(value) {
   const prompt = String(value || '').trim();
   const characters = Array.from(prompt);
@@ -428,6 +432,7 @@ async function generateVideo(provider, input = {}, options = {}) {
 
   // Build request body per xixiapi API spec
   const body = {
+    group: seedanceModelGroup(model),
     model,
     prompt,
   };
@@ -487,8 +492,8 @@ async function generateVideo(provider, input = {}, options = {}) {
     }
   }
 
-  console.log('[xixiapi/video] model=%s image=%d video=%d audio=%d duration=%d',
-    model, imageUrls.length, videoUrls.length, audioUrls.length, duration);
+  console.log('[xixiapi/video] group=%s model=%s image=%d video=%d audio=%d duration=%d',
+    body.group, model, imageUrls.length, videoUrls.length, audioUrls.length, duration);
 
   try {
     const createUrl = `${cleanBaseUrl(provider?.baseUrl)}/v1/videos`;
