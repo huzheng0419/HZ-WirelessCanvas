@@ -149,7 +149,7 @@ const MaterialThumbnail = ({
           src={material.url}
           alt={material.label || ''}
           iconSize={10}
-          buttonClassName="absolute right-0.5 bottom-0.5 z-20 h-4 w-4 min-w-4 rounded-sm p-0 opacity-0 transition group-hover/material-thumb:opacity-100 focus:opacity-100"
+          buttonClassName="absolute left-0.5 bottom-0.5 z-20 h-4 w-4 min-w-4 rounded-sm p-0 opacity-0 transition group-hover/material-thumb:opacity-100 focus:opacity-100"
         />
         </>
       ) : material.kind === 'video' ? (
