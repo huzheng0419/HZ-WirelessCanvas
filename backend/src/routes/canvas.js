@@ -127,7 +127,7 @@ router.post("/", async (req, res) => {
   const now = Date.now();
   const canvas = {
     id,
-    name: req.body?.name || "δ��������",
+    name: req.body?.name || "画布1",
     nodeCount: 0,
     createdAt: now,
     updatedAt: now,

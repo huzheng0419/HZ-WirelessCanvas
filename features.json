@@ -1497,7 +1497,7 @@
         "修复 4 (backend/src/server.js): 在 app.use('/api/image', imageOpsRouter) 之后 / 启动 listen 之前插入 if (config.IS_PACKAGED && config.FRONTEND_DIST && fs.existsSync(config.FRONTEND_DIST)) { app.use(express.static(config.FRONTEND_DIST)); app.get(/^\\/(?!api\\/|files\\/|input\\/|output\\/).*/, ...sendFile index.html) } — express.static 优先于 SPA 兑底, 兑底排除 api/files/input/output 4 个前缀避免吞掉接口",
         "修复 5 (electron/main.cjs): 把窗口标题 + log 窗口 + IPC info 三处版本号 v1.1.0 → v1.2.0 同步 package.json (后续永久规则: package.json bump 后必须同步检查 main.cjs)",
         "修复 6 (electron/_post_build.cjs): 已确认存在, 验证 7 个 .t8c 必存 + frontend/{index.html,assets} 必存 + 强制清除意外混入的 resources/{app,backend}/src 明文目录",
-        "实测验证日志 (启动 dist_electron/win-unpacked/T8-PenguinCanvas.exe 完整成功证据): [backend] started in-process on http://127.0.0.1:18766 → 环境: production → 数据目录: C:\\Users\\Administrator\\AppData\\Roaming\\t8-penguin-canvas\\data → GET / 200 → GET /assets/index-*.js → GET /api/canvas → GET /api/settings → 窗口标题: 贞贞的无限画布（企鹅共创版）",
+        "实测验证日志 (启动 dist_electron/win-unpacked/T8-PenguinCanvas.exe 完整成功证据): [backend] started in-process on http://127.0.0.1:18766 → 环境: production → 数据目录: C:\\Users\\Administrator\\AppData\\Roaming\\t8-penguin-canvas\\data → GET / 200 → GET /assets/index-*.js → GET /api/canvas → GET /api/settings → 窗口标题: 争争的无限画布",
         "最终产物: dist_electron/T8-PenguinCanvas-Setup-1.2.0.exe (NSIS, 87.18 MB)",
         "沉淀: skill.md §47 完整记录 3 处根因 + 4 步修复 + 标准化打包 SOP + 6 项打包前必检 checklist + 调试技巧表, 作为下次打包唯一参考依据"
       ]

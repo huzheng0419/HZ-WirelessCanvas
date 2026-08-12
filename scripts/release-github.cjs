@@ -121,7 +121,7 @@ function writeFallbackNotes() {
   fs.writeFileSync(
     tmp,
     [
-      `# 贞贞的无限画布 ${tag}`,
+      `# 争争的无限画布 ${tag}`,
       '',
       '- Electron 桌面端接入 GitHub Release 自动更新。',
       '- 顶栏新增检查、下载、重启安装状态入口。',
@@ -149,7 +149,7 @@ function main() {
 
   const releaseNotes = writeFallbackNotes();
   const assets = [installer, blockmap, latest];
-  const title = `贞贞的无限画布${tag}`;
+  const title = `争争的无限画布 ${tag}`;
   const exists = releaseExists();
 
   if (exists) {

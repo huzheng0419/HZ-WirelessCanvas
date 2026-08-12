@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware';
 import * as api from '../services/api';
 import {
   BUILT_IN_THEME_TEMPLATES,
-  FLUENT_TEMPLATE_ID,
+  NEUMORPHISM_TEMPLATE_ID,
   resolveThemeTemplate,
 } from '../theme/defaultTemplates';
 import type { LegacyThemeStyle, ThemeMode, ThemeTemplate } from '../theme/types';
@@ -41,7 +41,7 @@ export const useThemeStore = create<ThemeState>()(
     (set, get) => ({
       theme: 'dark',
       style: 'tech',
-      templateId: FLUENT_TEMPLATE_ID,
+      templateId: NEUMORPHISM_TEMPLATE_ID,
       customTemplates: [],
       templatesLoaded: false,
       templatesPath: '',
@@ -54,7 +54,7 @@ export const useThemeStore = create<ThemeState>()(
           const builtInIds = BUILT_IN_THEME_TEMPLATES.map((t) => t.id);
           const currentIdx = Math.max(0, builtInIds.indexOf(current.id));
           const nextIdx = (currentIdx + 1) % builtInIds.length;
-          const nextId = builtInIds[nextIdx] || FLUENT_TEMPLATE_ID;
+          const nextId = builtInIds[nextIdx] || NEUMORPHISM_TEMPLATE_ID;
           const tpl = resolveThemeTemplate(nextId, get().customTemplates);
           return {
             templateId: tpl.id,
@@ -62,7 +62,7 @@ export const useThemeStore = create<ThemeState>()(
           };
         }),
       setStyle: () => {
-        const tpl = resolveThemeTemplate(FLUENT_TEMPLATE_ID, get().customTemplates);
+        const tpl = resolveThemeTemplate(NEUMORPHISM_TEMPLATE_ID, get().customTemplates);
         set({ templateId: tpl.id, style: tpl.legacyStyle });
       },
       setTemplate: (templateId, mode) => {
@@ -115,7 +115,7 @@ export const useThemeStore = create<ThemeState>()(
         set((state) => {
           const customTemplates = state.customTemplates.filter((tpl) => tpl.id !== templateId);
           const currentDeleted = state.templateId === templateId;
-          const fallback = resolveThemeTemplate(FLUENT_TEMPLATE_ID, customTemplates);
+          const fallback = resolveThemeTemplate(NEUMORPHISM_TEMPLATE_ID, customTemplates);
           return {
             customTemplates,
             ...(currentDeleted ? { templateId: fallback.id, style: fallback.legacyStyle, theme: 'dark' as CanvasTheme } : {}),
@@ -133,8 +133,8 @@ export const useThemeStore = create<ThemeState>()(
       merge: (persisted, current) => {
         const p = (persisted || {}) as Partial<ThemeState>;
         const supportedIds = BUILT_IN_THEME_TEMPLATES.map((t) => t.id);
-        const candidate = p.templateId || FLUENT_TEMPLATE_ID;
-        const templateId = supportedIds.includes(candidate) ? candidate : FLUENT_TEMPLATE_ID;
+        const candidate = p.templateId || NEUMORPHISM_TEMPLATE_ID;
+        const templateId = supportedIds.includes(candidate) ? candidate : NEUMORPHISM_TEMPLATE_ID;
         const tpl = BUILT_IN_THEME_TEMPLATES.find((item) => item.id === templateId);
         return {
           ...current,

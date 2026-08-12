@@ -8,15 +8,15 @@ https://www.runninghub.cn/?inviteCode=rh-v1121
 
 <img src="https://github.com/T8mars/Comfyui-zhenzhen/blob/main/pic/1.png" width="30%" alt="My favorite girl">
 My favorite girl Go YounJung
-# 🐧 贞贞的无限画布（企鹅共创版） · T8-penguin-canvas
+# 争争的无限画布 · HZ-WirelessCanvas
 
-> AI 节点画布工作流工具 · Web + Electron 桌面端｜v2.1.0
+> AI 节点画布工作流工具 · Web + Electron 桌面端｜v2.1.7
 >
-> GitHub：<https://github.com/T8mars/T8-penguin-canvas>
+> GitHub：<https://github.com/huzheng0419/HZ-WirelessCanvas>
 
 一个面向 AI 创作的 **节点式画布**：拖拽节点、连线编排、生成图像 / 视频 / 音频、调用 LLM、串接 RunningHub 工作流，叠加批量执行、智能对齐、打组、主题模板与终端日志。Web 浏览器和桌面端均可使用。
 
-![status](https://img.shields.io/badge/version-v2.1.0-brightgreen) ![node](https://img.shields.io/badge/node-%E2%89%A518-blue) ![react](https://img.shields.io/badge/react-19-61dafb) ![electron](https://img.shields.io/badge/electron-33-47848f) ![license](https://img.shields.io/badge/license-MIT-yellow)
+![status](https://img.shields.io/badge/version-v2.1.7-brightgreen) ![node](https://img.shields.io/badge/node-%E2%89%A518-blue) ![react](https://img.shields.io/badge/react-19-61dafb) ![electron](https://img.shields.io/badge/electron-33-47848f) ![license](https://img.shields.io/badge/license-MIT-yellow)
 
 ---
 
@@ -91,8 +91,8 @@ My favorite girl Go YounJung
 ### 安装
 
 ```bash
-git clone https://github.com/T8mars/T8-penguin-canvas.git
-cd T8-penguin-canvas
+git clone https://github.com/huzheng0419/HZ-WirelessCanvas.git
+cd HZ-WirelessCanvas
 npm install
 cd backend && npm install && cd ..
 ```

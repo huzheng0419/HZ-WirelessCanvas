@@ -33,7 +33,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
       const list = await api.listCanvases();
       const sorted = [...list].sort((a, b) => b.updatedAt - a.updatedAt);
       if (sorted.length === 0) {
-        const item = await api.createCanvas('画布 1');
+        const item = await api.createCanvas('画布1');
         writeActiveCanvasId(item.id);
         set({
           canvases: [item],

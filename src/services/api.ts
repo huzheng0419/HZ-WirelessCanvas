@@ -45,7 +45,7 @@ export async function listCanvases(): Promise<CanvasListItem[]> {
 export async function createCanvas(name?: string): Promise<CanvasListItem> {
   const res = await request<{ success: boolean; data: CanvasListItem }>(`${BASE}/canvas`, {
     method: 'POST',
-    body: JSON.stringify({ name: name || '未命名画布' }),
+    body: JSON.stringify({ name: name || '画布1' }),
   });
   return res.data;
 }
