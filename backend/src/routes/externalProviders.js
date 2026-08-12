@@ -328,7 +328,12 @@ router.post('/video/submit', async (req, res) => {
     if (!result.ok) return resultResponse(res, result, resolved.provider);
     const remoteVideoUrls = Array.isArray(result.videoUrls) ? result.videoUrls : [];
     const videoUrls = remoteVideoUrls.length ? await saveVideoOutputs(remoteVideoUrls) : [];
-    if (result.taskId) rememberExternalVideoTask(result.taskId, resolved.provider, { model: result.model });
+    if (result.taskId) {
+      rememberExternalVideoTask(result.taskId, resolved.provider, {
+        model: result.model,
+        uploadedReferenceUrls: Array.isArray(result.uploadedReferenceUrls) ? result.uploadedReferenceUrls : [],
+      });
+    }
     return resultResponse(res, result, resolved.provider, {
       remoteVideoUrls,
       videoUrls,
@@ -375,6 +380,19 @@ router.get('/video/query', async (req, res) => {
     }
     const remoteVideoUrls = Array.isArray(result.videoUrls) ? result.videoUrls : [];
     const videoUrls = remoteVideoUrls.length ? await saveVideoOutputs(remoteVideoUrls) : [];
+    const finished = result.status === 'completed' || result.status === 'failed' || result.code === 'completed' || result.code === 'task_failed';
+    if (finished && task?.meta?.uploadedReferenceUrls?.length && provider?.protocol === 'xixiapi') {
+      try {
+        const adapter = require('../providers/xixiapi');
+        if (typeof adapter.deleteUploadedReferences === 'function') {
+          await adapter.deleteUploadedReferences(provider, task.meta.uploadedReferenceUrls, { timeoutMs: 30000 });
+        }
+      } catch (e) {
+        console.warn('[external/video] xixiapi reference cleanup failed:', e?.message || e);
+      } finally {
+        externalVideoTasks.delete(taskId);
+      }
+    }
     return resultResponse(res, { ...result, ok: result.ok || result.code === 'network_error' || result.code === 'timeout' }, provider, {
       remoteVideoUrls,
       videoUrls,

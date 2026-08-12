@@ -633,7 +633,56 @@ router.post("/llm", async function(req, res) {
 });
 
 // ========== Video Routes ==========
-function getFalVideoUrl(data) { return data?.video?.url||data?.url||data?.output||data?.result||null; }
+const VIDEO_RESULT_URL_KEYS = new Set([
+  "video_url", "videoUrl", "url", "result_url", "resultUrl", "content_url", "contentUrl",
+  "download_url", "downloadUrl", "output_url", "outputUrl", "file_url", "fileUrl",
+  "stable_video_url", "stableVideoUrl", "final_video_url", "finalVideoUrl",
+  "local_preview_url", "localPreviewUrl", "preview_url", "previewUrl",
+  "output", "result", "content",
+]);
+const VIDEO_RESULT_ARRAY_KEYS = new Set([
+  "video_urls", "videoUrls", "result_urls", "resultUrls", "urls", "outputs", "results",
+]);
+
+function normalizeVideoResultUrl(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  if (/^https?:\/\//i.test(text)) return text;
+  if (text.startsWith("/files/output/") || text.startsWith("/output/")) return text;
+  if (/^data:video\//i.test(text)) return text;
+  return "";
+}
+
+function getFalVideoUrl(data, depth = 0) {
+  if (!data || depth > 8) return null;
+  if (typeof data === "string") return normalizeVideoResultUrl(data) || null;
+  if (Array.isArray(data)) {
+    for (const item of data) {
+      const found = getFalVideoUrl(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (typeof data !== "object") return null;
+
+  for (const key of VIDEO_RESULT_URL_KEYS) {
+    const found = normalizeVideoResultUrl(data[key]);
+    if (found) return found;
+  }
+  for (const key of VIDEO_RESULT_ARRAY_KEYS) {
+    const found = getFalVideoUrl(data[key], depth + 1);
+    if (found) return found;
+  }
+  if (data.video && typeof data.video === "object") {
+    const found = getFalVideoUrl(data.video, depth + 1);
+    if (found) return found;
+  }
+  for (const value of Object.values(data)) {
+    const found = getFalVideoUrl(value, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
 
 function isVeoOmniModel(model) {
   const m = String(model||"").toLowerCase();
@@ -647,9 +696,10 @@ function veoOmniSizeFromAspect(aspectRatio) {
 
 function normalizeVideoTaskStatus(status) {
   const s = String(status||"").toLowerCase();
-  if (s==="completed"||s==="succeeded"||s==="success") return "succeeded";
-  if (s==="failed"||s==="error"||s==="cancelled") return "failed";
-  if (s==="processing"||s==="running") return "processing";
+  if (s==="completed"||s==="succeeded"||s==="success"||s==="done") return "succeeded";
+  if (s==="failed"||s==="failure"||s==="error"||s==="cancelled"||s==="canceled"||s==="rejected") return "failed";
+  if (s==="processing"||s==="running"||s==="in_progress") return "processing";
+  if (s==="queued"||s==="submitted"||s==="pending"||s==="in_queue"||s==="unknown") return "pending";
   return "pending";
 }
 
@@ -661,6 +711,15 @@ function getUpstreamErrorMessage(data, text, status) {
 
 async function saveRemoteVideo(url) {
   try {
+    const dataMatch = String(url || "").match(/^data:([^;,]+);base64,(.+)$/i);
+    if (dataMatch) {
+      const mime = String(dataMatch[1] || "").toLowerCase();
+      const ext = mime.includes("webm") ? "webm" : mime.includes("quicktime") ? "mov" : "mp4";
+      const fn = "video_"+Date.now()+"_"+Math.random().toString(36).slice(2,6)+"."+ext;
+      const fp = path.join(config.OUTPUT_DIR,fn); await fsp.writeFile(fp,Buffer.from(dataMatch[2], "base64"));
+      return "/files/output/"+fn;
+    }
+    if (String(url || "").startsWith("/files/output/")) return url;
     const r = await fetch(url);
     if (!r.ok) throw new Error("DL fail "+r.status);
     const buf = Buffer.from(await r.arrayBuffer());

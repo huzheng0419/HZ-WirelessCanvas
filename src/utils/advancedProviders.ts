@@ -270,6 +270,11 @@ const FALLBACK_MODELS: Record<AdvancedProviderNodeKind, Partial<Record<string, s
       'seedance-2.5',
       'seedance2.5-480p',
       'seedance2.5-720p',
+      'grok-imagine-video-1.5-preview',
+      'grok-imagine-1.5-video',
+      'grok-imagine-1.5-video-fast',
+      'grok-1.5-fast-10s',
+      'grok-1.5-fast-15s',
     ],
   },
   llm: {

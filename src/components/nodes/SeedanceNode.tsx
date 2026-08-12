@@ -525,10 +525,9 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       return;
     }
     if (xixiapiImageOnlySd20 && imageUrls.length < 1) {
-      const msg = `${externalProviderModel} 需要连接或拖入 1 张公网参考图后才能生成。`;
+      const msg = `${externalProviderModel} 建议连接或拖入 1 张参考图；没有参考图时可能被 xixiapi 上游拒绝。`;
       setError(msg);
-      logBus.error(msg, src);
-      return;
+      logBus.warn(msg, src);
     }
     }
     taskCompletionSound.primeAudio();

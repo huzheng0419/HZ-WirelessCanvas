@@ -22,6 +22,14 @@ const FAILURE_STATUSES = new Set([
 const RESULT_URL_KEYS = new Set([
   'result_url', 'video_url', 'url', 'content_url', 'download_url',
   'stable_video_url', 'final_video_url', 'output_url', 'file_url',
+  'resultUrl', 'videoUrl', 'contentUrl', 'downloadUrl', 'outputUrl',
+  'fileUrl', 'stableVideoUrl', 'finalVideoUrl', 'preview_url',
+  'previewUrl', 'local_preview_url', 'localPreviewUrl', 'content',
+  'output', 'result',
+]);
+const RESULT_URL_ARRAY_KEYS = new Set([
+  'video_urls', 'videoUrls', 'result_urls', 'resultUrls', 'urls',
+  'outputs', 'results',
 ]);
 
 const TASK_ID_KEYS = ['task_id', 'id', 'request_id', 'video_id'];
@@ -110,6 +118,10 @@ function extractResultUrl(raw, provider, depth = 0) {
     return '';
   }
   if (typeof raw !== 'object') return '';
+  for (const key of RESULT_URL_ARRAY_KEYS) {
+    const found = extractResultUrl(raw[key], provider, depth + 1);
+    if (found) return found;
+  }
   for (const key of RESULT_URL_KEYS) {
     const found = normalizeResultUrl(raw[key], provider);
     if (found) return found;
@@ -158,11 +170,12 @@ function isSeedance25Model(model) {
   return /seedance[-_.\s]*2[-_.\s]*5/i.test(String(model || ''));
 }
 
-function isPublicReferenceOnlyVideoModel(model) {
-  return /seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(String(model || ''));
+function isGrokVideoModel(model) {
+  return /grok|imagine[-_.\s]*1\.?5/i.test(String(model || ''));
 }
 
 function seedanceModelGroup(model) {
+  if (isGrokVideoModel(model)) return 'grok';
   return isSeedance25Model(model) ? 'seedance2.5' : 'seedance2.0';
 }
 
@@ -498,16 +511,6 @@ async function createVideoTask(provider, input = {}, options = {}) {
 
   const isSeedance25 = isSeedance25Model(model);
   const providerParams = input.providerParams && typeof input.providerParams === 'object' ? input.providerParams : {};
-  if (isPublicReferenceOnlyVideoModel(model) && !imageUrls.some((url) => /^https?:\/\//i.test(String(url || '')))) {
-    await deleteUploadedReferences(provider, uploadedReferenceUrls, options);
-    return {
-      ok: false,
-      code: 'public_reference_required',
-      providerId: provider.id,
-      protocol: 'xixiapi',
-      error: `${model} 需要 1 张公网参考图 URL。当前 xixiapi Key 不能上传本地图片转公网，请接入公网图片地址后再生成。`,
-    };
-  }
   const body = {
     group: seedanceModelGroup(model),
     model,
@@ -516,7 +519,7 @@ async function createVideoTask(provider, input = {}, options = {}) {
 
   const rawDuration = input.duration ?? providerParams.duration;
   let duration = xixiapiVideoDuration(rawDuration);
-  if (isPublicReferenceOnlyVideoModel(model)) {
+  if (/seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(model)) {
     duration = Math.max(5, Math.min(15, duration === -1 ? 5 : duration));
   }
   body.seconds = String(duration);
@@ -527,8 +530,15 @@ async function createVideoTask(provider, input = {}, options = {}) {
   }
 
   let resolution = String(input.resolution || providerParams.resolution || '').trim().toLowerCase();
-  if (isPublicReferenceOnlyVideoModel(model)) resolution = '720p';
+  if (/seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(model)) resolution = '720p';
   if (resolution) body.resolution = resolution;
+  if (isGrokVideoModel(model)) {
+    const ratio = String(body.aspect_ratio || input.ratio || providerParams.ratio || '16:9');
+    const size = String(input.size || providerParams.size || '').trim()
+      || (ratio === '9:16' ? '720x1280' : ratio === '1:1' ? '1024x1024' : '1280x720');
+    body.size = size;
+    if (resolution) body.resolution_name = resolution;
+  }
 
   if (input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
 
@@ -757,6 +767,13 @@ async function generateVideo(provider, input = {}, options = {}) {
 
   const resolution = String(input.resolution || providerParams.resolution || '').trim().toLowerCase();
   if (resolution) body.resolution = resolution;
+  if (isGrokVideoModel(model)) {
+    const ratio = String(body.aspect_ratio || input.ratio || providerParams.ratio || '16:9');
+    const size = String(input.size || providerParams.size || '').trim()
+      || (ratio === '9:16' ? '720x1280' : ratio === '1:1' ? '1024x1024' : '1280x720');
+    body.size = size;
+    if (resolution) body.resolution_name = resolution;
+  }
 
   if (input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
 
@@ -942,6 +959,7 @@ async function testProvider(provider, options = {}) {
 module.exports = {
   generateVideo,
   createVideoTask,
+  deleteUploadedReferences,
   queryVideoTask,
   testProvider,
 };
