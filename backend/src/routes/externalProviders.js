@@ -347,6 +347,63 @@ router.post('/video/submit', async (req, res) => {
   }
 });
 
+router.post('/xixiapi/reference/upload', async (req, res) => {
+  try {
+    const settings = settingsRouter.loadSettings({ persistMigrations: false });
+    const currentProviders = normalizeAdvancedProviders(settings.advancedProviders);
+    const resolved = resolveRunnableProvider(req.body || {}, currentProviders);
+    if (!resolved.ok) {
+      return res.json({
+        success: false,
+        code: resolved.code,
+        error: resolved.error,
+        data: resolved.provider ? { provider: safeProviderForResponse(resolved.provider) } : undefined,
+      });
+    }
+    if (resolved.provider.protocol !== 'xixiapi') {
+      return res.status(400).json({
+        success: false,
+        code: 'invalid_provider',
+        error: '参考素材预上传只支持 xixiapi 中转站。',
+      });
+    }
+    const kind = String(req.body?.kind || req.body?.type || '').trim().toLowerCase();
+    if (!['image', 'audio', 'video'].includes(kind)) {
+      return res.status(400).json({ success: false, code: 'unsupported_type', error: 'unsupported_type' });
+    }
+    const source = String(req.body?.source || req.body?.url || '').trim();
+    if (!source) {
+      return res.status(400).json({ success: false, code: 'missing_source', error: '缺少参考素材。' });
+    }
+    const adapter = require('../providers/xixiapi');
+    const referenceUrl = await adapter.uploadReferenceFromSource(resolved.provider, source, {
+      image: 'image',
+      audio: 'audio',
+      video: 'video',
+    }[kind], {
+      timeoutMs: Number(req.body?.timeoutMs) || 10 * 60 * 1000,
+      baseUrl: `http://127.0.0.1:${config.PORT}`,
+    });
+    return res.json({
+      success: true,
+      data: {
+        xixiReferenceUrl: referenceUrl,
+        xixiReferenceSource: source,
+        xixiReferenceKind: kind,
+        xixiReferenceProvider: resolved.provider.id,
+        xixiReferenceUploadedAt: new Date().toISOString(),
+        provider: safeProviderForResponse(resolved.provider),
+      },
+    });
+  } catch (e) {
+    return res.status(500).json({
+      success: false,
+      code: e?.message === 'unsupported_type' ? 'unsupported_type' : 'xixi_reference_upload_failed',
+      error: e?.message || String(e),
+    });
+  }
+});
+
 router.get('/video/query', async (req, res) => {
   try {
     const taskId = String(req.query?.taskId || '').trim();

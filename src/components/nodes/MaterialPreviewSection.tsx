@@ -59,6 +59,7 @@ interface Props {
   groups?: ReadonlyArray<'text' | 'image' | 'video' | 'audio'>;
   /** 在 image 分组末尾追加 [+] 上传按钮 (仅 ImageNode 等需要本地上传的节点用) */
   imageUploadAction?: UploadAction;
+  actions?: React.ReactNode;
   /** 自定义头部标题, 默认「上游素材」 */
   title?: string;
   className?: string;
@@ -95,6 +96,7 @@ const MaterialPreviewSection = ({
   isDark,
   groups = ['text', 'image', 'video', 'audio'],
   imageUploadAction,
+  actions,
   title = '上游素材',
   className = '',
 }: Props) => {
@@ -284,6 +286,7 @@ const MaterialPreviewSection = ({
         )}
         <span className="t8-material-preview-count" style={headerCountStyle}>{total}</span>
       </div>
+      {actions ? <div className="flex flex-wrap items-center gap-1.5">{actions}</div> : null}
 
       {/* ============== 内容区 - 分组 + pointer 排序 (始终展开) ============== */}
       {total > 0 || imageUploadAction ? (

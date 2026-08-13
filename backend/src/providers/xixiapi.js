@@ -332,6 +332,27 @@ async function uploadReferenceMedia(provider, dataUrl, mediaType, options = {}) 
   return url;
 }
 
+async function uploadReferenceFromSource(provider, source, mediaType, options = {}) {
+  const validation = validateProvider(provider);
+  if (!validation.ok) throw new Error(validation.error);
+  const cleanSource = String(source || '').trim();
+  const cleanType = String(mediaType || '').trim().toLowerCase();
+  if (!cleanSource) throw new Error('缺少参考素材。');
+  if (!['image', 'audio', 'video'].includes(cleanType)) throw new Error('unsupported_type');
+  if (/^https:\/\/xixiapi\.com\/reference\//i.test(cleanSource)) return cleanSource;
+  const resolved = await resolveMediaRef(cleanSource, {
+    target: 'data-url',
+    baseUrl: options.baseUrl,
+  });
+  if (resolved.dataUrl) {
+    return uploadReferenceMedia(provider, resolved.dataUrl, cleanType, options);
+  }
+  if (resolved.url && /^https:\/\//i.test(resolved.url)) {
+    return resolved.url;
+  }
+  throw new Error('参考素材不是可上传的本地素材，也不是公网 HTTPS URL。');
+}
+
 async function deleteUploadedReferences(provider, urls, options = {}) {
   const cleanUrls = [...new Set((Array.isArray(urls) ? urls : []).filter((url) => /^https:\/\//i.test(String(url || ''))))];
   if (!cleanUrls.length) return;
@@ -363,7 +384,7 @@ async function resolveMediaItems(provider, refs, mediaType, uploadedUrls, upload
   for (const ref of Array.isArray(refs) ? refs : []) {
     const value = typeof ref === 'string'
       ? ref
-      : ref?.url || ref?.imageUrl || ref?.videoUrl || ref?.audioUrl || ref?.value;
+      : ref?.xixiReferenceUrl || ref?.url || ref?.imageUrl || ref?.videoUrl || ref?.audioUrl || ref?.value;
     if (!value) continue;
     try {
       if (String(value).trim().startsWith('asset://')) {
@@ -959,6 +980,7 @@ async function testProvider(provider, options = {}) {
 module.exports = {
   generateVideo,
   createVideoTask,
+  uploadReferenceFromSource,
   deleteUploadedReferences,
   queryVideoTask,
   testProvider,

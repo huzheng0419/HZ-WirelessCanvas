@@ -1,12 +1,13 @@
 ﻿import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { AlertCircle, Loader2, Film, Sparkles, Square, X } from 'lucide-react';
+import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react';
+import { AlertCircle, Loader2, Film, Sparkles, Square, X, UploadCloud } from 'lucide-react';
 import {
   generateExternalVideo,
   queryExternalVideo,
   submitSeedance,
   submitExternalVideo,
   querySeedance,
+  uploadXixiReference,
   type SeedanceSubmitRequest,
 } from '../../services/generation';
 import { useUpdateNodeData } from './useUpdateNodeData';
@@ -97,6 +98,49 @@ const materialUrl = (material: any): string => {
   }
   return '';
 };
+type XixiReferenceBinding = {
+  sourceNodeId: string;
+  sourceField: string;
+  sourceIndex: number;
+  sourceKey: string;
+  xixiReferenceUrl: string;
+  xixiReferenceSource: string;
+  xixiReferenceKind: 'image' | 'video' | 'audio';
+  xixiReferenceUploadedAt: string;
+  xixiReferenceProvider: string;
+};
+
+const materialSourceKey = (material: Pick<Material, 'sourceNodeId' | 'sourceField' | 'sourceIndex' | 'sourceKey'>): string => {
+  if (material.sourceKey) return material.sourceKey;
+  if (!material.sourceNodeId || !material.sourceField) return '';
+  return `${material.sourceNodeId}:${material.sourceField}:${Number(material.sourceIndex || 0)}`;
+};
+
+const validXixiReferenceUrl = (material: Material, providerId: string): string => {
+  const url = String(material.xixiReferenceUrl || '').trim();
+  if (!/^https:\/\//i.test(url)) return '';
+  if (material.xixiReferenceKind !== material.kind) return '';
+  if (String(material.xixiReferenceSource || '') !== material.url) return '';
+  if (providerId && material.xixiReferenceProvider && material.xixiReferenceProvider !== providerId) return '';
+  return url;
+};
+
+const isPublicHttpsUrl = (value: string): boolean => /^https:\/\//i.test(String(value || '').trim());
+
+const needsXixiReferenceUpload = (material: Material, providerId: string): boolean => {
+  const source = materialUrl(material);
+  if (!source) return false;
+  if (isPublicHttpsUrl(source)) return false;
+  return !validXixiReferenceUrl(material, providerId);
+};
+
+const submitUrlForMaterial = (material: Material, useXixiBinding: boolean, providerId: string): string => {
+  if (useXixiBinding) {
+    const bound = validXixiReferenceUrl(material, providerId);
+    if (bound) return bound;
+  }
+  return materialUrl(material);
+};
 
 function formatElapsed(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -112,8 +156,10 @@ function formatElapsed(ms: number): string {
 
 const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
   const update = useUpdateNodeData(id);
+  const { setNodes } = useReactFlow();
   const hasAutoOutput = useHasAutoOutput(id);
   const [error, setError] = useState<string | null>(null);
+  const [xixiUploading, setXixiUploading] = useState(false);
   const pollTimer = useRef<number | null>(null);
   const src = `seedance:${id.slice(0, 6)}`;
 
@@ -256,6 +302,26 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
   const localRefImages: string[] = Array.isArray(d?.localRefImages) ? d.localRefImages : [];
   const localRefVideos: string[] = Array.isArray(d?.localRefVideos) ? d.localRefVideos : [];
   const localRefAudios: string[] = Array.isArray(d?.localRefAudios) ? d.localRefAudios : [];
+  const localXixiBindings = d?.xixiReferenceBindings && typeof d.xixiReferenceBindings === 'object'
+    ? d.xixiReferenceBindings as Record<string, Partial<XixiReferenceBinding>>
+    : {};
+  const localBindingFor = (kind: 'image' | 'video' | 'audio', url: string, field: string, index: number): Partial<Material> => {
+    const sourceKey = `${id}:${field}:${index}`;
+    const binding = localXixiBindings[sourceKey];
+    const refUrl = String(binding?.xixiReferenceUrl || '').trim();
+    if (!/^https:\/\//i.test(refUrl)) return { sourceField: field, sourceIndex: index, sourceKey };
+    if (binding?.xixiReferenceSource !== url || binding?.xixiReferenceKind !== kind) return { sourceField: field, sourceIndex: index, sourceKey };
+    return {
+      sourceField: field,
+      sourceIndex: index,
+      sourceKey,
+      xixiReferenceUrl: refUrl,
+      xixiReferenceSource: binding.xixiReferenceSource,
+      xixiReferenceKind: binding.xixiReferenceKind,
+      xixiReferenceUploadedAt: binding.xixiReferenceUploadedAt,
+      xixiReferenceProvider: binding.xixiReferenceProvider,
+    };
+  };
   const localRefMaterials: Material[] = useMemo(
     () => [
       ...localRefImages.map((url, i) => ({
@@ -265,6 +331,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
         sourceNodeId: id,
         origin: 'local' as const,
         label: `本地图片${i + 1}`,
+        ...localBindingFor('image', url, 'localRefImages', i),
       })),
       ...localRefVideos.map((url, i) => ({
         id: `local::seedance-video:${url}`,
@@ -273,6 +340,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
         sourceNodeId: id,
         origin: 'local' as const,
         label: `本地视频${i + 1}`,
+        ...localBindingFor('video', url, 'localRefVideos', i),
       })),
       ...localRefAudios.map((url, i) => ({
         id: `local::seedance-audio:${url}`,
@@ -281,14 +349,113 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
         sourceNodeId: id,
         origin: 'local' as const,
         label: `本地音频${i + 1}`,
+        ...localBindingFor('audio', url, 'localRefAudios', i),
       })),
     ],
-    [localRefImages, localRefVideos, localRefAudios, id],
+    [localRefImages, localRefVideos, localRefAudios, id, d?.xixiReferenceBindings],
   );
   const mentionMaterials = useMemo(
     () => [...orderedImages, ...orderedVideos, ...orderedAudios, ...localRefMaterials],
     [orderedImages, orderedVideos, orderedAudios, localRefMaterials],
   );
+  const xixiProviderId = isXixiapiSelected ? String(providerSelection.provider?.id || '') : '';
+  const xixiUploadableMaterials = useMemo(
+    () => mentionMaterials
+      .filter((material) => material.kind === 'image' || material.kind === 'video' || material.kind === 'audio')
+      .filter((material) => materialSourceKey(material) && materialUrl(material)),
+    [mentionMaterials],
+  );
+  const xixiUploadedCount = useMemo(
+    () => xixiUploadableMaterials.filter((material) => validXixiReferenceUrl(material, xixiProviderId)).length,
+    [xixiUploadableMaterials, xixiProviderId],
+  );
+  const xixiReadyCount = useMemo(
+    () => xixiUploadableMaterials.filter((material) => isPublicHttpsUrl(materialUrl(material)) || validXixiReferenceUrl(material, xixiProviderId)).length,
+    [xixiUploadableMaterials, xixiProviderId],
+  );
+  const xixiPendingUploadCount = useMemo(
+    () => xixiUploadableMaterials.filter((material) => needsXixiReferenceUpload(material, xixiProviderId)).length,
+    [xixiUploadableMaterials, xixiProviderId],
+  );
+
+  const patchXixiReferenceBindings = (bindings: XixiReferenceBinding[]) => {
+    if (!bindings.length) return;
+    const byNode = new Map<string, Record<string, XixiReferenceBinding>>();
+    for (const binding of bindings) {
+      const nodeId = binding.sourceNodeId;
+      if (!nodeId || !binding.sourceKey) continue;
+      const bucket = byNode.get(nodeId) || {};
+      bucket[binding.sourceKey] = binding;
+      byNode.set(nodeId, bucket);
+    }
+    setNodes((nodes) => nodes.map((node) => {
+      const bucket = byNode.get(node.id);
+      if (!bucket) return node;
+      const prevData: any = node.data || {};
+      return {
+        ...node,
+        data: {
+          ...prevData,
+          xixiReferenceBindings: {
+            ...(prevData.xixiReferenceBindings && typeof prevData.xixiReferenceBindings === 'object'
+              ? prevData.xixiReferenceBindings
+              : {}),
+            ...bucket,
+          },
+        },
+      };
+    }));
+  };
+
+  const handleUploadXixiReferences = async () => {
+    if (!isXixiapiSelected || !xixiProviderId || xixiUploading) return;
+    setError(null);
+    setXixiUploading(true);
+    const completedBindings: XixiReferenceBinding[] = [];
+    let skipped = 0;
+    try {
+      for (const material of xixiUploadableMaterials) {
+        const kind = material.kind;
+        if (kind !== 'image' && kind !== 'video' && kind !== 'audio') continue;
+        const sourceKey = materialSourceKey(material);
+        const source = materialUrl(material);
+        if (!sourceKey || !source) continue;
+        if (validXixiReferenceUrl(material, xixiProviderId)) {
+          skipped += 1;
+          continue;
+        }
+        const uploaded = await uploadXixiReference({
+          providerId: xixiProviderId,
+          kind,
+          source,
+          timeoutMs: 10 * 60 * 1000,
+        });
+        completedBindings.push({
+          sourceNodeId: material.sourceNodeId,
+          sourceField: material.sourceField || '',
+          sourceIndex: Number(material.sourceIndex || 0),
+          sourceKey,
+          xixiReferenceUrl: uploaded.xixiReferenceUrl,
+          xixiReferenceSource: source,
+          xixiReferenceKind: kind,
+          xixiReferenceUploadedAt: uploaded.xixiReferenceUploadedAt || new Date().toISOString(),
+          xixiReferenceProvider: xixiProviderId,
+        });
+      }
+      patchXixiReferenceBindings(completedBindings);
+      const message = completedBindings.length
+        ? `xixiapi 参考素材上传完成：新增 ${completedBindings.length} 个${skipped ? `，已存在 ${skipped} 个` : ''}`
+        : `xixiapi 参考素材已全部上传：${skipped} 个`;
+      logBus.success(message, src);
+    } catch (e: any) {
+      patchXixiReferenceBindings(completedBindings);
+      const message = e?.message || 'xixiapi 参考素材上传失败';
+      setError(message);
+      logBus.error(message, src);
+    } finally {
+      setXixiUploading(false);
+    }
+  };
 
   // 收集上游 prompt + 参考图 + 参考视频 + 参考音频 (按用户拖拽顺序), 并合并本地拖入素材
   const collectUpstream = (): {
@@ -298,9 +465,14 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     audioUrls: string[];
   } => {
     const prompts = orderedTexts.map((t) => materialUrl(t)).filter((s) => !!s);
-    const upImg = orderedImages.map((m) => materialUrl(m)).filter((s) => !!s);
-    const upVid = orderedVideos.map((m) => materialUrl(m)).filter((s) => !!s);
-    const upAud = orderedAudios.map((m) => materialUrl(m)).filter((s) => !!s);
+    const useXixiBinding = isXixiapiSelected;
+    const providerId = useXixiBinding ? xixiProviderId : '';
+    const upImg = orderedImages.map((m) => submitUrlForMaterial(m, useXixiBinding, providerId)).filter((s) => !!s);
+    const upVid = orderedVideos.map((m) => submitUrlForMaterial(m, useXixiBinding, providerId)).filter((s) => !!s);
+    const upAud = orderedAudios.map((m) => submitUrlForMaterial(m, useXixiBinding, providerId)).filter((s) => !!s);
+    const localImg = localRefMaterials.filter((m) => m.kind === 'image').map((m) => submitUrlForMaterial(m, useXixiBinding, providerId)).filter(Boolean);
+    const localVid = localRefMaterials.filter((m) => m.kind === 'video').map((m) => submitUrlForMaterial(m, useXixiBinding, providerId)).filter(Boolean);
+    const localAud = localRefMaterials.filter((m) => m.kind === 'audio').map((m) => submitUrlForMaterial(m, useXixiBinding, providerId)).filter(Boolean);
     const dedupe = (arr: string[]) => {
       const out: string[] = [];
       for (const v of arr) if (v && out.indexOf(v) === -1) out.push(v);
@@ -308,9 +480,9 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     };
     return {
       prompt: prompts.join('\n').trim(),
-      imageUrls: dedupe([...upImg, ...localRefImages]),
-      videoUrls: dedupe([...upVid, ...localRefVideos]),
-      audioUrls: dedupe([...upAud, ...localRefAudios]),
+      imageUrls: dedupe([...upImg, ...localImg]),
+      videoUrls: dedupe([...upVid, ...localVid]),
+      audioUrls: dedupe([...upAud, ...localAud]),
     };
   };
 
@@ -592,6 +764,16 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
           logBus.info(`火山异步任务已提交 taskId=${r.taskId}, 进入轮询…`, src);
           await startPolling(r.taskId);
           return;
+        }
+        if (isXixiapiSelected) {
+          const missingUploads = xixiUploadableMaterials.filter((material) => needsXixiReferenceUpload(material, xixiProviderId));
+          if (missingUploads.length > 0) {
+            const msg = `xixiapi 还有 ${missingUploads.length} 个本地参考素材未预上传。请先点击“上传参考素材”，成功后再生成。`;
+            update({ status: 'error', error: msg, progress: '', taskFinishedAt: Date.now() });
+            setError(msg);
+            logBus.warn(msg, src);
+            return;
+          }
         }
         const externalVideoPayload = {
           providerId: providerSelection.provider.id,
@@ -997,6 +1179,27 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
           isDark={isDark}
           groups={['image', 'video', 'audio']}
           title={`上游素材 · 图 ${refsCount} / 视 ${videoRefsCount} / 音 ${audioRefsCount}`}
+          actions={isXixiapiSelected && xixiUploadableMaterials.length > 0 ? (
+            <button
+              type="button"
+              className={`nodrag inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition ${
+                xixiPendingUploadCount > 0
+                  ? 'border-sky-300/50 bg-sky-500/15 text-sky-100 hover:bg-sky-500/25'
+                  : 'border-emerald-300/40 bg-emerald-500/12 text-emerald-100'
+              } disabled:cursor-not-allowed disabled:opacity-60`}
+              disabled={xixiUploading || isBusy || xixiPendingUploadCount === 0}
+              title="把本地参考素材上传到 xixiapi，绑定公网 URL 后再提交上游"
+              onClick={(event) => {
+                event.stopPropagation();
+                void handleUploadXixiReferences();
+              }}
+            >
+              {xixiUploading ? <Loader2 size={11} className="animate-spin" /> : <UploadCloud size={11} />}
+              {xixiPendingUploadCount > 0
+                ? `上传参考素材 ${xixiReadyCount}/${xixiUploadableMaterials.length}`
+                : `参考素材已就绪 ${xixiReadyCount}/${xixiUploadableMaterials.length}`}
+            </button>
+          ) : null}
         />
 
         {/* 本地拖入参考素材 */}

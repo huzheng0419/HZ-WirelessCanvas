@@ -86,7 +86,7 @@ const MaterialThumbnail = ({
   } as unknown as React.CSSProperties;
   const title = material.rhNodeId
     ? `${material.label || material.url}\nRH#${material.rhNodeId}`
-    : (material.label || material.url);
+    : `${material.label || material.url}${material.xixiReferenceUrl ? '\nxixiapi 已绑定公网 URL' : ''}`;
 
   const wrapStyle: React.CSSProperties = {
     opacity: isSorting ? 0.58 : 1,
@@ -232,6 +232,25 @@ const MaterialThumbnail = ({
           }}
         >
           RH#{material.rhNodeId}
+        </div>
+      )}
+
+      {material.kind !== 'text' && material.xixiReferenceUrl && (
+        <div
+          style={{
+            ...cornerCommon,
+            bottom: 0,
+            left: 0,
+            height: 13,
+            padding: '0 3px',
+            minWidth: 22,
+            fontSize: 8,
+            background: 'rgba(16,185,129,.9)',
+            color: '#fff',
+          }}
+          title="xixiapi 已绑定公网 URL"
+        >
+          URL
         </div>
       )}
 

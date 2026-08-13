@@ -131,6 +131,35 @@ export interface GenerateExternalVideoResult {
   provider?: any;
 }
 
+export interface XixiReferenceUploadRequest {
+  providerId: string;
+  kind: 'image' | 'audio' | 'video';
+  source: string;
+  timeoutMs?: number;
+}
+
+export interface XixiReferenceUploadResult {
+  xixiReferenceUrl: string;
+  xixiReferenceSource: string;
+  xixiReferenceKind: 'image' | 'audio' | 'video';
+  xixiReferenceUploadedAt: string;
+  xixiReferenceProvider: string;
+  provider?: any;
+}
+
+export async function uploadXixiReference(req: XixiReferenceUploadRequest): Promise<XixiReferenceUploadResult> {
+  const r = await fetch('/api/proxy/external/xixiapi/reference/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  const data = await r.json();
+  if (!r.ok || !data.success) {
+    throw new Error(data?.error || `HTTP ${r.status}`);
+  }
+  return data.data;
+}
+
 export async function generateExternalVideo(req: GenerateExternalVideoRequest): Promise<GenerateExternalVideoResult> {
   const r = await fetch('/api/proxy/external/video', {
     method: 'POST',

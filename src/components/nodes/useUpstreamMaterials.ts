@@ -36,6 +36,14 @@ export interface Material {
   label?: string;
   rhNodeId?: string;
   sourceNodeSerialId?: number;
+  sourceField?: string;
+  sourceIndex?: number;
+  sourceKey?: string;
+  xixiReferenceUrl?: string;
+  xixiReferenceSource?: string;
+  xixiReferenceKind?: 'image' | 'video' | 'audio';
+  xixiReferenceUploadedAt?: string;
+  xixiReferenceProvider?: string;
 }
 
 export interface UpstreamMaterials {
@@ -106,6 +114,39 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
       });
     };
 
+    const bindingFor = (
+      ud: any,
+      sourceId: string,
+      kind: MaterialKind,
+      url: string,
+      sourceField?: string,
+      sourceIndex?: number,
+    ): Partial<Material> => {
+      if (kind !== 'image' && kind !== 'video' && kind !== 'audio') return {};
+      const sourceKey = sourceField ? `${sourceId}:${sourceField}:${Number(sourceIndex || 0)}` : undefined;
+      const store = ud?.xixiReferenceBindings && typeof ud.xixiReferenceBindings === 'object'
+        ? ud.xixiReferenceBindings
+        : {};
+      const binding = sourceKey ? store[sourceKey] : null;
+      const refUrl = String(binding?.xixiReferenceUrl || '').trim();
+      const refSource = String(binding?.xixiReferenceSource || '').trim();
+      const refKind = String(binding?.xixiReferenceKind || '').trim();
+      if (!/^https:\/\//i.test(refUrl)) return {};
+      if (refSource !== url) return {};
+      if (refKind !== kind) return {};
+      if (String(binding?.sourceNodeId || sourceId) !== sourceId) return {};
+      if (sourceField && String(binding?.sourceField || sourceField) !== sourceField) return {};
+      if (sourceIndex != null && Number(binding?.sourceIndex ?? sourceIndex) !== sourceIndex) return {};
+      return {
+        sourceKey,
+        xixiReferenceUrl: refUrl,
+        xixiReferenceSource: refSource,
+        xixiReferenceKind: refKind as 'image' | 'video' | 'audio',
+        xixiReferenceUploadedAt: typeof binding?.xixiReferenceUploadedAt === 'string' ? binding.xixiReferenceUploadedAt : undefined,
+        xixiReferenceProvider: typeof binding?.xixiReferenceProvider === 'string' ? binding.xixiReferenceProvider : undefined,
+      };
+    };
+
     const pushUrl = (
       sourceId: string,
       kind: MaterialKind,
@@ -113,6 +154,7 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
       arr: Material[],
       keyOverride?: string,
       labelOverride?: string,
+      meta?: { data?: any; sourceField?: string; sourceIndex?: number },
     ) => {
       if (typeof v !== 'string') return;
       const s = v.trim();
@@ -127,6 +169,10 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
         sourceNodeId: sourceId,
         origin: 'upstream',
         label: labelOverride || (s.split('/').pop() || s).slice(0, 28),
+        sourceField: meta?.sourceField,
+        sourceIndex: meta?.sourceIndex,
+        sourceKey: meta?.sourceField ? `${sourceId}:${meta.sourceField}:${Number(meta.sourceIndex || 0)}` : undefined,
+        ...bindingFor(meta?.data, sourceId, kind, s, meta?.sourceField, meta?.sourceIndex),
       });
     };
 
@@ -145,13 +191,13 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
           pushText(sid, valueOfMaterialSetItem(item), `material-set:${sid}:text:${index}`, item.name, textMeta);
         });
         buckets.image.forEach((item, index) => {
-          pushUrl(sid, 'image', item.url, images, `material-set:${sid}:image:${index}`, item.name);
+          pushUrl(sid, 'image', item.url, images, `material-set:${sid}:image:${index}`, item.name, { data: ud, sourceField: 'materialSetItems.image', sourceIndex: index });
         });
         buckets.video.forEach((item, index) => {
-          pushUrl(sid, 'video', item.url, videos, `material-set:${sid}:video:${index}`, item.name);
+          pushUrl(sid, 'video', item.url, videos, `material-set:${sid}:video:${index}`, item.name, { data: ud, sourceField: 'materialSetItems.video', sourceIndex: index });
         });
         buckets.audio.forEach((item, index) => {
-          pushUrl(sid, 'audio', item.url, audios, `material-set:${sid}:audio:${index}`, item.name);
+          pushUrl(sid, 'audio', item.url, audios, `material-set:${sid}:audio:${index}`, item.name, { data: ud, sourceField: 'materialSetItems.audio', sourceIndex: index });
         });
         continue;
       }
@@ -184,25 +230,25 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
       if (isFramePair) {
         const wantFirst = handles.has('first') || (handles.has(null) && !handles.has('last'));
         const wantLast = handles.has('last') || (handles.has(null) && !handles.has('first'));
-        if (wantFirst) pushUrl(sid, 'image', ud.firstFrameUrl, images);
-        if (wantLast) pushUrl(sid, 'image', ud.lastFrameUrl, images);
+        if (wantFirst) pushUrl(sid, 'image', ud.firstFrameUrl, images, undefined, undefined, { data: ud, sourceField: 'firstFrameUrl', sourceIndex: 0 });
+        if (wantLast) pushUrl(sid, 'image', ud.lastFrameUrl, images, undefined, undefined, { data: ud, sourceField: 'lastFrameUrl', sourceIndex: 0 });
         continue;
       }
 
       // 图像: 单 + 多
-      pushUrl(sid, 'image', ud.imageUrl, images);
+      pushUrl(sid, 'image', ud.imageUrl, images, undefined, undefined, { data: ud, sourceField: 'imageUrl', sourceIndex: 0 });
       const arrFields = ['imageUrls', 'urls', 'generatedImages', 'referenceImages'];
       for (const f of arrFields) {
         const v = ud[f];
         if (Array.isArray(v)) {
-          for (const u of v) pushUrl(sid, 'image', u, images);
+          for (const [index, u] of v.entries()) pushUrl(sid, 'image', u, images, undefined, undefined, { data: ud, sourceField: f, sourceIndex: index });
         }
       }
 
       // 视频: 单 + 多 (v1.2.8.2: videoUrls 数组 — LoopNode 聚合多视频产物)
-      pushUrl(sid, 'video', ud.videoUrl, videos);
+      pushUrl(sid, 'video', ud.videoUrl, videos, undefined, undefined, { data: ud, sourceField: 'videoUrl', sourceIndex: 0 });
       if (Array.isArray(ud.videoUrls)) {
-        for (const u of ud.videoUrls) pushUrl(sid, 'video', u, videos);
+        for (const [index, u] of ud.videoUrls.entries()) pushUrl(sid, 'video', u, videos, undefined, undefined, { data: ud, sourceField: 'videoUrls', sourceIndex: index });
       }
 
       // === v1.2.9.14: Suno 双端口语义 (与 FramePair 同模式) ===
@@ -216,19 +262,19 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
       if (isSuno) {
         const wantA0 = handles.has('audio-0') || (handles.has(null) && !handles.has('audio-1'));
         const wantA1 = handles.has('audio-1') || (handles.has(null) && !handles.has('audio-0'));
-        if (wantA0) pushUrl(sid, 'audio', ud.audioUrl, audios);
-        if (wantA1) pushUrl(sid, 'audio', ud.audioUrl_1, audios);
+        if (wantA0) pushUrl(sid, 'audio', ud.audioUrl, audios, undefined, undefined, { data: ud, sourceField: 'audioUrl', sourceIndex: 0 });
+        if (wantA1) pushUrl(sid, 'audio', ud.audioUrl_1, audios, undefined, undefined, { data: ud, sourceField: 'audioUrl_1', sourceIndex: 0 });
         if (Array.isArray(ud.audioUrls)) {
-          for (const u of ud.audioUrls) pushUrl(sid, 'audio', u, audios);
+          for (const [index, u] of ud.audioUrls.entries()) pushUrl(sid, 'audio', u, audios, undefined, undefined, { data: ud, sourceField: 'audioUrls', sourceIndex: index });
         }
         continue;
       }
 
       // 音频 (audioUrl 主轨, audioUrl_1 副轨——AudioNode 双输出口, audioUrls 数组 — LoopNode 聚合)
-      pushUrl(sid, 'audio', ud.audioUrl, audios);
-      pushUrl(sid, 'audio', ud.audioUrl_1, audios);
+      pushUrl(sid, 'audio', ud.audioUrl, audios, undefined, undefined, { data: ud, sourceField: 'audioUrl', sourceIndex: 0 });
+      pushUrl(sid, 'audio', ud.audioUrl_1, audios, undefined, undefined, { data: ud, sourceField: 'audioUrl_1', sourceIndex: 0 });
       if (Array.isArray(ud.audioUrls)) {
-        for (const u of ud.audioUrls) pushUrl(sid, 'audio', u, audios);
+        for (const [index, u] of ud.audioUrls.entries()) pushUrl(sid, 'audio', u, audios, undefined, undefined, { data: ud, sourceField: 'audioUrls', sourceIndex: index });
       }
     }
 
