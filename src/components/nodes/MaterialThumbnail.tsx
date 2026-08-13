@@ -86,7 +86,7 @@ const MaterialThumbnail = ({
   } as unknown as React.CSSProperties;
   const title = material.rhNodeId
     ? `${material.label || material.url}\nRH#${material.rhNodeId}`
-    : (material.label || material.url);
+    : `${material.label || material.url}${material.xixiReferenceUrl ? '\nxixiapi 已绑定公网 URL' : ''}`;
 
   const wrapStyle: React.CSSProperties = {
     opacity: isSorting ? 0.58 : 1,
@@ -149,7 +149,7 @@ const MaterialThumbnail = ({
           src={material.url}
           alt={material.label || ''}
           iconSize={10}
-          buttonClassName="absolute right-0.5 bottom-0.5 z-20 h-4 w-4 min-w-4 rounded-sm p-0 opacity-0 transition group-hover/material-thumb:opacity-100 focus:opacity-100"
+          buttonClassName="absolute left-0.5 bottom-0.5 z-20 h-4 w-4 min-w-4 rounded-sm p-0 opacity-0 transition group-hover/material-thumb:opacity-100 focus:opacity-100"
         />
         </>
       ) : material.kind === 'video' ? (
@@ -232,6 +232,25 @@ const MaterialThumbnail = ({
           }}
         >
           RH#{material.rhNodeId}
+        </div>
+      )}
+
+      {material.kind !== 'text' && material.xixiReferenceUrl && (
+        <div
+          style={{
+            ...cornerCommon,
+            bottom: 0,
+            left: 0,
+            height: 13,
+            padding: '0 3px',
+            minWidth: 22,
+            fontSize: 8,
+            background: 'rgba(16,185,129,.9)',
+            color: '#fff',
+          }}
+          title="xixiapi 已绑定公网 URL"
+        >
+          URL
         </div>
       )}
 

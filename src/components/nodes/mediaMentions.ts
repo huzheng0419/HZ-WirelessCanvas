@@ -8,6 +8,15 @@ export interface MediaMention {
   materialKey: string;
   url: string;
   label?: string;
+  sourceNodeId?: string;
+  sourceField?: string;
+  sourceIndex?: number;
+  sourceKey?: string;
+  xixiReferenceUrl?: string;
+  xixiReferenceSource?: string;
+  xixiReferenceKind?: MediaMentionKind;
+  xixiReferenceUploadedAt?: string;
+  xixiReferenceProvider?: string;
   token: string;
   start: number;
   end: number;
@@ -33,9 +42,12 @@ function materialFromMention(mention: MediaMention): Material | null {
     id: `mention-fallback::${mention.materialKey || materialMentionKey(mention)}`,
     kind: mention.kind,
     url: mention.url,
-    sourceNodeId: '',
+    sourceNodeId: mention.sourceNodeId || '',
     origin: 'upstream',
     label: mention.label,
+    sourceField: mention.sourceField,
+    sourceIndex: mention.sourceIndex,
+    sourceKey: mention.sourceKey,
   };
 }
 
@@ -167,6 +179,15 @@ export function insertMediaMention(
     materialKey: materialMentionKey(material),
     url: material.url,
     label: material.label,
+    sourceNodeId: material.sourceNodeId,
+    sourceField: material.sourceField,
+    sourceIndex: material.sourceIndex,
+    sourceKey: material.sourceKey,
+    xixiReferenceUrl: material.xixiReferenceUrl,
+    xixiReferenceSource: material.xixiReferenceSource,
+    xixiReferenceKind: material.xixiReferenceKind,
+    xixiReferenceUploadedAt: material.xixiReferenceUploadedAt,
+    xixiReferenceProvider: material.xixiReferenceProvider,
     token,
     start: before.length,
     end: before.length + token.length,

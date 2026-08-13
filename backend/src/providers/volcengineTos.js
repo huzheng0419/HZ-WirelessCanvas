@@ -13,7 +13,13 @@ function cleanText(value, fallback = '') {
 }
 
 function cleanSecret(value) {
-  return String(value || '').trim();
+  return String(value || '').trim().replace(/\s+/g, '');
+}
+
+function secretHint(value) {
+  const text = cleanSecret(value);
+  if (!text) return 'empty';
+  return `${text.slice(0, 4)}...${text.slice(-4)}(${text.length})`;
 }
 
 function normalizeRegion(value, fallback = DEFAULT_REGION) {
@@ -213,7 +219,8 @@ async function uploadVolcengineTosAsset(provider, options = {}) {
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    const err = new Error(`[volc-tos] PutObject 失败: HTTP ${res.status} ${detail.slice(0, 300)}`);
+    const cfgHint = `bucket=${cfg.bucket}, region=${cfg.region}, endpoint=${cfg.endpoint}, ak=${secretHint(cfg.accessKeyId)}, sk=${secretHint(cfg.accessKeySecret)}`;
+    const err = new Error(`[volc-tos] PutObject 失败: HTTP ${res.status} (${cfgHint}) ${detail.slice(0, 300)}`);
     err.statusCode = res.status;
     throw err;
   }

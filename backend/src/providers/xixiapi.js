@@ -10,6 +10,7 @@ const XIXIAPI_MAX_PROMPT_CHARACTERS = 5000;
 
 const IN_PROGRESS_STATUSES = new Set([
   'queued', 'pending', 'submitted', 'processing', 'running', 'in_progress', 'IN_PROGRESS',
+  'unknown',
 ]);
 const SUCCESS_STATUSES = new Set([
   'completed', 'succeeded', 'success', 'SUCCESS', 'done',
@@ -21,6 +22,14 @@ const FAILURE_STATUSES = new Set([
 const RESULT_URL_KEYS = new Set([
   'result_url', 'video_url', 'url', 'content_url', 'download_url',
   'stable_video_url', 'final_video_url', 'output_url', 'file_url',
+  'resultUrl', 'videoUrl', 'contentUrl', 'downloadUrl', 'outputUrl',
+  'fileUrl', 'stableVideoUrl', 'finalVideoUrl', 'preview_url',
+  'previewUrl', 'local_preview_url', 'localPreviewUrl', 'content',
+  'output', 'result',
+]);
+const RESULT_URL_ARRAY_KEYS = new Set([
+  'video_urls', 'videoUrls', 'result_urls', 'resultUrls', 'urls',
+  'outputs', 'results',
 ]);
 
 const TASK_ID_KEYS = ['task_id', 'id', 'request_id', 'video_id'];
@@ -109,6 +118,10 @@ function extractResultUrl(raw, provider, depth = 0) {
     return '';
   }
   if (typeof raw !== 'object') return '';
+  for (const key of RESULT_URL_ARRAY_KEYS) {
+    const found = extractResultUrl(raw[key], provider, depth + 1);
+    if (found) return found;
+  }
   for (const key of RESULT_URL_KEYS) {
     const found = normalizeResultUrl(raw[key], provider);
     if (found) return found;
@@ -132,6 +145,20 @@ function xixiapiErrorMessage(raw) {
   return '';
 }
 
+function networkErrorMessage(error, fallback = 'xixiapi 调用失败。') {
+  const parts = [];
+  const append = (value) => {
+    const text = String(value || '').trim();
+    if (text && !parts.includes(text)) parts.push(text);
+  };
+  append(error?.message);
+  append(error?.cause?.message);
+  append(error?.cause?.code);
+  append(error?.cause?.errno);
+  const message = parts.join('：');
+  return message || fallback;
+}
+
 function requestBodySizeLabel(bodyText) {
   const bytes = Buffer.byteLength(String(bodyText || ''), 'utf8');
   if (bytes < 1024) return `${bytes} B`;
@@ -143,7 +170,12 @@ function isSeedance25Model(model) {
   return /seedance[-_.\s]*2[-_.\s]*5/i.test(String(model || ''));
 }
 
+function isGrokVideoModel(model) {
+  return /grok|imagine[-_.\s]*1\.?5/i.test(String(model || ''));
+}
+
 function seedanceModelGroup(model) {
+  if (isGrokVideoModel(model)) return 'grok';
   return isSeedance25Model(model) ? 'seedance2.5' : 'seedance2.0';
 }
 
@@ -300,6 +332,27 @@ async function uploadReferenceMedia(provider, dataUrl, mediaType, options = {}) 
   return url;
 }
 
+async function uploadReferenceFromSource(provider, source, mediaType, options = {}) {
+  const validation = validateProvider(provider);
+  if (!validation.ok) throw new Error(validation.error);
+  const cleanSource = String(source || '').trim();
+  const cleanType = String(mediaType || '').trim().toLowerCase();
+  if (!cleanSource) throw new Error('缺少参考素材。');
+  if (!['image', 'audio', 'video'].includes(cleanType)) throw new Error('unsupported_type');
+  if (/^https:\/\/xixiapi\.com\/reference\//i.test(cleanSource)) return cleanSource;
+  const resolved = await resolveMediaRef(cleanSource, {
+    target: 'data-url',
+    baseUrl: options.baseUrl,
+  });
+  if (resolved.dataUrl) {
+    return uploadReferenceMedia(provider, resolved.dataUrl, cleanType, options);
+  }
+  if (resolved.url && /^https:\/\//i.test(resolved.url)) {
+    return resolved.url;
+  }
+  throw new Error('参考素材不是可上传的本地素材，也不是公网 HTTPS URL。');
+}
+
 async function deleteUploadedReferences(provider, urls, options = {}) {
   const cleanUrls = [...new Set((Array.isArray(urls) ? urls : []).filter((url) => /^https:\/\//i.test(String(url || ''))))];
   if (!cleanUrls.length) return;
@@ -331,7 +384,7 @@ async function resolveMediaItems(provider, refs, mediaType, uploadedUrls, upload
   for (const ref of Array.isArray(refs) ? refs : []) {
     const value = typeof ref === 'string'
       ? ref
-      : ref?.url || ref?.imageUrl || ref?.videoUrl || ref?.audioUrl || ref?.value;
+      : ref?.xixiReferenceUrl || ref?.url || ref?.imageUrl || ref?.videoUrl || ref?.audioUrl || ref?.value;
     if (!value) continue;
     try {
       if (String(value).trim().startsWith('asset://')) {
@@ -380,13 +433,22 @@ async function pollVideoTask(provider, taskId, options = {}) {
 
   for (let i = 0; i < maxPoll; i += 1) {
     if (i > 0 && interval > 0) await new Promise((resolve) => setTimeout(resolve, interval));
-    const res = await openaiCompatible.fetchWithTimeout(pollUrl, {
-      method: 'GET',
-      headers: bearerHeaders(provider),
-      timeoutMs: generationTimeoutMs(options.timeoutMs),
-      fetchImpl: options.fetchImpl,
-    });
-    const raw = await responseJson(res);
+    let res;
+    let raw;
+    try {
+      res = await openaiCompatible.fetchWithTimeout(pollUrl, {
+        method: 'GET',
+        headers: bearerHeaders(provider),
+        timeoutMs: generationTimeoutMs(options.timeoutMs),
+        fetchImpl: options.fetchImpl,
+      });
+      raw = await responseJson(res);
+    } catch (e) {
+      lastRaw = { transientNetworkError: networkErrorMessage(e, 'xixiapi 视频任务查询网络波动。') };
+      if (i >= maxPoll - 1) throw e;
+      console.warn('[xixiapi/video] poll transient error:', lastRaw.transientNetworkError);
+      continue;
+    }
     lastRaw = raw;
     if (!res.ok) throw new Error(`xixiapi 视频任务查询失败：HTTP ${res.status}`);
 
@@ -419,6 +481,241 @@ async function pollVideoTask(provider, taskId, options = {}) {
   }
 
   throw new Error(`xixiapi 视频任务超时：${JSON.stringify(lastRaw || taskId).slice(0, 500)}`);
+}
+
+async function createVideoTask(provider, input = {}, options = {}) {
+  const validation = validateProvider(provider);
+  if (!validation.ok) return validation;
+
+  const normalizedPrompt = normalizeVideoPrompt(input.prompt);
+  const prompt = normalizedPrompt.prompt;
+  if (!prompt) {
+    return { ok: false, code: 'missing_prompt', providerId: provider.id, protocol: 'xixiapi', error: '请输入视频提示词。' };
+  }
+  if (normalizedPrompt.truncated) {
+    console.warn(
+      '[xixiapi/video] prompt truncated from %d to %d characters',
+      normalizedPrompt.originalLength,
+      XIXIAPI_MAX_PROMPT_CHARACTERS,
+    );
+  }
+
+  let model;
+  try {
+    model = selectedModel(input.model || input.providerModel, provider.videoModels, provider.defaults?.videoModel || 'seedance2.0');
+  } catch (e) {
+    return { ok: false, code: 'invalid_model', providerId: provider.id, protocol: 'xixiapi', error: e.message };
+  }
+
+  let imageUrls = [];
+  let audioUrls = [];
+  let videoUrls = [];
+  const uploadedReferenceUrls = [];
+  const uploadState = { unavailable: false };
+  try {
+    const imageInputs = [
+      ...(Array.isArray(input.assetImages) ? input.assetImages : []),
+      ...(Array.isArray(input.images || input.referenceImages || input.reference_images)
+        ? (input.images || input.referenceImages || input.reference_images)
+        : []),
+    ];
+    const videoInputs = input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || [];
+    const audioInputs = input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || [];
+
+    imageUrls = await resolveMediaItems(provider, imageInputs, 'image', uploadedReferenceUrls, uploadState, options);
+    videoUrls = await resolveMediaItems(provider, videoInputs, 'video', uploadedReferenceUrls, uploadState, options);
+    audioUrls = await resolveMediaItems(provider, audioInputs, 'audio', uploadedReferenceUrls, uploadState, options);
+  } catch (e) {
+    await deleteUploadedReferences(provider, uploadedReferenceUrls, options);
+    return { ok: false, code: 'invalid_reference', providerId: provider.id, protocol: 'xixiapi', error: e?.message || '参考素材解析失败。' };
+  }
+
+  const isSeedance25 = isSeedance25Model(model);
+  const providerParams = input.providerParams && typeof input.providerParams === 'object' ? input.providerParams : {};
+  const body = {
+    group: seedanceModelGroup(model),
+    model,
+    prompt,
+  };
+
+  const rawDuration = input.duration ?? providerParams.duration;
+  let duration = xixiapiVideoDuration(rawDuration);
+  if (/seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(model)) {
+    duration = Math.max(5, Math.min(15, duration === -1 ? 5 : duration));
+  }
+  body.seconds = String(duration);
+  body.duration = String(duration);
+
+  if (input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio) {
+    body.aspect_ratio = String(input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio);
+  }
+
+  let resolution = String(input.resolution || providerParams.resolution || '').trim().toLowerCase();
+  if (/seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(model)) resolution = '720p';
+  if (resolution) body.resolution = resolution;
+  if (isGrokVideoModel(model)) {
+    const ratio = String(body.aspect_ratio || input.ratio || providerParams.ratio || '16:9');
+    const size = String(input.size || providerParams.size || '').trim()
+      || (ratio === '9:16' ? '720x1280' : ratio === '1:1' ? '1024x1024' : '1280x720');
+    body.size = size;
+    if (resolution) body.resolution_name = resolution;
+  }
+
+  if (input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
+
+  const imageLimit = isSeedance25 ? 30 : 9;
+  if (imageUrls.length) {
+    const base64Images = imageUrls.filter((u) => /^data:image\//i.test(u)).slice(0, imageLimit);
+    const httpImages = imageUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, imageLimit);
+    if (base64Images.length) body.images_base64 = base64Images;
+    if (httpImages.length) body.image_urls = httpImages;
+    if (httpImages.length) body.reference_images = httpImages;
+    if (!base64Images.length && !httpImages.length) body.image_urls = imageUrls.slice(0, imageLimit);
+  }
+
+  const videoLimit = isSeedance25 ? 10 : 3;
+  if (videoUrls.length) {
+    const httpVideos = videoUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, videoLimit);
+    const inlineVideos = videoUrls.filter((u) => /^data:video\//i.test(u)).slice(0, videoLimit);
+    if (httpVideos.length) body.reference_videos = httpVideos;
+    if (inlineVideos.length) body.video_urls = inlineVideos;
+  }
+
+  const audioLimit = isSeedance25 ? 10 : 3;
+  if (audioUrls.length) {
+    const httpAudios = audioUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, audioLimit);
+    const inlineAudios = audioUrls.filter((u) => /^data:audio\//i.test(u)).slice(0, audioLimit);
+    if (httpAudios.length) body.audio_urls = httpAudios;
+    if (inlineAudios.length) body.audios_base64 = inlineAudios;
+  }
+
+  const frameMode = String(providerParams.frameMode || input.frameMode || 'auto').trim().toLowerCase();
+  if (imageUrls.length > 0) {
+    if (frameMode === 'first') {
+      body.start_frame = imageUrls[0];
+    } else if (frameMode === 'firstlast' && imageUrls.length >= 2) {
+      body.start_frame = imageUrls[0];
+      body.end_frame = imageUrls[1];
+    }
+  }
+
+  console.log('[xixiapi/video] group=%s model=%s image=%d video=%d audio=%d duration=%d',
+    body.group, model, imageUrls.length, videoUrls.length, audioUrls.length, duration);
+
+  try {
+    const createUrl = `${cleanBaseUrl(provider?.baseUrl)}/v1/videos`;
+    const requestBody = JSON.stringify(body);
+    const res = await openaiCompatible.fetchWithTimeout(createUrl, {
+      method: 'POST',
+      headers: bearerHeaders(provider),
+      body: requestBody,
+      timeoutMs: generationTimeoutMs(options.timeoutMs),
+      fetchImpl: options.fetchImpl,
+    });
+    const raw = await responseJson(res);
+    if (!res.ok) {
+      const upstreamMessage = xixiapiErrorMessage(raw);
+      const requestTooLarge = res.status === 413;
+      return {
+        ok: false,
+        code: requestTooLarge ? 'request_too_large' : 'http_error',
+        providerId: provider.id,
+        protocol: 'xixiapi',
+        error: requestTooLarge
+          ? `xixiapi 视频提交失败：HTTP 413，请求体过大（${requestBodySizeLabel(requestBody)}）。请减少或压缩本地参考素材，或改用可公网访问的素材 URL。`
+          : `xixiapi 视频提交失败：HTTP ${res.status}${upstreamMessage ? `，${upstreamMessage}` : ''}`,
+        raw,
+      };
+    }
+
+    const taskId = extractTaskId(raw);
+    if (!taskId) {
+      const directUrl = extractResultUrl(raw, provider);
+      if (directUrl) {
+        return {
+          ok: true, kind: 'video', code: 'completed',
+          providerId: provider.id, protocol: 'xixiapi', model,
+          taskId: '', videoUrls: [directUrl], raw,
+        };
+      }
+      return {
+        ok: false, code: 'missing_task_id',
+        providerId: provider.id, protocol: 'xixiapi',
+        error: 'xixiapi 视频提交后未返回 task_id。', raw,
+      };
+    }
+
+    return {
+      ok: true, kind: 'video', code: 'submitted',
+      providerId: provider.id, protocol: 'xixiapi', model,
+      taskId, videoUrls: [], raw,
+      uploadedReferenceUrls,
+    };
+  } catch (e) {
+    await deleteUploadedReferences(provider, uploadedReferenceUrls, options);
+    return {
+      ok: false,
+      code: e?.name === 'AbortError' ? 'timeout' : 'network_error',
+      providerId: provider.id, protocol: 'xixiapi',
+      error: networkErrorMessage(e, 'xixiapi 视频调用失败。'),
+    };
+  }
+}
+
+async function queryVideoTask(provider, taskId, options = {}) {
+  const validation = validateProvider(provider);
+  if (!validation.ok) return validation;
+  const id = String(taskId || '').trim();
+  if (!id) return { ok: false, code: 'missing_task_id', providerId: provider.id, protocol: 'xixiapi', error: '缺少 xixiapi task_id。' };
+  try {
+    const pollUrl = `${cleanBaseUrl(provider?.baseUrl)}/v1/videos/${encodeURIComponent(id)}`;
+    const res = await openaiCompatible.fetchWithTimeout(pollUrl, {
+      method: 'GET',
+      headers: bearerHeaders(provider),
+      timeoutMs: Math.min(generationTimeoutMs(options.timeoutMs), 30000),
+      fetchImpl: options.fetchImpl,
+    });
+    const raw = await responseJson(res);
+    if (!res.ok) {
+      const upstreamMessage = xixiapiErrorMessage(raw);
+      return {
+        ok: false,
+        code: 'http_error',
+        providerId: provider.id,
+        protocol: 'xixiapi',
+        status: 'failed',
+        error: `xixiapi 视频任务查询失败：HTTP ${res.status}${upstreamMessage ? `，${upstreamMessage}` : ''}`,
+        raw,
+      };
+    }
+    const status = extractStatus(raw);
+    if (SUCCESS_STATUSES.has(status)) {
+      const videoUrl = extractResultUrl(raw, provider);
+      if (videoUrl && !isProtectedContentUrl(videoUrl, provider, id)) {
+        return { ok: true, code: 'completed', providerId: provider.id, protocol: 'xixiapi', status: 'completed', taskId: id, raw, videoUrls: [videoUrl] };
+      }
+      const contentResult = await extractVideoFromContentResponse(provider, id, options);
+      if (contentResult?.videoUrls?.length) {
+        return { ok: true, code: 'completed', providerId: provider.id, protocol: 'xixiapi', status: 'completed', taskId: id, raw: contentResult.raw || raw, videoUrls: contentResult.videoUrls };
+      }
+      return { ok: false, code: 'empty_video', providerId: provider.id, protocol: 'xixiapi', status: 'failed', taskId: id, error: 'xixiapi 视频任务完成但没有返回视频。', raw };
+    }
+    if (FAILURE_STATUSES.has(status)) {
+      const data = raw?.data && typeof raw.data === 'object' ? raw.data : raw;
+      return { ok: false, code: 'task_failed', providerId: provider.id, protocol: 'xixiapi', status: 'failed', taskId: id, error: data?.message || data?.error?.message || raw?.message || 'xixiapi 视频任务失败。', raw };
+    }
+    return { ok: true, code: 'processing', providerId: provider.id, protocol: 'xixiapi', status: status || 'processing', taskId: id, progress: raw?.progress || raw?.data?.progress || raw?.progress_text || raw?.data?.progress_text, raw, videoUrls: [] };
+  } catch (e) {
+    return {
+      ok: false,
+      code: e?.name === 'AbortError' ? 'timeout' : 'network_error',
+      providerId: provider.id,
+      protocol: 'xixiapi',
+      status: 'processing',
+      taskId: id,
+      error: networkErrorMessage(e, 'xixiapi 视频任务查询网络波动。'),
+    };
+  }
 }
 
 async function generateVideo(provider, input = {}, options = {}) {
@@ -491,6 +788,13 @@ async function generateVideo(provider, input = {}, options = {}) {
 
   const resolution = String(input.resolution || providerParams.resolution || '').trim().toLowerCase();
   if (resolution) body.resolution = resolution;
+  if (isGrokVideoModel(model)) {
+    const ratio = String(body.aspect_ratio || input.ratio || providerParams.ratio || '16:9');
+    const size = String(input.size || providerParams.size || '').trim()
+      || (ratio === '9:16' ? '720x1280' : ratio === '1:1' ? '1024x1024' : '1280x720');
+    body.size = size;
+    if (resolution) body.resolution_name = resolution;
+  }
 
   if (input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
 
@@ -501,6 +805,7 @@ async function generateVideo(provider, input = {}, options = {}) {
     const httpImages = imageUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, imageLimit);
     if (base64Images.length) body.images_base64 = base64Images;
     if (httpImages.length) body.image_urls = httpImages;
+    if (httpImages.length) body.reference_images = httpImages;
     // If neither fits the split, put all in image_urls (fallback)
     if (!base64Images.length && !httpImages.length) body.image_urls = imageUrls.slice(0, imageLimit);
   }
@@ -599,7 +904,7 @@ async function generateVideo(provider, input = {}, options = {}) {
       ok: false,
       code: e?.name === 'AbortError' ? 'timeout' : 'network_error',
       providerId: provider.id, protocol: 'xixiapi',
-      error: e?.message || 'xixiapi 视频调用失败。',
+      error: networkErrorMessage(e, 'xixiapi 视频调用失败。'),
     };
   } finally {
     await deleteUploadedReferences(provider, uploadedReferenceUrls, options);
@@ -674,5 +979,9 @@ async function testProvider(provider, options = {}) {
 
 module.exports = {
   generateVideo,
+  createVideoTask,
+  uploadReferenceFromSource,
+  deleteUploadedReferences,
+  queryVideoTask,
   testProvider,
 };

@@ -129,9 +129,16 @@ import {
 
 const CONNECTION_PICKER_NODE_TYPES: NodeType[] = [
   'image-v4',
+  'video',
   'seedance',
   'seedance-2-5',
   'relay',
+  'output',
+  'material-set',
+  'frame-extractor',
+  'frame-pair',
+  'video-remove-subtitles',
+  'video-remove-watermark',
   'rh-angle-ctrl-v2',
   'drawing-board',
   'grid-crop',
@@ -604,7 +611,7 @@ const INITIAL_DATA: Record<string, Record<string, any>> = {
     seed: -1,
     maxPoll: 360,
     pollInt: 10,
-    frameMode: 'auto',
+    frameMode: 'multiframe',
   },
   'seedance-2-5': {
     seedanceVersion: '2.5',
@@ -623,7 +630,7 @@ const INITIAL_DATA: Record<string, Record<string, any>> = {
     seed: -1,
     maxPoll: 360,
     pollInt: 10,
-    frameMode: 'auto',
+    frameMode: 'multiframe',
   },
   cinematic: { kind: 'cinematic', cinematicLanguage: 'en', cinematicStrength: 'balanced' },
   'video-motion': { kind: 'video-motion', motionLanguage: 'en' },
@@ -4918,7 +4925,7 @@ const altDragCloneRef = useRef<{
     const fromOuts = isFromSource ? getNodeOutputs(fromNode) : [];
     const fromIns = !isFromSource ? getNodeInputs(fromNode) : [];
 
-    return NODE_REGISTRY.flatMap((meta) => {
+    const strictCandidates = NODE_REGISTRY.flatMap((meta) => {
       if (meta.hidden) return [];
       if (!CONNECTION_PICKER_NODE_TYPE_SET.has(meta.type)) return [];
       const ports = NODE_PORTS[meta.type];
@@ -4933,6 +4940,18 @@ const altDragCloneRef = useRef<{
         matched = candidateOuts.filter((t) => fromIns.includes(t) || fromIns.includes('any') || t === 'any');
       }
       return [{ ...meta, matchedTypes: matched }];
+    }).sort((a, b) => (
+      (CONNECTION_PICKER_NODE_TYPE_ORDER.get(a.type) ?? 999) -
+      (CONNECTION_PICKER_NODE_TYPE_ORDER.get(b.type) ?? 999)
+    ));
+    if (strictCandidates.length > 0) return strictCandidates;
+    return NODE_REGISTRY.flatMap((meta) => {
+      if (meta.hidden) return [];
+      if (!CONNECTION_PICKER_NODE_TYPE_SET.has(meta.type)) return [];
+      const ports = NODE_PORTS[meta.type];
+      if (!ports) return [];
+      const fallbackTypes: PortType[] = isFromSource ? (fromOuts.length ? fromOuts : ['any']) : (fromIns.length ? fromIns : ['any']);
+      return [{ ...meta, matchedTypes: fallbackTypes }];
     }).sort((a, b) => (
       (CONNECTION_PICKER_NODE_TYPE_ORDER.get(a.type) ?? 999) -
       (CONNECTION_PICKER_NODE_TYPE_ORDER.get(b.type) ?? 999)
@@ -6155,13 +6174,16 @@ const altDragCloneRef = useRef<{
               className="t8-context-menu__header"
             >
               <span>
+                选择下游节点
               </span>
               <span className="text-[10px] font-normal opacity-60">
+                {pickerCandidates.length} 项
               </span>
             </div>
             <div className="overflow-y-auto" style={{ maxHeight: 320 }}>
               {pickerCandidates.length === 0 && (
                 <div className="t8-context-menu__empty">
+                  没有匹配的节点，请换一个输出类型或直接从侧边栏添加节点。
                 </div>
               )}
               {pickerCandidates.map((cand) => {

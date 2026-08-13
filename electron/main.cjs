@@ -17,6 +17,8 @@ const license = require('./license.cjs');
 
 const APP_VERSION = require('../package.json').version;
 const UPDATE_DISABLED_MESSAGE = '开发模式不会检查 GitHub Release 更新';
+const UPDATER_CHECK_TIMEOUT_MS = 20000;
+const UPDATER_DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 
 // 允许在 Linux/某些机型上规避 GPU 沙盒导致的启动延迟
 app.commandLine.appendSwitch('disable-features', 'OutOfBlinkCors');
@@ -34,6 +36,8 @@ let backendPort = 18766;
 let logBuffer = [];
 let autoUpdater = null;
 let initialUpdateCheckStarted = false;
+let updaterCheckPromise = null;
+let updaterDownloadPromise = null;
 let authorizedBootstrapStarted = false;
 const directorStageV4Windows = new Map();
 let updaterState = {
@@ -688,6 +692,16 @@ function normalizeError(error) {
   return String(error);
 }
 
+function withTimeout(promise, timeoutMs, message) {
+  let timeoutId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  });
+}
+
 function emitUpdaterStatus(patch = {}) {
   updaterState = {
     ...updaterState,
@@ -811,7 +825,16 @@ async function checkForUpdatesByUser() {
     };
   }
   try {
-    const result = await ready.updater.checkForUpdates();
+    if (!updaterCheckPromise) {
+      updaterCheckPromise = withTimeout(
+        ready.updater.checkForUpdates(),
+        UPDATER_CHECK_TIMEOUT_MS,
+        '检查更新超时，请检查网络后再试'
+      ).finally(() => {
+        updaterCheckPromise = null;
+      });
+    }
+    const result = await updaterCheckPromise;
     return { success: true, info: result && result.updateInfo ? result.updateInfo : null, status: updaterState };
   } catch (error) {
     const message = normalizeError(error);
@@ -833,7 +856,16 @@ async function downloadAvailableUpdate() {
     };
   }
   try {
-    await ready.updater.downloadUpdate();
+    if (!updaterDownloadPromise) {
+      updaterDownloadPromise = withTimeout(
+        ready.updater.downloadUpdate(),
+        UPDATER_DOWNLOAD_TIMEOUT_MS,
+        '下载更新超时，请检查网络后再试'
+      ).finally(() => {
+        updaterDownloadPromise = null;
+      });
+    }
+    await updaterDownloadPromise;
     return { success: true, status: updaterState };
   } catch (error) {
     const message = normalizeError(error);

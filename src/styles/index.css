@@ -204,6 +204,85 @@ html[data-theme-template] .t8-api-settings-modal .t8-api-settings-guide {
   color: var(--t8-text-main, #f8fafc) !important;
 }
 
+html[data-theme-template] .t8-agent-panel {
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--t8-accent, #38bdf8) 8%, transparent), transparent 58%),
+    color-mix(in srgb, var(--t8-bg-panel, #111827) 96%, transparent) !important;
+  border-color: var(--t8-border-strong, var(--t8-border, rgba(255, 255, 255, 0.16))) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+  box-shadow: var(--t8-shadow-panel, 0 24px 68px rgba(0, 0, 0, 0.38)) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__section,
+html[data-theme-template] .t8-agent-panel__card,
+html[data-theme-template] .t8-agent-panel__select,
+html[data-theme-template] .t8-agent-panel__textarea,
+html[data-theme-template] .t8-agent-panel__mention-menu,
+html[data-theme-template] .t8-agent-panel__message {
+  border-color: var(--t8-border, rgba(255, 255, 255, 0.16)) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__card,
+html[data-theme-template] .t8-agent-panel__select,
+html[data-theme-template] .t8-agent-panel__textarea,
+html[data-theme-template] .t8-agent-panel__mention-menu,
+html[data-theme-template] .t8-agent-panel__message--assistant {
+  background: color-mix(in srgb, var(--t8-bg-panel-elevated, #1f2937) 86%, transparent) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__body,
+html[data-theme-template] .t8-agent-panel__select-option {
+  background: color-mix(in srgb, var(--t8-bg-panel, #111827) 96%, transparent) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__muted,
+html[data-theme-template] .t8-agent-panel__empty {
+  color: var(--t8-text-muted, rgba(248, 250, 252, 0.68)) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__accent-icon,
+html[data-theme-template] .t8-agent-panel__badge {
+  background: color-mix(in srgb, var(--t8-accent, #38bdf8) 18%, var(--t8-bg-panel-elevated, #1f2937)) !important;
+  color: var(--t8-accent, #38bdf8) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t8-accent, #38bdf8) 38%, transparent) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__accent-text {
+  color: var(--t8-accent, #38bdf8) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__icon-button {
+  color: var(--t8-text-muted, rgba(248, 250, 252, 0.68)) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__icon-button:hover,
+html[data-theme-template] .t8-agent-panel__mention-item:hover {
+  background: color-mix(in srgb, var(--t8-accent, #38bdf8) 14%, var(--t8-bg-panel-elevated, #1f2937)) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__message--user,
+html[data-theme-template] .t8-agent-panel__send {
+  background: linear-gradient(180deg, var(--t8-accent-hover, #0ea5e9), var(--t8-accent, #38bdf8)) !important;
+  color: var(--t8-accent-text, #031522) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__message--tool {
+  background: color-mix(in srgb, var(--t8-success, #34d399) 16%, var(--t8-bg-panel-elevated, #1f2937)) !important;
+  border-color: color-mix(in srgb, var(--t8-success, #34d399) 44%, var(--t8-border, rgba(255, 255, 255, 0.16))) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__textarea::placeholder {
+  color: var(--t8-text-dim, rgba(148, 163, 184, 0.72)) !important;
+}
+
+html[data-theme-template] .t8-agent-assistant-button {
+  filter: drop-shadow(0 14px 24px color-mix(in srgb, var(--t8-accent, #38bdf8) 24%, transparent));
+}
+
 /* 「在线画布」推广浮�?下拉入场动画 */
 @keyframes fadeIn {
   from {

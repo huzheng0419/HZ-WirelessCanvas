@@ -20,6 +20,11 @@ const fallbackStatus: T8UpdaterStatus = {
 type T8DesktopInfo = Awaited<ReturnType<NonNullable<Window['t8pc']>['getInfo']>>;
 
 const UPDATE_DISABLED_MESSAGE = '开发模式不会检查 GitHub Release 更新';
+const UPDATER_ACTION_TIMEOUT_MS = {
+  check: 20000,
+  download: 10 * 60 * 1000,
+  install: 10000,
+} as const;
 const UPDATER_BRIDGE_MISSING_MESSAGE =
   '当前桌面包缺少自动更新桥接，无法在应用内检查更新。请下载完整安装包覆盖安装，安装后此入口会恢复检查、下载和打开安装向导。';
 const WEB_PREVIEW_UPDATE_MESSAGE =
@@ -76,6 +81,22 @@ function statusLabel(status: T8UpdaterStatus): string {
   if (status.status === 'error') return '失败';
   if (status.status === 'disabled') return '检查更新';
   return '检查更新';
+}
+
+function actionTimeoutMessage(action: 'check' | 'download' | 'install'): string {
+  if (action === 'check') return '检查更新超时，请检查网络后再试';
+  if (action === 'download') return '下载更新超时，请检查网络后再试';
+  return '打开安装向导超时，请重新点击安装';
+}
+
+function withUpdaterTimeout<T>(promise: Promise<T>, action: 'check' | 'download' | 'install'): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timeoutId = window.setTimeout(() => reject(new Error(actionTimeoutMessage(action))), UPDATER_ACTION_TIMEOUT_MS[action]);
+    promise
+      .then((value) => resolve(value))
+      .catch((error) => reject(error))
+      .finally(() => window.clearTimeout(timeoutId));
+  });
 }
 
 function primaryLabel(status: T8UpdaterStatus): string {
@@ -224,8 +245,18 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
     }
     setBusy(true);
     try {
-      const result = await api[action]();
+      const result = await withUpdaterTimeout(api[action](), action);
       if (result?.status) setStatus((prev) => ({ ...prev, ...result.status }));
+    } catch (error: any) {
+      const message = error?.message || String(error || '更新操作失败');
+      setStatus((prev) => ({
+        ...prev,
+        status: 'error',
+        message: action === 'check' ? '更新检查失败' : action === 'download' ? '更新下载失败' : '打开安装向导失败',
+        error: message,
+        progress: null,
+        updatedAt: new Date().toISOString(),
+      }));
     } finally {
       setBusy(false);
     }

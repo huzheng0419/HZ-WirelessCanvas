@@ -173,10 +173,16 @@ const DEFAULT_ADVANCED_PROVIDERS = [
       'seedance2.0-fast',
       'seedance2.0-mini',
       'seedance2.0-standard',
+      'seedance2.0-900-2',
       'seedance2.0-svip-900-720p',
       'seedance-2.5',
       'seedance2.5-480p',
       'seedance2.5-720p',
+      'grok-imagine-video-1.5-preview',
+      'grok-imagine-1.5-video',
+      'grok-imagine-1.5-video-fast',
+      'grok-1.5-fast-10s',
+      'grok-1.5-fast-15s',
     ],
     chatModels: [],
     defaults: {
@@ -233,9 +239,8 @@ function isMaskedSecret(value) {
 
 function cleanSecret(value, previous = '') {
   if (typeof value !== 'string') return previous || '';
-  const trimmed = value.trim();
+  const trimmed = value.trim().replace(/\s+/g, '');
   if (!trimmed || isMaskedSecret(trimmed)) return previous || '';
-  if (CONTROL_CHAR_RE.test(trimmed)) return previous || '';
   return trimmed.slice(0, 4096);
 }
 

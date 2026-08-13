@@ -131,6 +131,35 @@ export interface GenerateExternalVideoResult {
   provider?: any;
 }
 
+export interface XixiReferenceUploadRequest {
+  providerId: string;
+  kind: 'image' | 'audio' | 'video';
+  source: string;
+  timeoutMs?: number;
+}
+
+export interface XixiReferenceUploadResult {
+  xixiReferenceUrl: string;
+  xixiReferenceSource: string;
+  xixiReferenceKind: 'image' | 'audio' | 'video';
+  xixiReferenceUploadedAt: string;
+  xixiReferenceProvider: string;
+  provider?: any;
+}
+
+export async function uploadXixiReference(req: XixiReferenceUploadRequest): Promise<XixiReferenceUploadResult> {
+  const r = await fetch('/api/proxy/external/xixiapi/reference/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  const data = await r.json();
+  if (!r.ok || !data.success) {
+    throw new Error(data?.error || `HTTP ${r.status}`);
+  }
+  return data.data;
+}
+
 export async function generateExternalVideo(req: GenerateExternalVideoRequest): Promise<GenerateExternalVideoResult> {
   const r = await fetch('/api/proxy/external/video', {
     method: 'POST',
@@ -148,6 +177,53 @@ export async function generateExternalVideo(req: GenerateExternalVideoRequest): 
     taskId: payload.taskId,
     raw: payload.raw,
     provider: payload.provider,
+  };
+}
+
+export async function submitExternalVideo(req: GenerateExternalVideoRequest): Promise<GenerateExternalVideoResult> {
+  const r = await fetch('/api/proxy/external/video/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  const data = await r.json();
+  if (!r.ok || !data.success) {
+    throw new Error(data?.error || `HTTP ${r.status}`);
+  }
+  const payload = data.data || {};
+  return {
+    videoUrls: Array.isArray(payload.videoUrls) ? payload.videoUrls : [],
+    remoteVideoUrls: Array.isArray(payload.remoteVideoUrls) ? payload.remoteVideoUrls : undefined,
+    taskId: payload.taskId,
+    raw: payload.raw,
+    provider: payload.provider,
+  };
+}
+
+export async function queryExternalVideo(params: {
+  taskId: string;
+  providerId?: string;
+  timeoutMs?: number;
+}): Promise<GenerateExternalVideoResult & { status?: string; progress?: string; error?: string; code?: string }> {
+  const qs = new URLSearchParams({ taskId: params.taskId });
+  if (params.providerId) qs.set('providerId', params.providerId);
+  if (params.timeoutMs) qs.set('timeoutMs', String(params.timeoutMs));
+  const r = await fetch(`/api/proxy/external/video/query?${qs.toString()}`);
+  const data = await r.json();
+  if (!r.ok || !data.success) {
+    throw new Error(data?.error || `HTTP ${r.status}`);
+  }
+  const payload = data.data || {};
+  return {
+    videoUrls: Array.isArray(payload.videoUrls) ? payload.videoUrls : [],
+    remoteVideoUrls: Array.isArray(payload.remoteVideoUrls) ? payload.remoteVideoUrls : undefined,
+    taskId: payload.taskId,
+    raw: payload.raw,
+    provider: payload.provider,
+    status: payload.status,
+    progress: payload.progress,
+    error: payload.error,
+    code: payload.code,
   };
 }
 

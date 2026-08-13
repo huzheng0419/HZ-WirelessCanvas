@@ -1,6 +1,69 @@
-import seedanceScriptDirectorSkillMarkdown from './seedance-script-director.skill.md?raw';
+import sd2DirectorSkillMarkdown from './sd2-director/SKILL.md?raw';
+import cameraLanguagePlaybookMarkdown from './sd2-director/references/camera-language-playbook.md?raw';
+import characterCardTemplateMarkdown from './sd2-director/references/character-card-template.md?raw';
+import colorToneReferenceMarkdown from './sd2-director/references/color-tone-reference.md?raw';
+import dialogueToneReferenceMarkdown from './sd2-director/references/dialogue-tone-reference.md?raw';
+import emotionActionLibraryMarkdown from './sd2-director/references/emotion-action-library.md?raw';
+import propAssetTemplateMarkdown from './sd2-director/references/prop-asset-template.md?raw';
+import revisionPolishMarkdown from './sd2-director/references/revision-polish.md?raw';
+import sceneAssetTemplateMarkdown from './sd2-director/references/scene-asset-template.md?raw';
+import storyboardFastMarkdown from './sd2-director/references/storyboard-fast.md?raw';
+import storyboardFormatMarkdown from './sd2-director/references/storyboard-format.md?raw';
+import styleCoreReferenceMarkdown from './sd2-director/references/style-core-reference.md?raw';
+import videoToneReferenceMarkdown from './sd2-director/references/video-tone-reference.md?raw';
+import visualLanguageEditingNotesMarkdown from './sd2-director/references/visual-language-editing-notes.md?raw';
 
-export const EMBEDDED_SEEDANCE_SCRIPT_DIRECTOR_SKILL = seedanceScriptDirectorSkillMarkdown;
+export const EMBEDDED_SD2_DIRECTOR_SKILL = sd2DirectorSkillMarkdown;
+
+const SD2_DIRECTOR_REFERENCES = {
+  'camera-language-playbook.md': cameraLanguagePlaybookMarkdown,
+  'character-card-template.md': characterCardTemplateMarkdown,
+  'color-tone-reference.md': colorToneReferenceMarkdown,
+  'dialogue-tone-reference.md': dialogueToneReferenceMarkdown,
+  'emotion-action-library.md': emotionActionLibraryMarkdown,
+  'prop-asset-template.md': propAssetTemplateMarkdown,
+  'revision-polish.md': revisionPolishMarkdown,
+  'scene-asset-template.md': sceneAssetTemplateMarkdown,
+  'storyboard-fast.md': storyboardFastMarkdown,
+  'storyboard-format.md': storyboardFormatMarkdown,
+  'style-core-reference.md': styleCoreReferenceMarkdown,
+  'video-tone-reference.md': videoToneReferenceMarkdown,
+  'visual-language-editing-notes.md': visualLanguageEditingNotesMarkdown,
+} as const;
+
+function buildReferenceBlock(stage?: SeedanceScriptDirectorStageId): string {
+  const stageReferences: Record<SeedanceScriptDirectorStageId | 'default', Array<keyof typeof SD2_DIRECTOR_REFERENCES>> = {
+    default: ['storyboard-fast.md'],
+    blueprint: ['storyboard-fast.md'],
+    storyboard: [
+      'storyboard-fast.md',
+      'storyboard-format.md',
+      'style-core-reference.md',
+      'video-tone-reference.md',
+      'color-tone-reference.md',
+      'dialogue-tone-reference.md',
+      'emotion-action-library.md',
+      'camera-language-playbook.md',
+      'visual-language-editing-notes.md',
+    ],
+    assets: [
+      'character-card-template.md',
+      'scene-asset-template.md',
+      'prop-asset-template.md',
+    ],
+    qa: [
+      'storyboard-fast.md',
+      'revision-polish.md',
+      'character-card-template.md',
+      'scene-asset-template.md',
+      'prop-asset-template.md',
+    ],
+  };
+  const names = stage ? stageReferences[stage] : stageReferences.default;
+  return names
+    .map((name) => `<references/${name}>\n${SD2_DIRECTOR_REFERENCES[name].trim()}\n</references/${name}>`)
+    .join('\n\n');
+}
 
 export type SeedanceScriptDirectorStageId = 'blueprint' | 'storyboard' | 'assets' | 'qa';
 
@@ -20,8 +83,8 @@ export const SEEDANCE_SCRIPT_DIRECTOR_AGENT_STAGES: SeedanceScriptDirectorStage[
 export const SEEDANCE_SCRIPT_DIRECTOR_AGENT_CONFIG = {
   id: 'seedance-script-director-agent',
   name: '一键拆解剧本',
-  role: 'Seedance Script Director Agent',
-  description: '把剧本作为输入，按 seedance-script-director skill 输出分镜、人设、场景、道具四类可落盘节点。',
+  role: 'SD2.0 Director Agent',
+  description: '把剧本作为输入，按 sd2-director skill 输出分镜、人设、场景、道具四类可落盘节点。',
   defaultModel: 'gemini-3.1-pro-preview',
   temperature: 0.7,
   maxTokens: 16384,
@@ -32,19 +95,24 @@ export function buildSeedanceScriptDirectorAgentSystemPrompt(stage?: SeedanceScr
   return `# Runtime Skill Source
 
 下面是内置在当前画布应用中的 Codex skill 文件内容。你必须以这份 skill 为最高优先级的任务规则来源，而不是根据用户的临时提示词自由发挥。
-<seedance-script-director.SKILL.md>
-${EMBEDDED_SEEDANCE_SCRIPT_DIRECTOR_SKILL.trim()}
-</seedance-script-director.SKILL.md>
+<sd2-director.SKILL.md>
+${EMBEDDED_SD2_DIRECTOR_SKILL.trim()}
+</sd2-director.SKILL.md>
+
+# Runtime Skill References
+
+下面是本阶段从 sd2-director/references 中加载的参考文件。你必须遵守它们；未加载的 reference 不要假装已经读取。
+${buildReferenceBlock(stage)}
 
 # Canvas Agent Contract
 
 你现在运行在画布 Agent 节点中，不是普通聊天节点。你的任务是把输入剧本完整拆解为下游节点可消费的结构化提示词。${stageLine}
 
 ## 总体执行规则
-1. 必须遵守上方 <seedance-script-director.SKILL.md> 的完整规则。
+1. 必须遵守上方 <sd2-director.SKILL.md> 的完整规则，以及本阶段加载的 references。
 2. 分镜提示词只能进入“## 分镜提示词”段落，不得混入人设、场景、道具图像资产段落。
 3. 人设、场景、道具如果有多个对象，必须分别使用独立三级标题，方便画布拆成多个图像节点。
-4. 场景资产必须是无人空镜；人设资产必须正面全身、白/纯色背景、自然垂手、无手持道具；道具资产必须纯白背景、无手、无人、无环境。
+4. 场景资产必须是无人空镜；人设资产必须腰部以上半身、正面平视、纯白背景、自然垂手、无手持道具；道具资产必须纯白背景、无手、无人、无环境。
 5. 最终落盘内容只允许包含四个二级标题：分镜提示词、人设提示词、场景提示词、道具提示词。
 
 ## 最终输出骨架
@@ -108,7 +176,7 @@ ${scriptBlock}
 ${payload.blueprint || '（无蓝图）'}
 
 要求：
-1. 严格按照内置 skill 生成 Seedance/JiMeng 可用的视频分镜。
+1. 严格按照内置 sd2-director skill 和本阶段 references 生成 Seedance/JiMeng 可用的视频分镜。
 2. 保留剧本中所有台词、旁白、内心独白，不得删除、改写、合并掉。
 3. 每组 00-15 秒，必要时拆多组，每组重置时间。
 4. 分镜内部出现“场景与站位”等小标题时，仍属于分镜段落，必须留在“## 分镜提示词”里。
@@ -132,7 +200,7 @@ ${payload.storyboard || '（无分镜）'}
 1. 每个角色必须用独立“### 人设：角色名”，一个角色一个图像节点。
 2. 每个场景必须用独立“### 场景：场景名”，一个场景一个图像节点。
 3. 每个关键道具必须用独立“### 道具：道具名”，一个道具一个图像节点。
-4. 人设必须是标准角色卡：正面全身、纯白/简单背景、自然垂手、无手持道具。
+4. 人设必须严格使用 character-card-template.md：单人、腰部以上半身肖像、平视正面、纯白背景、自然垂手、无手持道具。
 5. 场景必须是无人空镜资产：平视、稳定透视、无人物、无剪影、无叙事动作。
 6. 道具必须是纯白背景独立物体：无人、无手、无桌面杂物、无环境。`;
   }

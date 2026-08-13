@@ -74,10 +74,24 @@ async function generateVideoWithProvider(provider, input = {}, options = {}) {
   return adapter.generateVideo(provider, input, options);
 }
 
+async function createVideoTaskWithProvider(provider, input = {}, options = {}) {
+  const adapter = getAdapterForProtocol(provider?.protocol);
+  if (!adapter?.createVideoTask) return null;
+  return adapter.createVideoTask(provider, input, options);
+}
+
+async function queryVideoTaskWithProvider(provider, taskId, options = {}) {
+  const adapter = getAdapterForProtocol(provider?.protocol);
+  if (!adapter?.queryVideoTask) return null;
+  return adapter.queryVideoTask(provider, taskId, options);
+}
+
 module.exports = {
+  createVideoTaskWithProvider,
   generateChatWithProvider,
   generateImageWithProvider,
   generateVideoWithProvider,
   getAdapterForProtocol,
+  queryVideoTaskWithProvider,
   testProviderConnection,
 };
