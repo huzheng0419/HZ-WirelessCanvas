@@ -3,7 +3,6 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { TosClient } = require('@volcengine/tos-sdk');
 
 const DEFAULT_REGION = 'cn-beijing';
 const DEFAULT_TOS_BUCKET = 'ruijiangshuzi';
@@ -14,7 +13,13 @@ function cleanText(value, fallback = '') {
 }
 
 function cleanSecret(value) {
-  return String(value || '').trim();
+  return String(value || '').trim().replace(/\s+/g, '');
+}
+
+function secretHint(value) {
+  const text = cleanSecret(value);
+  if (!text) return 'empty';
+  return `${text.slice(0, 4)}...${text.slice(-4)}(${text.length})`;
 }
 
 function normalizeRegion(value, fallback = DEFAULT_REGION) {
@@ -111,30 +116,51 @@ function providerTosConfig(provider) {
   };
 }
 
-function createTosClient(cfg) {
-  return new TosClient({
-    accessKeyId: cfg.accessKeyId,
-    accessKeySecret: cfg.accessKeySecret,
-    region: cfg.region,
-    endpoint: cfg.endpoint,
-  });
-}
-
 function getPreSignedUrl(provider, key, options = {}) {
   const cfg = providerTosConfig(provider);
-  const objectKey = String(key || '').replace(/^\/+/, '');
-  if (!objectKey) throw new Error('TOS 预签名 URL 需要对象键。');
+  const encodedKey = encodeObjectKey(key);
+  if (!encodedKey) throw new Error('TOS 预签名 URL 需要对象键。');
 
   const requestedExpires = Number(options.expires);
   const expires = Number.isFinite(requestedExpires)
     ? Math.max(1, Math.min(604800, Math.trunc(requestedExpires)))
     : 604800;
-  return createTosClient(cfg).getPreSignedUrl({
-    bucket: cfg.bucket,
-    key: objectKey,
-    method: 'GET',
-    expires,
-  });
+  const now = options.now instanceof Date ? options.now : new Date();
+  const { xDate, dateOnly } = tosDate(now);
+  const host = `${cfg.bucket}.${cfg.endpoint}`;
+  const credentialScope = `${dateOnly}/${cfg.region}/tos/request`;
+  const signedHeaders = 'host';
+  const payloadHash = 'UNSIGNED-PAYLOAD';
+  const query = {
+    'X-Tos-Algorithm': TOS_ALGORITHM,
+    'X-Tos-Content-Sha256': payloadHash,
+    'X-Tos-Credential': `${cfg.accessKeyId}/${credentialScope}`,
+    'X-Tos-Date': xDate,
+    'X-Tos-Expires': String(expires),
+    'X-Tos-SignedHeaders': signedHeaders,
+  };
+  const canonicalQuery = canonicalQueryString(query);
+  const canonicalRequest = [
+    'GET',
+    `/${encodedKey}`,
+    canonicalQuery,
+    `host:${host}\n`,
+    signedHeaders,
+    payloadHash,
+  ].join('\n');
+  const stringToSign = [
+    TOS_ALGORITHM,
+    xDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join('\n');
+  query['X-Tos-Signature'] = hmac(
+    tosSigningKey(cfg.accessKeySecret, dateOnly, cfg.region),
+    stringToSign,
+    'hex',
+  );
+
+  return `https://${host}/${encodedKey}?${canonicalQueryString(query)}`;
 }
 
 function objectKeyForFile(filePath, options = {}) {
@@ -151,18 +177,51 @@ async function uploadVolcengineTosAsset(provider, options = {}) {
   if (!filePath) throw new Error('TOS 上传需要本地文件路径。');
   const cfg = providerTosConfig(provider);
   const key = options.key || objectKeyForFile(filePath, options);
+  const bytes = await fs.promises.readFile(filePath);
   const contentType = options.contentType || 'application/octet-stream';
-  try {
-    await createTosClient(cfg).putObjectFromFile({
-      bucket: cfg.bucket,
-      key: String(key || '').replace(/^\/+/, ''),
-      filePath,
-      contentType,
-    });
-  } catch (e) {
-    const detail = e?.data ? JSON.stringify(e.data) : (e?.message || String(e));
-    const err = new Error(`[volc-tos] PutObject 失败: ${detail.slice(0, 500)}`);
-    err.statusCode = e?.statusCode || e?.status || 0;
+  const host = `${cfg.bucket}.${cfg.endpoint}`;
+  const { xDate, dateOnly } = tosDate();
+  const payloadHash = sha256Hex(bytes);
+  const headersToSign = {
+    host,
+    'x-tos-date': xDate,
+    'x-tos-content-sha256': payloadHash,
+    'content-type': contentType,
+    'content-length': String(bytes.length),
+  };
+  const signedHeaderNames = Object.keys(headersToSign).sort();
+  const canonicalHeaders = `${signedHeaderNames.map((name) => `${name}:${headersToSign[name]}`).join('\n')}\n`;
+  const signedHeaders = signedHeaderNames.join(';');
+  const canonicalRequest = [
+    'PUT',
+    `/${encodeObjectKey(key)}`,
+    '',
+    canonicalHeaders,
+    signedHeaders,
+    payloadHash,
+  ].join('\n');
+  const credentialScope = `${dateOnly}/${cfg.region}/tos/request`;
+  const stringToSign = [
+    TOS_ALGORITHM,
+    xDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join('\n');
+  const signature = hmac(tosSigningKey(cfg.accessKeySecret, dateOnly, cfg.region), stringToSign, 'hex');
+  const authorization = `${TOS_ALGORITHM} Credential=${cfg.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  const res = await fetch(`https://${host}/${encodeObjectKey(key)}`, {
+    method: 'PUT',
+    headers: {
+      ...headersToSign,
+      Authorization: authorization,
+    },
+    body: new Uint8Array(bytes),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    const cfgHint = `bucket=${cfg.bucket}, region=${cfg.region}, endpoint=${cfg.endpoint}, ak=${secretHint(cfg.accessKeyId)}, sk=${secretHint(cfg.accessKeySecret)}`;
+    const err = new Error(`[volc-tos] PutObject 失败: HTTP ${res.status} (${cfgHint}) ${detail.slice(0, 300)}`);
+    err.statusCode = res.status;
     throw err;
   }
   const stat = await fs.promises.stat(filePath);

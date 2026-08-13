@@ -239,9 +239,8 @@ function isMaskedSecret(value) {
 
 function cleanSecret(value, previous = '') {
   if (typeof value !== 'string') return previous || '';
-  const trimmed = value.trim();
+  const trimmed = value.trim().replace(/\s+/g, '');
   if (!trimmed || isMaskedSecret(trimmed)) return previous || '';
-  if (CONTROL_CHAR_RE.test(trimmed)) return previous || '';
   return trimmed.slice(0, 4096);
 }
 
