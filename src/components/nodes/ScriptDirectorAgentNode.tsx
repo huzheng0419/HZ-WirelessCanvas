@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react';
 import { AlertCircle, Bot, CheckCircle2, FileText, Loader2, Play, WandSparkles } from 'lucide-react';
-import { LLM_MODELS } from '../../providers/models';
 import {
   buildSeedanceScriptDirectorAgentSystemPrompt,
   buildSeedanceScriptDirectorStageInstruction,
@@ -19,10 +18,11 @@ import PromptTextarea from '../PromptTextarea';
 import { useUpdateNodeData } from './useUpdateNodeData';
 import { useUpstreamMaterials } from './useUpstreamMaterials';
 import { createScriptBreakdownOutputNodes } from '../../utils/scriptDirectorOutput';
+import { useApiKeysStore } from '../../stores/apiKeys';
+import { buildLlmModelOptions } from '../../utils/llmModels';
 
 type AgentStatus = 'idle' | 'generating' | 'success' | 'error';
 
-const modelOptions = LLM_MODELS.filter((model) => !model.imageOutput);
 const FINAL_STAGE_LABEL = '落盘到画布节点';
 const LEGACY_MODEL_ALIASES: Record<string, string> = {
   'models/gemini-v4p1m-rev24-germain': 'gemini-3.1-pro-preview',
@@ -41,6 +41,13 @@ const ScriptDirectorAgentNode = ({ id, data, selected }: NodeProps) => {
   const d = data as any;
   const status: AgentStatus = d?.status || 'idle';
   const model: string = normalizeAgentModel(d?.model);
+  const apiSettings = useApiKeysStore((s) => s.settings);
+  const modelOptions = useMemo(() => {
+    const options = buildLlmModelOptions(apiSettings, 'agent', { includeImageOutput: false, includeAdvanced: false });
+    return options.some((item) => item.id === model)
+      ? options
+      : [{ id: model, label: model, source: 'settings' as const }, ...options];
+  }, [apiSettings, model]);
   const temperature: number = typeof d?.temperature === 'number'
     ? d.temperature
     : SEEDANCE_SCRIPT_DIRECTOR_AGENT_CONFIG.temperature;

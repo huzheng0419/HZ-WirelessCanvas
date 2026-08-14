@@ -321,6 +321,8 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
     llmBaseUrl: '',
     agentBaseUrl: '',
   });
+  const [llmModelsText, setLlmModelsText] = useState('');
+  const [agentModelsText, setAgentModelsText] = useState('');
   const [keyTestStatus, setKeyTestStatus] = useState<Partial<Record<KeyField, { loading?: boolean; ok?: boolean; message?: string }>>>({});
   // 分类独立 Key 区块折叠状态（新手友好：默认折叠，点击展开）
   const [classifiedOpen, setClassifiedOpen] = useState(false);
@@ -388,6 +390,8 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
         llmBaseUrl: (settings as any)?.llmBaseUrl || FIXED_ZHENZHEN_BASE,
         agentBaseUrl: (settings as any)?.agentBaseUrl || FIXED_ZHENZHEN_BASE,
       });
+      setLlmModelsText(stringifyAdvancedProviderModels((settings as any)?.llmModels));
+      setAgentModelsText(stringifyAdvancedProviderModels((settings as any)?.agentModels));
       if (providers.length > 0) {
         void getRawSettings().then((raw) => {
           const rawProviders = Array.isArray((raw as any)?.advancedProviders)
@@ -423,8 +427,10 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
     rhBaseUrl: baseUrlInputs.rhBaseUrl.trim(),
     llmApiKey: inputs.llmApiKey.trim(),
     llmBaseUrl: baseUrlInputs.llmBaseUrl.trim(),
+    llmModels: parseAdvancedProviderModelText(llmModelsText),
     agentApiKey: inputs.agentApiKey.trim(),
     agentBaseUrl: baseUrlInputs.agentBaseUrl.trim(),
+    agentModels: parseAdvancedProviderModelText(agentModelsText),
     gptImageApiKey: inputs.gptImageApiKey.trim(),
     nanoBananaApiKey: inputs.nanoBananaApiKey.trim(),
     mjApiKey: inputs.mjApiKey.trim(),
@@ -698,6 +704,39 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
     }
   };
 
+  const handleFetchModelsForKey = async (field: KeyField) => {
+    const baseUrlField = baseFieldForKey(field);
+    if (!baseUrlField) return;
+    setKeyTestStatus((prev) => ({ ...prev, [field]: { loading: true, message: '正在拉取模型...' } }));
+    try {
+      const result = await testSettingsKey({
+        keyField: field,
+        apiKey: inputs[field].trim() || undefined,
+        baseUrl: baseUrlInputs[baseUrlField].trim() || undefined,
+      });
+      const models = Array.isArray(result.models) ? result.models : [];
+      if (models.length > 0) {
+        const text = stringifyAdvancedProviderModels(models);
+        if (field === 'llmApiKey') setLlmModelsText(text);
+        if (field === 'agentApiKey') setAgentModelsText(text);
+      }
+      const detail = [
+        models.length > 0 ? `已拉取 ${models.length} 个模型` : (result.message || '没有返回可用模型'),
+        typeof result.status === 'number' ? `HTTP ${result.status}` : '',
+        result.url ? `URL: ${result.url}` : '',
+      ].filter(Boolean).join(' · ');
+      setKeyTestStatus((prev) => ({
+        ...prev,
+        [field]: { ok: !!result.ok && models.length > 0, message: detail },
+      }));
+    } catch (e: any) {
+      setKeyTestStatus((prev) => ({
+        ...prev,
+        [field]: { ok: false, message: e?.message || '拉取模型失败' },
+      }));
+    }
+  };
+
   const handleSave = async () => {
     const patch: Partial<ApiSettings> = {};
     for (const f of ALL_FIELDS) {
@@ -744,6 +783,14 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
       if (nextBaseUrl && nextBaseUrl !== oldBaseUrl) {
         (patch as any)[field] = nextBaseUrl;
       }
+    }
+    const nextLlmModels = parseAdvancedProviderModelText(llmModelsText);
+    if (stringifyAdvancedProviderModels(nextLlmModels) !== stringifyAdvancedProviderModels((settings as any)?.llmModels)) {
+      (patch as any).llmModels = nextLlmModels;
+    }
+    const nextAgentModels = parseAdvancedProviderModelText(agentModelsText);
+    if (stringifyAdvancedProviderModels(nextAgentModels) !== stringifyAdvancedProviderModels((settings as any)?.agentModels)) {
+      (patch as any).agentModels = nextAgentModels;
     }
     if (advancedDirty) {
       (patch as any).advancedProviders = sanitizeAdvancedProvidersForSave(advancedProvidersInput);
@@ -2592,7 +2639,7 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
   };
 
   // 渲染单个 Key 表项
-  const renderKey = (spec: KeySpec, opts: { fallbackHint?: boolean; baseUrlField?: BaseUrlField; baseUrlPlaceholder?: string; showTest?: boolean }) => {
+  const renderKey = (spec: KeySpec, opts: { fallbackHint?: boolean; baseUrlField?: BaseUrlField; baseUrlPlaceholder?: string; showTest?: boolean; modelList?: 'llm' | 'agent' }) => {
     const f = spec.field;
     const rawVal = (settings as any)[f] as string | undefined;
     const hasSaved = !!rawVal;
@@ -2679,6 +2726,33 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
             )}
           </div>
         )}
+        {opts.modelList && (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-[11px] ${labelCls}`}>可选聊天模型（一行一个）</span>
+              <button
+                type="button"
+                onClick={() => handleFetchModelsForKey(f)}
+                disabled={!!testStatus?.loading}
+                className="t8-api-settings-secondary-btn px-2 py-1.5 text-[11px] rounded-md border inline-flex items-center gap-1 disabled:opacity-50"
+                title="从当前 Base URL 的 /v1/models 拉取模型列表"
+              >
+                {testStatus?.loading ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+                拉取模型
+              </button>
+            </div>
+            <textarea
+              value={opts.modelList === 'llm' ? llmModelsText : agentModelsText}
+              onChange={(e) => opts.modelList === 'llm' ? setLlmModelsText(e.target.value) : setAgentModelsText(e.target.value)}
+              placeholder={'例如：\ngpt-4o\nclaude-sonnet-4\nqwen-max'}
+              className={`${inputCls} min-h-[92px] w-full resize-y leading-5`}
+              spellCheck={false}
+            />
+            <div className={`text-[11px] leading-relaxed ${hintCls}`}>
+              保存后，对应的 LLM / 智能体模型下拉会自动出现这些模型；空白时使用内置兜底模型。
+            </div>
+          </div>
+        )}
         {testStatus && !testStatus.loading && (
           <div className={`text-[11px] ${testStatus.ok ? 'text-emerald-500' : 'text-red-400'}`}>
             {testStatus.ok ? '✓' : '✗'} {testStatus.message}
@@ -2744,8 +2818,8 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
         <div className="t8-api-settings-body p-5 space-y-5 overflow-y-auto">
           {renderKey(COMMON_KEYS[0], { baseUrlField: 'zhenzhenBaseUrl', baseUrlPlaceholder: FIXED_ZHENZHEN_BASE, showTest: true })}
           {renderKey(COMMON_KEYS[1], { baseUrlField: 'rhBaseUrl', baseUrlPlaceholder: RH_BASE, showTest: true })}
-          {renderKey(COMMON_KEYS[2], { baseUrlField: 'llmBaseUrl', baseUrlPlaceholder: FIXED_ZHENZHEN_BASE, showTest: true })}
-          {renderKey(COMMON_KEYS[3], { baseUrlField: 'agentBaseUrl', baseUrlPlaceholder: FIXED_ZHENZHEN_BASE, showTest: true })}
+          {renderKey(COMMON_KEYS[2], { baseUrlField: 'llmBaseUrl', baseUrlPlaceholder: FIXED_ZHENZHEN_BASE, showTest: true, modelList: 'llm' })}
+          {renderKey(COMMON_KEYS[3], { baseUrlField: 'agentBaseUrl', baseUrlPlaceholder: FIXED_ZHENZHEN_BASE, showTest: true, modelList: 'agent' })}
 
           {/* 分类独立 Key（默认折叠，点击展开 —— 新手友好） */}
           <div className="t8-api-settings-divider pt-3 border-t">

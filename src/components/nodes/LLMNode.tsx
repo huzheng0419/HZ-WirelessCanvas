@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { LLM_MODELS, DEFAULT_LLM_MODEL, isImageOutputLlm } from '../../providers/models';
+import { DEFAULT_LLM_MODEL } from '../../providers/models';
 import { hasPresetSystem, getPresetSystem } from '../../config/nodeRegistry';
 import {
   fileToDataUrl,
@@ -53,6 +53,7 @@ import {
   filterExcludedMaterials,
   normalizeExcludedMaterialIds,
 } from '../../utils/materialExclusion';
+import { buildLlmModelOptions, hasImageOutputLlm } from '../../utils/llmModels';
 
 /**
  * LLM / Vision 节点 —— 完全对齐 gpt-image-2-web Chat (index.html L1600 / L8128~L8400)
@@ -321,7 +322,14 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
   const isShortfilmPresetNode = SHORTFILM_PRESET_NODE_TYPES.has(nodeType);
   const isScriptBreakdownNode = nodeType === 'llm-script-breakdown';
   const isPresetNode: boolean = hasPresetSystem(nodeType);
-  const advancedProviders = useApiKeysStore((s) => s.settings.advancedProviders);
+  const apiSettings = useApiKeysStore((s) => s.settings);
+  const advancedProviders = apiSettings.advancedProviders;
+  const llmModelOptions = useMemo(() => {
+    const options = buildLlmModelOptions(apiSettings, 'llm', { includeImageOutput: true, includeAdvanced: false });
+    return options.some((item) => item.id === model)
+      ? options
+      : [{ id: model, label: model, source: 'settings' as const }, ...options];
+  }, [apiSettings, model]);
   const llmAdvancedProviders = useMemo(
     () => advancedProvidersForNode(advancedProviders, 'llm'),
     [advancedProviders],
@@ -393,7 +401,7 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
 
   const activeModel = isExternalSelected ? externalProviderModel : model;
   const src = `LLM·${activeModel || model}·#${id.slice(-4)}`;
-  const isImgOut = !isExternalSelected && isImageOutputLlm(model);
+  const isImgOut = !isExternalSelected && hasImageOutputLlm(model, llmModelOptions);
 
   // 上游素材实时订阅(跟随上游 data 变化重渲染) —— 用于节点内预览。
   // 跟 ImageNode / SeedanceNode 同一套机制(useNodeConnections + useNodesData),
@@ -1014,7 +1022,7 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
           <div className="text-[10px] text-white/40 truncate">
             {isExternalSelected && providerSelection.provider
               ? `${providerSelection.provider.label || providerSelection.provider.id} · ${externalProviderModel || '未选模型'}`
-              : '独立 Key · 5 模型 · 多模态 · 流式'}
+              : `独立 Key · ${llmModelOptions.length} 模型 · 多模态 · 流式`}
           </div>
         </div>
         {history.length > 0 && (
@@ -1105,7 +1113,7 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
             onChange={(e) => update({ model: e.target.value })}
             className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30"
           >
-            {LLM_MODELS.map((m) => (
+            {llmModelOptions.map((m) => (
               <option key={m.id} value={m.id} className="bg-zinc-900">
                 {m.label}
               </option>

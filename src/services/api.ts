@@ -156,6 +156,7 @@ export interface SettingsKeyTestResult {
   status?: number;
   url?: string;
   message?: string;
+  models?: string[];
 }
 
 export async function testSettingsKey(payload: {
