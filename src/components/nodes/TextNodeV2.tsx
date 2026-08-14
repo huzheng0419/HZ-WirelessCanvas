@@ -24,6 +24,8 @@ import { clearBoxSelectionEditorSuppression, shouldSuppressEditorForBoxSelection
 import PromptTextarea from '../PromptTextarea';
 import { useUpdateNodeData } from './useUpdateNodeData';
 import { useUpstreamMaterials } from './useUpstreamMaterials';
+import { useApiKeysStore } from '../../stores/apiKeys';
+import { buildLlmModelOptions } from '../../utils/llmModels';
 
 const CARD_W = 365;
 const CARD_H = 272;
@@ -50,7 +52,7 @@ const ACCEPT_DOCS = [
 const DEFAULT_MODEL_CODE = 'gemini-3.5-flash';
 const DEFAULT_MODEL_LABEL = '全能语言模型V3.5';
 
-const modelOptions = [
+const BUILTIN_TEXT_MODEL_OPTIONS = [
   { code: DEFAULT_MODEL_CODE, label: DEFAULT_MODEL_LABEL, description: '全能语言模型V3.5系列超强模型', icon: 'spark', input: 0.0108, output: 0.0648 },
   { code: 'all-language-5.5', label: '全能语言模型-5.5', description: '高质量通用语言模型', icon: 'openai', input: 0.018, output: 0.092 },
   { code: 'all-language-5.5-pro', label: '全能语言模型-5.5 Pro', description: '复杂推理与长文本任务', icon: 'openai', input: 0.036, output: 0.18 },
@@ -126,6 +128,28 @@ const TextNodeV2 = ({ id, data, selected }: NodeProps) => {
   const isRunning = status === 'running';
   const userPrompt = String(d.userPrompt || '');
   const modelCode = String(d.model || DEFAULT_MODEL_CODE);
+  const apiSettings = useApiKeysStore((s) => s.settings);
+  const modelOptions = useMemo(() => {
+    const custom = buildLlmModelOptions(apiSettings, 'llm', { includeImageOutput: false, includeAdvanced: false })
+      .map((item) => ({
+        code: item.id,
+        label: item.label,
+        description: item.source === 'settings' ? 'API 设置中配置的聊天模型' : '内置兜底聊天模型',
+        icon: 'spark',
+        input: 0,
+        output: 0,
+        custom: item.source === 'settings',
+      }));
+    const seen = new Set(custom.map((item) => item.code));
+    for (const item of BUILTIN_TEXT_MODEL_OPTIONS) {
+      if (seen.has(item.code)) continue;
+      seen.add(item.code);
+      custom.push({ ...item, custom: false });
+    }
+    return custom.some((item) => item.code === modelCode)
+      ? custom
+      : [{ code: modelCode, label: modelCode, description: '当前画布保存的模型', icon: 'spark', input: 0, output: 0, custom: true }, ...custom];
+  }, [apiSettings, modelCode]);
   const selectedModel = modelOptions.find((item) => item.code === modelCode) || modelOptions[0];
   const temperature = Number.isFinite(Number(d.temperature)) ? Number(d.temperature) : 0.7;
   const maxTokens = Number.isFinite(Number(d.maxTokens)) ? Number(d.maxTokens) : 4096;
@@ -652,7 +676,11 @@ const TextNodeV2 = ({ id, data, selected }: NodeProps) => {
             <div className="border-t border-white/10 px-3 py-3 text-[11px] text-white/60">
               <div className="rounded-md border border-white/10 bg-white/[.04] px-2 py-2">
                 <div className="mb-1 font-semibold text-white/80">{selectedModel.label}</div>
-                <div>输入约 ¥{selectedModel.input}/1K tokens · 输出约 ¥{selectedModel.output}/1K tokens</div>
+                {selectedModel.custom ? (
+                  <div>自定义模型价格按你的上游中转站后台计费为准。</div>
+                ) : (
+                  <div>输入约 ¥{selectedModel.input}/1K tokens · 输出约 ¥{selectedModel.output}/1K tokens</div>
+                )}
                 <div className="mt-1 text-white/38">当前调用通道：LLM API</div>
               </div>
             </div>

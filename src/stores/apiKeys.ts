@@ -24,8 +24,10 @@ const DEFAULT: ApiSettings = {
   rhBaseUrl: RH_BASE,
   llmApiKey: '',
   llmBaseUrl: '',
+  llmModels: [],
   agentApiKey: '',
   agentBaseUrl: '',
+  agentModels: [],
   // 分类独立 Key（留空时 fallback 到 zhenzhenApiKey）
   gptImageApiKey: '',
   nanoBananaApiKey: '',

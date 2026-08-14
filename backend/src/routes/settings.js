@@ -47,8 +47,10 @@ const DEFAULT_SETTINGS = {
   rhBaseUrl: "",
   llmApiKey: "",
   llmBaseUrl: "",
+  llmModels: [],
   agentApiKey: "",
   agentBaseUrl: "",
+  agentModels: [],
   gptImageApiKey: "",
   nanoBananaApiKey: "",
   mjApiKey: "",
@@ -107,6 +109,31 @@ function migrateLegacyDefaultPaths(settings) {
 }
 
 function maskKey(k) { return k ? "****" + String(k).slice(-4) : ""; }
+
+function normalizeModelList(value) {
+  const raw = Array.isArray(value)
+    ? value
+    : String(value || "").split(/[\n,]/);
+  const out = [];
+  for (const item of raw) {
+    const model = String(item || "").trim();
+    if (!model || model.length > 240 || /[\x00-\x1f\x7f]/.test(model)) continue;
+    if (!out.includes(model)) out.push(model);
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+
+function modelsFromOpenAiModelsResponse(data) {
+  const items = Array.isArray(data?.data)
+    ? data.data
+    : Array.isArray(data?.models)
+      ? data.models
+      : [];
+  return normalizeModelList(items.map((item) => (
+    typeof item === "string" ? item : (item?.id || item?.name || item?.model)
+  )));
+}
 
 function normalizeTaskCompletionSoundSettings(raw) {
   const value = raw && typeof raw === "object" ? raw : {};
@@ -201,7 +228,9 @@ function loadSettings({ persistMigrations = true } = {}) {
     const merged = { ...DEFAULT_SETTINGS, ...data,
       zhenzhenBaseUrl: data.zhenzhenBaseUrl || "",
       llmBaseUrl: data.llmBaseUrl || "",
+      llmModels: normalizeModelList(data.llmModels || data.llm_models),
       agentBaseUrl: data.agentBaseUrl || "",
+      agentModels: normalizeModelList(data.agentModels || data.agent_models),
       rhBaseUrl: data.rhBaseUrl || "",
     };
     if (typeof data.agentApiKey === "undefined" && typeof data.agentKey === "string") merged.agentApiKey = data.agentKey;
@@ -273,11 +302,13 @@ async function testOpenAiCompatibleKey({ apiKey, baseUrl }) {
   let data = null;
   try { data = JSON.parse(text); } catch { data = { raw: text.slice(0, 300) }; }
   const message = data?.error?.message || data?.message || data?.error || `HTTP ${r.status}`;
+  const models = r.ok ? modelsFromOpenAiModelsResponse(data) : [];
   return {
     ok: r.ok,
     status: r.status,
     url: upstream,
     message: r.ok ? "Base URL 和 API Key 可用" : message,
+    models,
   };
 }
 
@@ -413,6 +444,8 @@ router.post("/", (req, res) => {
     mergeBaseUrlField(merged, incoming, "llmBaseUrl");
     mergeBaseUrlField(merged, incoming, "agentBaseUrl");
     mergeBaseUrlField(merged, incoming, "rhBaseUrl");
+    if (Array.isArray(incoming.llmModels) || typeof incoming.llmModels === "string") merged.llmModels = normalizeModelList(incoming.llmModels);
+    if (Array.isArray(incoming.agentModels) || typeof incoming.agentModels === "string") merged.agentModels = normalizeModelList(incoming.agentModels);
     if (incoming.preferences && typeof incoming.preferences === "object") merged.preferences = { ...current.preferences, ...incoming.preferences };
     const hasAdvancedProviders = incoming.advancedProviders && typeof incoming.advancedProviders === "object";
     if (hasAdvancedProviders) merged.advancedProviders = ensureRequiredAdvancedProviders(normalizeAdvancedProviders(incoming.advancedProviders, current.advancedProviders));

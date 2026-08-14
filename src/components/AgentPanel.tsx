@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Brain, ChevronDown, CircleDot, Crosshair, FileText, Focus, Maximize2, MousePointer2, Plus, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { NODE_REGISTRY } from '../config/nodeRegistry';
 import type { NodeType } from '../types/canvas';
+import { useApiKeysStore } from '../stores/apiKeys';
+import { buildLlmModelOptions, type UiLlmModelOption } from '../utils/llmModels';
 
 export type AgentCanvasSnapshot = {
   canvasId: string | null;
@@ -62,6 +64,17 @@ const MODELS = [
   { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview' },
   { id: 'qwen-max', label: 'Qwen Max' },
 ];
+
+function mergeAgentFallbackModels(options: UiLlmModelOption[]): UiLlmModelOption[] {
+  const out = [...options];
+  const seen = new Set(out.map((item) => item.id));
+  for (const item of MODELS) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push({ ...item, source: 'builtin' });
+  }
+  return out;
+}
 
 const TOOL_CARDS = [
   { icon: Plus, label: '创建节点', hint: 'add_node' },
@@ -161,6 +174,15 @@ function findMentionTokenForDelete(text: string, caret: number, key: 'Backspace'
 
 export default function AgentPanel({ isOpen, onClose, snapshot, onExecuteCommands }: AgentPanelProps) {
   const [model, setModel] = useState(MODELS[0].id);
+  const apiSettings = useApiKeysStore((s) => s.settings);
+  const modelOptions = useMemo(() => {
+    const options = mergeAgentFallbackModels(
+      buildLlmModelOptions(apiSettings, 'agent', { includeImageOutput: false, includeAdvanced: false }),
+    );
+    return options.some((item) => item.id === model)
+      ? options
+      : [{ id: model, label: model, source: 'settings' as const }, ...options];
+  }, [apiSettings, model]);
   const [input, setInput] = useState('');
   const [caretIndex, setCaretIndex] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -405,7 +427,7 @@ export default function AgentPanel({ isOpen, onClose, snapshot, onExecuteCommand
               onChange={(event) => setModel(event.target.value)}
               className="t8-agent-panel__select appearance-none rounded-lg border border-white/10 bg-white/10 py-1 pl-2 pr-7 text-xs text-zinc-100 outline-none"
             >
-              {MODELS.map((item) => (
+              {modelOptions.map((item) => (
                 <option key={item.id} value={item.id} className="t8-agent-panel__select-option bg-zinc-900">
                   {item.label}
                 </option>
