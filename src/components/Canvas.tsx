@@ -1438,20 +1438,24 @@ const edgeTypes = {
 };
 
 const IMAGE_V3_FIXED_WIDTH = 370;
+const IMAGE_V3_FIXED_HEIGHT = 500;
 
 function normalizeImageV3NodeSize(node: Node): Node {
   if (node.type !== 'image-v3') return node;
   const measured = (node as any).measured;
-  const style = { ...(node.style || {}), width: IMAGE_V3_FIXED_WIDTH };
+  const style = { ...(node.style || {}), width: IMAGE_V3_FIXED_WIDTH, height: IMAGE_V3_FIXED_HEIGHT };
   const alreadyFixed =
     node.width === IMAGE_V3_FIXED_WIDTH &&
+    node.height === IMAGE_V3_FIXED_HEIGHT &&
     (node.style as any)?.width === IMAGE_V3_FIXED_WIDTH &&
-    (!measured || measured.width === IMAGE_V3_FIXED_WIDTH);
+    (node.style as any)?.height === IMAGE_V3_FIXED_HEIGHT &&
+    (!measured || (measured.width === IMAGE_V3_FIXED_WIDTH && measured.height === IMAGE_V3_FIXED_HEIGHT));
   if (alreadyFixed) return node;
   return {
     ...node,
     width: IMAGE_V3_FIXED_WIDTH,
-    measured: measured ? { ...measured, width: IMAGE_V3_FIXED_WIDTH } : measured,
+    height: IMAGE_V3_FIXED_HEIGHT,
+    measured: measured ? { ...measured, width: IMAGE_V3_FIXED_WIDTH, height: IMAGE_V3_FIXED_HEIGHT } : measured,
     style,
     data: { ...node.data, imageV3CompactWidthV2: true },
   } as Node;

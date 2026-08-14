@@ -464,7 +464,7 @@ const ImageV3Node = ({ id, data, selected }: NodeProps) => {
   return (
     <div
       {...dropProps}
-      className={`relative flex h-full min-h-[500px] w-full min-w-[370px] max-w-[370px] flex-col overflow-visible rounded-[16px] border shadow-[0_16px_40px_rgba(0,0,0,0.28)] transition-colors ${
+      className={`relative flex h-[500px] min-h-[500px] max-h-[500px] w-full min-w-[370px] max-w-[370px] flex-col overflow-visible rounded-[16px] border shadow-[0_16px_40px_rgba(0,0,0,0.28)] transition-colors ${
         isDark ? 'border-white/30 bg-[#111214]' : 'border-black/25 bg-[#f7f7f6]'
       } ${selected ? 'ring-1 ring-blue-400/45' : ''} ${isAccepting ? 'ring-2 ring-cyan-400' : ''}`}
       onPointerDownCapture={rememberPointerDown}
@@ -473,7 +473,7 @@ const ImageV3Node = ({ id, data, selected }: NodeProps) => {
         minWidth={370}
         minHeight={500}
         maxWidth={370}
-        maxHeight={1200}
+        maxHeight={500}
         isVisible={!!selected}
         lineClassName="!border-white/20"
         handleClassName="!h-2 !w-2 !border-white/50 !bg-zinc-900"
@@ -519,7 +519,7 @@ const ImageV3Node = ({ id, data, selected }: NodeProps) => {
       </div>
 
       {/* 红框区域：图片显示区（上半部分） */}
-      <div className={`nodrag mx-2 mb-2 flex-1 overflow-hidden rounded-[14px] border border-white/15 bg-black/30 ${showImageArea ? 'min-h-[240px]' : 'min-h-[240px] flex items-center justify-center'}`}>
+      <div className={`nodrag mx-2 mb-2 h-[220px] shrink-0 overflow-hidden rounded-[14px] border border-white/15 bg-black/30 ${showImageArea ? '' : 'flex items-center justify-center'}`}>
         {status === 'generating' && imageUrls.length === 0 && (
           <div className="flex flex-col items-center justify-center gap-2 text-zinc-400">
             <Loader2 size={28} className="animate-spin text-blue-400" />
@@ -605,9 +605,9 @@ const ImageV3Node = ({ id, data, selected }: NodeProps) => {
       </div>
 
       {/* 蓝框区域：提示词输入 + 控制按钮（下半部分） */}
-      <div className="nodrag mx-2 mb-2 flex flex-col gap-2">
+      <div className="nodrag mx-2 mb-2 flex min-h-0 flex-1 flex-col gap-2">
         {/* 提示词输入框 */}
-        <div className={`t8-image-v3-prompt-frame overflow-hidden rounded-[14px] border ${
+        <div className={`t8-image-v3-prompt-frame h-[96px] shrink-0 overflow-hidden rounded-[14px] border ${
           isDark ? 'border-white/20 bg-[#151618]' : 'border-black/15 bg-white'
         }`}>
           <MentionPromptInput
@@ -619,20 +619,20 @@ const ImageV3Node = ({ id, data, selected }: NodeProps) => {
             placeholder="描述任何你想要生成或编辑的内容"
             isDark={isDark}
             promptTemplateKind="image"
-            className="t8-image-v3-prompt h-full min-h-[80px] w-full resize-none border-0 bg-transparent px-3 py-2 text-sm leading-5 text-black outline-none"
+            className="t8-image-v3-prompt h-full min-h-0 w-full resize-none overflow-y-auto border-0 bg-transparent px-3 py-2 text-sm leading-5 text-black outline-none"
           />
         </div>
 
         {/* 参考图区域 */}
-        <div className={`min-h-[32px] rounded-xl border px-2 py-1.5 ${
+        <div className={`h-[44px] shrink-0 overflow-x-auto overflow-y-hidden rounded-xl border px-2 py-1.5 ${
           isDark ? 'border-white/10 bg-black/15' : 'border-black/10 bg-black/[0.025]'
         }`}>
           {orderedImages.length ? (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-nowrap items-center gap-1.5">
               {orderedImages.slice(0, maxReferences).map((material, index) => (
                 <div
                   key={material.id}
-                  className={`group relative flex h-8 items-center gap-1.5 rounded-lg border px-1.5 pr-2 ${
+                  className={`group relative flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-1.5 pr-2 ${
                     isDark ? 'border-white/15 bg-white/[0.04]' : 'border-black/10 bg-white'
                   }`}
                   title={material.label || `图片 ${index + 1}`}
@@ -663,7 +663,7 @@ const ImageV3Node = ({ id, data, selected }: NodeProps) => {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className={`flex h-8 w-8 items-center justify-center rounded-lg border border-dashed ${chipClass}`}
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-dashed ${chipClass}`}
                   title="上传参考图"
                   aria-label="上传参考图"
                 >
@@ -833,9 +833,9 @@ const ImageV3Node = ({ id, data, selected }: NodeProps) => {
             </div>
           )}
 
-          <div className={`min-h-[16px] text-[10px] ${error ? 'text-red-300' : 'text-zinc-500'}`}>
+          <div className={`h-[16px] overflow-hidden text-[10px] ${error ? 'text-red-300' : 'text-zinc-500'}`}>
             {error ? (
-              <span className="flex items-center gap-1"><AlertCircle size={11} />{error}</span>
+              <span className="flex items-center gap-1 truncate"><AlertCircle size={11} className="shrink-0" />{error}</span>
             ) : ''}
           </div>
         </div>
