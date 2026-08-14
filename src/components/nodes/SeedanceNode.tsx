@@ -83,8 +83,8 @@ const FRAME_MODE_LABELS: Record<SeedanceFrameMode, string> = {
 };
 const seedanceMinPollCount = (intervalMs: number) =>
   Math.ceil((SEEDANCE_POLL_TIMEOUT_SECONDS * 1000) / Math.max(1, intervalMs));
+const isXixiapiSeedanceModel = (modelId: string) => /seedance/i.test(String(modelId || ''));
 const isXixiapiSeedance25Model = (modelId: string) => /seedance[-_.\s]*2[-_.\s]*5/i.test(String(modelId || ''));
-const isXixiapiSeedance20ImageModel = (modelId: string) => /seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(String(modelId || ''));
 const materialUrl = (material: any): string => {
   if (!material) return '';
   const direct = material.url || material.audioUrl || material.videoUrl || material.imageUrl || material.src || material.path;
@@ -213,7 +213,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     : [];
   const externalModelOptions = isXixiapiSelected
     ? allExternalModelOptions.filter((modelId) => (
-      isSeedance25 ? isXixiapiSeedance25Model(modelId) : !isXixiapiSeedance25Model(modelId)
+      isSeedance25 ? isXixiapiSeedanceModel(modelId) : !isXixiapiSeedance25Model(modelId)
     ))
     : allExternalModelOptions;
   const preferredXixiapiModel = isXixiapiSelected
@@ -228,6 +228,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     || preferredXixiapiModel
     || externalModelOptions[0]
     || '';
+  const xixiapiSeedanceImageOnly = isXixiapiSelected && isXixiapiSeedanceModel(externalProviderModel);
   const model: string = d.model || modelOptions[0].value;
   const duration: number = typeof d.duration === 'number' ? d.duration : (isSeedance25 ? 4 : 5);
   const ratio: string = d.ratio || '16:9';
@@ -376,11 +377,11 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
   const xixiUploadableMaterials = useMemo(
     () => mentionMaterials
       .filter((material) => {
-        if (isXixiapiSelected && isSeedance25) return material.kind === 'image';
+        if (xixiapiSeedanceImageOnly) return material.kind === 'image';
         return material.kind === 'image' || material.kind === 'video' || material.kind === 'audio';
       })
       .filter((material) => materialSourceKey(material) && materialUrl(material)),
-    [isSeedance25, isXixiapiSelected, mentionMaterials],
+    [mentionMaterials, xixiapiSeedanceImageOnly],
   );
   const patchXixiReferenceBindings = (bindings: XixiReferenceBinding[]) => {
     if (!bindings.length) return;
@@ -646,11 +647,10 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       videoUrls: initialVideoUrls,
       audioUrls: collectedAudioUrls,
     } = collectUpstream();
-    const xixiSeedance25ImageOnly = isXixiapiSelected && isSeedance25;
     const mediaLimit = isSeedance25 ? 10 : 3;
     const audioMentionMaterials = selectMentionedMaterials(mentionMaterials, promptMentions, mediaLimit, ['audio']);
     const audioMentionUrls = audioMentionMaterials.map((material) => materialUrl(material)).filter(Boolean);
-    const initialAudioUrls = xixiSeedance25ImageOnly
+    const initialAudioUrls = xixiapiSeedanceImageOnly
       ? []
       : [...audioMentionUrls, ...collectedAudioUrls.filter((url) => !audioMentionUrls.includes(url))].slice(0, mediaLimit);
     const resolvedLocalPrompt = resolveMediaMentions(localPrompt, promptMentions, mentionMaterials);
@@ -669,15 +669,9 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     const isVideoExtendTask = isSeedance25
       && initialVideoUrls.length > 0
       && /(向前延长|向后延长|延续|续写)/.test(finalPrompt);
-    const providerModelForLimits = isExternalSelected && providerSelection.provider ? externalProviderModel : '';
-    const xixiapiImageOnlySd20 = isXixiapiSelected && isXixiapiSeedance20ImageModel(providerModelForLimits);
     const normalizedRatio = !isSeedance25 || SD25_RATIO_OPTIONS.includes(ratio) ? ratio : 'adaptive';
-    const normalizedDuration = xixiapiImageOnlySd20
-      ? Math.max(5, Math.min(15, duration === -1 ? 5 : duration))
-      : (!isSeedance25 || duration === -1 || (duration >= 4 && duration <= 30) ? duration : -1);
-    const requestResolution = xixiapiImageOnlySd20
-      ? '720p'
-      : (!isSeedance25 || SD25_RESOLUTION_OPTIONS.includes(resolution) ? resolution : '720p');
+    const normalizedDuration = !isSeedance25 || duration === -1 || (duration >= 4 && duration <= 30) ? duration : -1;
+    const requestResolution = !isSeedance25 || SD25_RESOLUTION_OPTIONS.includes(resolution) ? resolution : '720p';
     const requestRatio = isFrameTask || isVideoEditTask || isVideoExtendTask ? 'adaptive' : normalizedRatio;
     const requestDuration = isVideoEditTask ? -1 : normalizedDuration;
     if (requestRatio !== ratio || requestDuration !== duration || requestResolution !== resolution) {
@@ -708,7 +702,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
         logBus.warn('用户取消 Seedance2.0 提交', src);
       return;
     }
-    if (xixiapiImageOnlySd20 && initialImageUrls.length < 1) {
+    if (xixiapiSeedanceImageOnly && initialImageUrls.length < 1) {
       const msg = `${externalProviderModel} 建议连接或拖入 1 张参考图；没有参考图时可能被 xixiapi 上游拒绝。`;
       setError(msg);
       logBus.warn(msg, src);
@@ -751,11 +745,11 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       }
       const collectedAfterUpload = collectUpstream(uploadedBindings);
       imageUrls = collectedAfterUpload.imageUrls;
-      videoUrls = xixiSeedance25ImageOnly ? [] : collectedAfterUpload.videoUrls;
+      videoUrls = xixiapiSeedanceImageOnly ? [] : collectedAfterUpload.videoUrls;
       const audioMentionSubmitUrls = audioMentionMaterials
         .map((material) => submitUrlForMaterialWithBindings(material, true, xixiProviderId, uploadedBindings))
         .filter(Boolean);
-      audioUrls = xixiSeedance25ImageOnly
+      audioUrls = xixiapiSeedanceImageOnly
         ? []
         : [
             ...audioMentionSubmitUrls,
@@ -1021,7 +1015,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
                       if (!provider) return;
                       const nextModels = provider.protocol === 'xixiapi'
                         ? advancedProviderModelOptions(provider, 'video').filter((modelId) => (
-                          isSeedance25 ? isXixiapiSeedance25Model(modelId) : !isXixiapiSeedance25Model(modelId)
+                          isSeedance25 ? isXixiapiSeedanceModel(modelId) : !isXixiapiSeedance25Model(modelId)
                         ))
                         : advancedProviderModelOptions(provider, 'video');
                       update({

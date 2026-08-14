@@ -170,6 +170,10 @@ function isSeedance25Model(model) {
   return /seedance[-_.\s]*2[-_.\s]*5/i.test(String(model || ''));
 }
 
+function isSeedanceVideoModel(model) {
+  return /seedance/i.test(String(model || ''));
+}
+
 function isGrokVideoModel(model) {
   return /grok|imagine[-_.\s]*1\.?5/i.test(String(model || ''));
 }
@@ -203,6 +207,8 @@ function xixiapiRequestDuration(model, value) {
   let duration = xixiapiVideoDuration(value);
   if (duration === -1) duration = 5;
   if (
+    !isSeedanceVideoModel(model)
+    &&
     /seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(String(model || ''))
   ) {
     duration = Math.max(5, Math.min(15, duration));
@@ -215,6 +221,36 @@ function xixiapiSizeFromRatio(value) {
   if (ratio === '9:16') return '720x1280';
   if (ratio === '1:1') return '1024x1024';
   return '1280x720';
+}
+
+function seedanceSubmitFallbackModel(provider, currentModel) {
+  const current = String(currentModel || '').trim();
+  const candidates = [];
+  const append = (value) => {
+    const model = String(value || '').trim();
+    if (!model || model === current || !isSeedanceVideoModel(model) || candidates.includes(model)) return;
+    candidates.push(model);
+  };
+  for (const model of Array.isArray(provider?.videoModels) ? provider.videoModels : []) append(model);
+  append(provider?.defaults?.videoModel);
+  return candidates.sort((a, b) => {
+    const score = (value) => {
+      const text = String(value || '').toLowerCase();
+      if (/720p.*8.*14|8.*14.*720p/.test(text)) return 0;
+      if (text.includes('720p')) return 1;
+      if (text.includes('2.5') || text.includes('2-5')) return 2;
+      return 3;
+    };
+    return score(a) - score(b);
+  })[0] || '';
+}
+
+function shouldRetrySeedanceSubmit(res, raw) {
+  if (!res || res.ok || res.status !== 400) return false;
+  const text = `${xixiapiErrorMessage(raw)} ${JSON.stringify(raw || {})}`.toLowerCase();
+  return text.includes('prompt is required')
+    || text.includes('invalid request body')
+    || text.includes('fail_to_fetch_task');
 }
 
 async function responseJson(res) {
@@ -525,7 +561,8 @@ async function createVideoTask(provider, input = {}, options = {}) {
     return { ok: false, code: 'invalid_model', providerId: provider.id, protocol: 'xixiapi', error: e.message };
   }
 
-  const isSeedance25 = isSeedance25Model(model);
+  const isUnifiedSeedance = isSeedanceVideoModel(model);
+  const isSeedance25 = isUnifiedSeedance || isSeedance25Model(model);
   let imageUrls = [];
   let audioUrls = [];
   let videoUrls = [];
@@ -538,8 +575,8 @@ async function createVideoTask(provider, input = {}, options = {}) {
         ? (input.images || input.referenceImages || input.reference_images)
         : []),
     ];
-    const videoInputs = isSeedance25 ? [] : (input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || []);
-    const audioInputs = isSeedance25 ? [] : (input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || []);
+    const videoInputs = isUnifiedSeedance ? [] : (input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || []);
+    const audioInputs = isUnifiedSeedance ? [] : (input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || []);
 
     imageUrls = await resolveMediaItems(provider, imageInputs, 'image', uploadedReferenceUrls, uploadState, options);
     videoUrls = await resolveMediaItems(provider, videoInputs, 'video', uploadedReferenceUrls, uploadState, options);
@@ -550,9 +587,10 @@ async function createVideoTask(provider, input = {}, options = {}) {
   }
 
   const providerParams = input.providerParams && typeof input.providerParams === 'object' ? input.providerParams : {};
-  const body = isSeedance25 ? { model, prompt } : {
+  const submitModel = model;
+  const body = isUnifiedSeedance ? { model: submitModel, prompt } : {
     group: seedanceModelGroup(model),
-    model,
+    model: submitModel,
     prompt,
   };
 
@@ -562,7 +600,7 @@ async function createVideoTask(provider, input = {}, options = {}) {
   body.duration = isSeedance25 ? duration : String(duration);
 
   const inputRatio = input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio;
-  if (isSeedance25) {
+  if (isUnifiedSeedance) {
     body.size = String(input.size || providerParams.size || '').trim() || xixiapiSizeFromRatio(inputRatio);
   } else if (inputRatio) {
     body.aspect_ratio = String(input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio);
@@ -570,6 +608,7 @@ async function createVideoTask(provider, input = {}, options = {}) {
 
   let resolution = String(input.resolution || providerParams.resolution || '').trim().toLowerCase();
   if (/seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(model)) resolution = '720p';
+  if (isUnifiedSeedance && !/^(480p|720p)$/i.test(resolution)) resolution = '720p';
   if (resolution) body.resolution = resolution;
   if (isGrokVideoModel(model)) {
     const ratio = String(body.aspect_ratio || input.ratio || providerParams.ratio || '16:9');
@@ -579,14 +618,15 @@ async function createVideoTask(provider, input = {}, options = {}) {
     if (resolution) body.resolution_name = resolution;
   }
 
-  if (input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
+  if (!isUnifiedSeedance && input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
 
   const imageLimit = isSeedance25 ? 30 : 9;
   if (imageUrls.length) {
     const base64Images = imageUrls.filter((u) => /^data:image\//i.test(u)).slice(0, imageLimit);
     const httpImages = imageUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, imageLimit);
-    if (isSeedance25) {
-      if (httpImages.length) body.images = httpImages;
+    if (isUnifiedSeedance) {
+      const images = [...httpImages, ...base64Images].slice(0, imageLimit);
+      if (images.length) body.images = images;
     } else {
       if (base64Images.length) body.images_base64 = base64Images;
       if (httpImages.length) body.image_urls = httpImages;
@@ -595,7 +635,7 @@ async function createVideoTask(provider, input = {}, options = {}) {
   }
 
   const videoLimit = isSeedance25 ? 10 : 3;
-  if (!isSeedance25 && videoUrls.length) {
+  if (!isUnifiedSeedance && videoUrls.length) {
     const httpVideos = videoUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, videoLimit);
     const inlineVideos = videoUrls.filter((u) => /^data:video\//i.test(u)).slice(0, videoLimit);
     if (httpVideos.length) body.reference_videos = httpVideos;
@@ -603,7 +643,7 @@ async function createVideoTask(provider, input = {}, options = {}) {
   }
 
   const audioLimit = isSeedance25 ? 10 : 3;
-  if (!isSeedance25 && audioUrls.length) {
+  if (!isUnifiedSeedance && audioUrls.length) {
     const httpAudios = audioUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, audioLimit);
     const inlineAudios = audioUrls.filter((u) => /^data:audio\//i.test(u)).slice(0, audioLimit);
     if (httpAudios.length) body.audio_urls = httpAudios;
@@ -611,7 +651,7 @@ async function createVideoTask(provider, input = {}, options = {}) {
   }
 
   const frameMode = String(providerParams.frameMode || input.frameMode || 'auto').trim().toLowerCase();
-  if (!isSeedance25 && imageUrls.length > 0) {
+  if (!isUnifiedSeedance && imageUrls.length > 0) {
     if (frameMode === 'first') {
       body.start_frame = imageUrls[0];
     } else if (frameMode === 'firstlast' && imageUrls.length >= 2) {
@@ -621,19 +661,36 @@ async function createVideoTask(provider, input = {}, options = {}) {
   }
 
   console.log('[xixiapi/video] group=%s model=%s image=%d video=%d audio=%d duration=%d',
-    body.group, model, imageUrls.length, videoUrls.length, audioUrls.length, duration);
+    body.group, submitModel, imageUrls.length, videoUrls.length, audioUrls.length, duration);
 
   try {
     const createUrl = `${cleanBaseUrl(provider?.baseUrl)}/v1/videos`;
-    const requestBody = JSON.stringify(body);
-    const res = await openaiCompatible.fetchWithTimeout(createUrl, {
+    let requestBody = JSON.stringify(body);
+    let res = await openaiCompatible.fetchWithTimeout(createUrl, {
       method: 'POST',
       headers: bearerHeaders(provider),
       body: requestBody,
       timeoutMs: generationTimeoutMs(options.timeoutMs),
       fetchImpl: options.fetchImpl,
     });
-    const raw = await responseJson(res);
+    let raw = await responseJson(res);
+    if (!res.ok && isUnifiedSeedance && shouldRetrySeedanceSubmit(res, raw)) {
+      const fallbackModel = seedanceSubmitFallbackModel(provider, body.model);
+      if (fallbackModel) {
+        console.warn('[xixiapi/video] seedance submit rejected for model=%s, retrying with model=%s',
+          body.model, fallbackModel);
+        body.model = fallbackModel;
+        requestBody = JSON.stringify(body);
+        res = await openaiCompatible.fetchWithTimeout(createUrl, {
+          method: 'POST',
+          headers: bearerHeaders(provider),
+          body: requestBody,
+          timeoutMs: generationTimeoutMs(options.timeoutMs),
+          fetchImpl: options.fetchImpl,
+        });
+        raw = await responseJson(res);
+      }
+    }
     if (!res.ok) {
       const upstreamMessage = xixiapiErrorMessage(raw);
       const requestTooLarge = res.status === 413;
@@ -764,7 +821,8 @@ async function generateVideo(provider, input = {}, options = {}) {
   }
 
   // Collect media references
-  const isSeedance25 = isSeedance25Model(model);
+  const isUnifiedSeedance = isSeedanceVideoModel(model);
+  const isSeedance25 = isUnifiedSeedance || isSeedance25Model(model);
   let imageUrls = [];
   let audioUrls = [];
   let videoUrls = [];
@@ -777,8 +835,8 @@ async function generateVideo(provider, input = {}, options = {}) {
         ? (input.images || input.referenceImages || input.reference_images)
         : []),
     ];
-    const videoInputs = isSeedance25 ? [] : (input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || []);
-    const audioInputs = isSeedance25 ? [] : (input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || []);
+    const videoInputs = isUnifiedSeedance ? [] : (input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || []);
+    const audioInputs = isUnifiedSeedance ? [] : (input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || []);
 
     imageUrls = await resolveMediaItems(provider, imageInputs, 'image', uploadedReferenceUrls, uploadState, options);
     videoUrls = await resolveMediaItems(provider, videoInputs, 'video', uploadedReferenceUrls, uploadState, options);
@@ -791,9 +849,10 @@ async function generateVideo(provider, input = {}, options = {}) {
   const providerParams = input.providerParams && typeof input.providerParams === 'object' ? input.providerParams : {};
 
   // Build request body per xixiapi API spec
-  const body = isSeedance25 ? { model, prompt } : {
+  const submitModel = model;
+  const body = isUnifiedSeedance ? { model: submitModel, prompt } : {
     group: seedanceModelGroup(model),
-    model,
+    model: submitModel,
     prompt,
   };
 
@@ -804,13 +863,14 @@ async function generateVideo(provider, input = {}, options = {}) {
   body.duration = isSeedance25 ? duration : String(duration);
 
   const inputRatio = input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio;
-  if (isSeedance25) {
+  if (isUnifiedSeedance) {
     body.size = String(input.size || providerParams.size || '').trim() || xixiapiSizeFromRatio(inputRatio);
   } else if (inputRatio) {
     body.aspect_ratio = String(input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio);
   }
 
-  const resolution = String(input.resolution || providerParams.resolution || '').trim().toLowerCase();
+  let resolution = String(input.resolution || providerParams.resolution || '').trim().toLowerCase();
+  if (isUnifiedSeedance && !/^(480p|720p)$/i.test(resolution)) resolution = '720p';
   if (resolution) body.resolution = resolution;
   if (isGrokVideoModel(model)) {
     const ratio = String(body.aspect_ratio || input.ratio || providerParams.ratio || '16:9');
@@ -820,15 +880,16 @@ async function generateVideo(provider, input = {}, options = {}) {
     if (resolution) body.resolution_name = resolution;
   }
 
-  if (input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
+  if (!isUnifiedSeedance && input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
 
   // Reference images
   const imageLimit = isSeedance25 ? 30 : 9;
   if (imageUrls.length) {
     const base64Images = imageUrls.filter((u) => /^data:image\//i.test(u)).slice(0, imageLimit);
     const httpImages = imageUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, imageLimit);
-    if (isSeedance25) {
-      if (httpImages.length) body.images = httpImages;
+    if (isUnifiedSeedance) {
+      const images = [...httpImages, ...base64Images].slice(0, imageLimit);
+      if (images.length) body.images = images;
     } else {
       if (base64Images.length) body.images_base64 = base64Images;
       if (httpImages.length) body.image_urls = httpImages;
@@ -839,7 +900,7 @@ async function generateVideo(provider, input = {}, options = {}) {
 
   // Reference videos
   const videoLimit = isSeedance25 ? 10 : 3;
-  if (!isSeedance25 && videoUrls.length) {
+  if (!isUnifiedSeedance && videoUrls.length) {
     const httpVideos = videoUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, videoLimit);
     const inlineVideos = videoUrls.filter((u) => /^data:video\//i.test(u)).slice(0, videoLimit);
     if (httpVideos.length) body.reference_videos = httpVideos;
@@ -848,7 +909,7 @@ async function generateVideo(provider, input = {}, options = {}) {
 
   // Reference audios
   const audioLimit = isSeedance25 ? 10 : 3;
-  if (!isSeedance25 && audioUrls.length) {
+  if (!isUnifiedSeedance && audioUrls.length) {
     const httpAudios = audioUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, audioLimit);
     const inlineAudios = audioUrls.filter((u) => /^data:audio\//i.test(u)).slice(0, audioLimit);
     if (httpAudios.length) body.audio_urls = httpAudios;
@@ -857,7 +918,7 @@ async function generateVideo(provider, input = {}, options = {}) {
 
   // First/last frame handling
   const frameMode = String(providerParams.frameMode || input.frameMode || 'auto').trim().toLowerCase();
-  if (!isSeedance25 && imageUrls.length > 0) {
+  if (!isUnifiedSeedance && imageUrls.length > 0) {
     if (frameMode === 'first') {
       body.start_frame = imageUrls[0];
     } else if (frameMode === 'firstlast' && imageUrls.length >= 2) {
@@ -867,19 +928,36 @@ async function generateVideo(provider, input = {}, options = {}) {
   }
 
   console.log('[xixiapi/video] group=%s model=%s image=%d video=%d audio=%d duration=%d',
-    body.group, model, imageUrls.length, videoUrls.length, audioUrls.length, duration);
+    body.group, submitModel, imageUrls.length, videoUrls.length, audioUrls.length, duration);
 
   try {
     const createUrl = `${cleanBaseUrl(provider?.baseUrl)}/v1/videos`;
-    const requestBody = JSON.stringify(body);
-    const res = await openaiCompatible.fetchWithTimeout(createUrl, {
+    let requestBody = JSON.stringify(body);
+    let res = await openaiCompatible.fetchWithTimeout(createUrl, {
       method: 'POST',
       headers: bearerHeaders(provider),
       body: requestBody,
       timeoutMs: generationTimeoutMs(options.timeoutMs),
       fetchImpl: options.fetchImpl,
     });
-    const raw = await responseJson(res);
+    let raw = await responseJson(res);
+    if (!res.ok && isUnifiedSeedance && shouldRetrySeedanceSubmit(res, raw)) {
+      const fallbackModel = seedanceSubmitFallbackModel(provider, body.model);
+      if (fallbackModel) {
+        console.warn('[xixiapi/video] seedance submit rejected for model=%s, retrying with model=%s',
+          body.model, fallbackModel);
+        body.model = fallbackModel;
+        requestBody = JSON.stringify(body);
+        res = await openaiCompatible.fetchWithTimeout(createUrl, {
+          method: 'POST',
+          headers: bearerHeaders(provider),
+          body: requestBody,
+          timeoutMs: generationTimeoutMs(options.timeoutMs),
+          fetchImpl: options.fetchImpl,
+        });
+        raw = await responseJson(res);
+      }
+    }
     if (!res.ok) {
       const upstreamMessage = xixiapiErrorMessage(raw);
       const requestTooLarge = res.status === 413;
