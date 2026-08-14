@@ -24,10 +24,10 @@ function mockResponse(status: number, body: unknown) {
   };
 }
 
-test('xixiapi video payload uses string seconds and does not duplicate media aliases', async () => {
+test('xixiapi seedance 2.0 payload uses string seconds and media URL fields', async () => {
   let submittedBody: Record<string, unknown> | undefined;
   const result = await generateVideo(provider, {
-    model: 'doubao-seedance-2-5-260628',
+    model: 'seedance2.0',
     prompt: 'test prompt',
     duration: 10,
     images: [
@@ -47,14 +47,50 @@ test('xixiapi video payload uses string seconds and does not duplicate media ali
   assert.equal(submittedBody?.seconds, '10');
   assert.equal(typeof submittedBody?.seconds, 'string');
   assert.equal(submittedBody?.duration, '10');
+  assert.equal(submittedBody?.group, 'seedance2.0');
   assert.deepEqual(submittedBody?.image_urls, ['https://cdn.example.com/ref.png']);
+  assert.equal('reference_images' in (submittedBody || {}), false);
   assert.deepEqual(submittedBody?.reference_videos, ['https://cdn.example.com/ref.mp4']);
   assert.deepEqual(submittedBody?.audio_urls, ['https://cdn.example.com/ref.mp3']);
   assert.equal('video_urls' in (submittedBody || {}), false);
   assert.equal('audios' in (submittedBody || {}), false);
 });
 
-test('xixiapi video payload stringifies automatic duration', async () => {
+test('xixiapi seedance 2.5 uses size plus images array and ignores audio/video references', async () => {
+  let submittedBody: Record<string, unknown> | undefined;
+  const result = await generateVideo(provider, {
+    model: 'seedance2.5',
+    prompt: 'test prompt',
+    duration: 29,
+    ratio: '9:16',
+    resolution: '720p',
+    images: [{ url: 'https://cdn.example.com/ref.png' }],
+    videos: [{ url: 'https://cdn.example.com/ref.mp4' }],
+    audios: [{ url: 'https://cdn.example.com/ref.mp3' }],
+  }, {
+    fetchImpl: async (_url: string, init: { body?: string }) => {
+      submittedBody = JSON.parse(String(init.body || '{}'));
+      return mockResponse(200, { video_url: 'https://cdn.example.com/result.mp4' });
+    },
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(submittedBody?.model, 'seedance2.5');
+  assert.equal('group' in (submittedBody || {}), false);
+  assert.equal(submittedBody?.seconds, '29');
+  assert.equal(submittedBody?.duration, 29);
+  assert.equal(submittedBody?.size, '720x1280');
+  assert.equal(submittedBody?.resolution, '720p');
+  assert.deepEqual(submittedBody?.images, ['https://cdn.example.com/ref.png']);
+  assert.equal('aspect_ratio' in (submittedBody || {}), false);
+  assert.equal('format' in (submittedBody || {}), false);
+  assert.equal('image_urls' in (submittedBody || {}), false);
+  assert.equal('images_base64' in (submittedBody || {}), false);
+  assert.equal('reference_videos' in (submittedBody || {}), false);
+  assert.equal('audio_urls' in (submittedBody || {}), false);
+});
+
+test('xixiapi seedance 2.5 automatic duration falls back to 5s number duration', async () => {
   let submittedBody: Record<string, unknown> | undefined;
   const result = await generateVideo(provider, {
     model: 'doubao-seedance-2-5-260628',
@@ -68,8 +104,9 @@ test('xixiapi video payload stringifies automatic duration', async () => {
   });
 
   assert.equal(result.ok, true);
-  assert.equal(submittedBody?.seconds, '-1');
-  assert.equal(submittedBody?.duration, '-1');
+  assert.equal(submittedBody?.seconds, '5');
+  assert.equal(submittedBody?.duration, 5);
+  assert.equal(submittedBody?.size, '1280x720');
 });
 
 test('xixiapi truncates an oversized prompt to 5000 Unicode characters', async () => {
@@ -92,11 +129,11 @@ test('xixiapi truncates an oversized prompt to 5000 Unicode characters', async (
   assert.equal(String(submittedBody?.prompt || '').includes('尾部'), false);
 });
 
-test('xixiapi uploads inline audio before submitting a compact video request', async () => {
+test('xixiapi seedance 2.0 uploads inline audio before submitting a compact video request', async () => {
   const calledUrls: string[] = [];
   let submittedBody: Record<string, unknown> | undefined;
   const result = await generateVideo(provider, {
-    model: 'seedance2.5-720p',
+    model: 'seedance2.0',
     prompt: 'test prompt',
     duration: 10,
     audios: [{ url: 'data:audio/mpeg;base64,QUJDRA==' }],
@@ -120,13 +157,13 @@ test('xixiapi uploads inline audio before submitting a compact video request', a
   assert.equal(calledUrls.filter((url) => url.endsWith('/api/reference/delete')).length, 1);
 });
 
-test('xixiapi falls back to documented base64 fields when reference upload rejects the customer key', async () => {
+test('xixiapi seedance 2.0 falls back to documented base64 fields when reference upload rejects the customer key', async () => {
   const calledUrls: string[] = [];
   let submittedBody: Record<string, unknown> | undefined;
   const imageDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const audioDataUrl = 'data:audio/mpeg;base64,QUJDRA==';
   const result = await generateVideo(provider, {
-    model: 'seedance2.5-720p',
+    model: 'seedance2.0',
     prompt: 'test prompt',
     duration: 10,
     images: [{ url: imageDataUrl }],

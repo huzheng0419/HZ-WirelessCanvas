@@ -375,9 +375,12 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
   const xixiProviderId = isXixiapiSelected ? String(providerSelection.provider?.id || '') : '';
   const xixiUploadableMaterials = useMemo(
     () => mentionMaterials
-      .filter((material) => material.kind === 'image' || material.kind === 'video' || material.kind === 'audio')
+      .filter((material) => {
+        if (isXixiapiSelected && isSeedance25) return material.kind === 'image';
+        return material.kind === 'image' || material.kind === 'video' || material.kind === 'audio';
+      })
       .filter((material) => materialSourceKey(material) && materialUrl(material)),
-    [mentionMaterials],
+    [isSeedance25, isXixiapiSelected, mentionMaterials],
   );
   const patchXixiReferenceBindings = (bindings: XixiReferenceBinding[]) => {
     if (!bindings.length) return;
@@ -643,10 +646,13 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       videoUrls: initialVideoUrls,
       audioUrls: collectedAudioUrls,
     } = collectUpstream();
+    const xixiSeedance25ImageOnly = isXixiapiSelected && isSeedance25;
     const mediaLimit = isSeedance25 ? 10 : 3;
     const audioMentionMaterials = selectMentionedMaterials(mentionMaterials, promptMentions, mediaLimit, ['audio']);
     const audioMentionUrls = audioMentionMaterials.map((material) => materialUrl(material)).filter(Boolean);
-    const initialAudioUrls = [...audioMentionUrls, ...collectedAudioUrls.filter((url) => !audioMentionUrls.includes(url))].slice(0, mediaLimit);
+    const initialAudioUrls = xixiSeedance25ImageOnly
+      ? []
+      : [...audioMentionUrls, ...collectedAudioUrls.filter((url) => !audioMentionUrls.includes(url))].slice(0, mediaLimit);
     const resolvedLocalPrompt = resolveMediaMentions(localPrompt, promptMentions, mentionMaterials);
     const finalPrompt = (upstreamPrompt || resolvedLocalPrompt || '').trim();
     if (!finalPrompt) {
@@ -745,14 +751,16 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       }
       const collectedAfterUpload = collectUpstream(uploadedBindings);
       imageUrls = collectedAfterUpload.imageUrls;
-      videoUrls = collectedAfterUpload.videoUrls;
+      videoUrls = xixiSeedance25ImageOnly ? [] : collectedAfterUpload.videoUrls;
       const audioMentionSubmitUrls = audioMentionMaterials
         .map((material) => submitUrlForMaterialWithBindings(material, true, xixiProviderId, uploadedBindings))
         .filter(Boolean);
-      audioUrls = [
-        ...audioMentionSubmitUrls,
-        ...collectedAfterUpload.audioUrls.filter((url) => !audioMentionSubmitUrls.includes(url)),
-      ].slice(0, mediaLimit);
+      audioUrls = xixiSeedance25ImageOnly
+        ? []
+        : [
+            ...audioMentionSubmitUrls,
+            ...collectedAfterUpload.audioUrls.filter((url) => !audioMentionSubmitUrls.includes(url)),
+          ].slice(0, mediaLimit);
       update({ progress: '参考素材已就绪，正在提交' });
     }
 

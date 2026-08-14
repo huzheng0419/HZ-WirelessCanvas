@@ -199,6 +199,24 @@ function xixiapiVideoDuration(value) {
   return Math.max(1, Math.min(60, n));
 }
 
+function xixiapiRequestDuration(model, value) {
+  let duration = xixiapiVideoDuration(value);
+  if (duration === -1) duration = 5;
+  if (
+    /seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(String(model || ''))
+  ) {
+    duration = Math.max(5, Math.min(15, duration));
+  }
+  return duration;
+}
+
+function xixiapiSizeFromRatio(value) {
+  const ratio = String(value || '').trim();
+  if (ratio === '9:16') return '720x1280';
+  if (ratio === '1:1') return '1024x1024';
+  return '1280x720';
+}
+
 async function responseJson(res) {
   const text = await res.text();
   if (!text) return {};
@@ -507,6 +525,7 @@ async function createVideoTask(provider, input = {}, options = {}) {
     return { ok: false, code: 'invalid_model', providerId: provider.id, protocol: 'xixiapi', error: e.message };
   }
 
+  const isSeedance25 = isSeedance25Model(model);
   let imageUrls = [];
   let audioUrls = [];
   let videoUrls = [];
@@ -519,8 +538,8 @@ async function createVideoTask(provider, input = {}, options = {}) {
         ? (input.images || input.referenceImages || input.reference_images)
         : []),
     ];
-    const videoInputs = input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || [];
-    const audioInputs = input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || [];
+    const videoInputs = isSeedance25 ? [] : (input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || []);
+    const audioInputs = isSeedance25 ? [] : (input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || []);
 
     imageUrls = await resolveMediaItems(provider, imageInputs, 'image', uploadedReferenceUrls, uploadState, options);
     videoUrls = await resolveMediaItems(provider, videoInputs, 'video', uploadedReferenceUrls, uploadState, options);
@@ -530,23 +549,22 @@ async function createVideoTask(provider, input = {}, options = {}) {
     return { ok: false, code: 'invalid_reference', providerId: provider.id, protocol: 'xixiapi', error: e?.message || '参考素材解析失败。' };
   }
 
-  const isSeedance25 = isSeedance25Model(model);
   const providerParams = input.providerParams && typeof input.providerParams === 'object' ? input.providerParams : {};
-  const body = {
+  const body = isSeedance25 ? { model, prompt } : {
     group: seedanceModelGroup(model),
     model,
     prompt,
   };
 
   const rawDuration = input.duration ?? providerParams.duration;
-  let duration = xixiapiVideoDuration(rawDuration);
-  if (/seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(model)) {
-    duration = Math.max(5, Math.min(15, duration === -1 ? 5 : duration));
-  }
+  const duration = xixiapiRequestDuration(model, rawDuration);
   body.seconds = String(duration);
-  body.duration = String(duration);
+  body.duration = isSeedance25 ? duration : String(duration);
 
-  if (input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio) {
+  const inputRatio = input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio;
+  if (isSeedance25) {
+    body.size = String(input.size || providerParams.size || '').trim() || xixiapiSizeFromRatio(inputRatio);
+  } else if (inputRatio) {
     body.aspect_ratio = String(input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio);
   }
 
@@ -567,14 +585,17 @@ async function createVideoTask(provider, input = {}, options = {}) {
   if (imageUrls.length) {
     const base64Images = imageUrls.filter((u) => /^data:image\//i.test(u)).slice(0, imageLimit);
     const httpImages = imageUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, imageLimit);
-    if (base64Images.length) body.images_base64 = base64Images;
-    if (httpImages.length) body.image_urls = httpImages;
-    if (httpImages.length) body.reference_images = httpImages;
-    if (!base64Images.length && !httpImages.length) body.image_urls = imageUrls.slice(0, imageLimit);
+    if (isSeedance25) {
+      if (httpImages.length) body.images = httpImages;
+    } else {
+      if (base64Images.length) body.images_base64 = base64Images;
+      if (httpImages.length) body.image_urls = httpImages;
+      if (!base64Images.length && !httpImages.length) body.image_urls = imageUrls.slice(0, imageLimit);
+    }
   }
 
   const videoLimit = isSeedance25 ? 10 : 3;
-  if (videoUrls.length) {
+  if (!isSeedance25 && videoUrls.length) {
     const httpVideos = videoUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, videoLimit);
     const inlineVideos = videoUrls.filter((u) => /^data:video\//i.test(u)).slice(0, videoLimit);
     if (httpVideos.length) body.reference_videos = httpVideos;
@@ -582,7 +603,7 @@ async function createVideoTask(provider, input = {}, options = {}) {
   }
 
   const audioLimit = isSeedance25 ? 10 : 3;
-  if (audioUrls.length) {
+  if (!isSeedance25 && audioUrls.length) {
     const httpAudios = audioUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, audioLimit);
     const inlineAudios = audioUrls.filter((u) => /^data:audio\//i.test(u)).slice(0, audioLimit);
     if (httpAudios.length) body.audio_urls = httpAudios;
@@ -590,7 +611,7 @@ async function createVideoTask(provider, input = {}, options = {}) {
   }
 
   const frameMode = String(providerParams.frameMode || input.frameMode || 'auto').trim().toLowerCase();
-  if (imageUrls.length > 0) {
+  if (!isSeedance25 && imageUrls.length > 0) {
     if (frameMode === 'first') {
       body.start_frame = imageUrls[0];
     } else if (frameMode === 'firstlast' && imageUrls.length >= 2) {
@@ -743,6 +764,7 @@ async function generateVideo(provider, input = {}, options = {}) {
   }
 
   // Collect media references
+  const isSeedance25 = isSeedance25Model(model);
   let imageUrls = [];
   let audioUrls = [];
   let videoUrls = [];
@@ -755,8 +777,8 @@ async function generateVideo(provider, input = {}, options = {}) {
         ? (input.images || input.referenceImages || input.reference_images)
         : []),
     ];
-    const videoInputs = input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || [];
-    const audioInputs = input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || [];
+    const videoInputs = isSeedance25 ? [] : (input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || []);
+    const audioInputs = isSeedance25 ? [] : (input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || []);
 
     imageUrls = await resolveMediaItems(provider, imageInputs, 'image', uploadedReferenceUrls, uploadState, options);
     videoUrls = await resolveMediaItems(provider, videoInputs, 'video', uploadedReferenceUrls, uploadState, options);
@@ -766,23 +788,25 @@ async function generateVideo(provider, input = {}, options = {}) {
     return { ok: false, code: 'invalid_reference', providerId: provider.id, protocol: 'xixiapi', error: e?.message || '参考素材解析失败。' };
   }
 
-  const isSeedance25 = isSeedance25Model(model);
   const providerParams = input.providerParams && typeof input.providerParams === 'object' ? input.providerParams : {};
 
   // Build request body per xixiapi API spec
-  const body = {
+  const body = isSeedance25 ? { model, prompt } : {
     group: seedanceModelGroup(model),
     model,
     prompt,
   };
 
-  const duration = xixiapiVideoDuration(input.duration ?? providerParams.duration);
+  const duration = xixiapiRequestDuration(model, input.duration ?? providerParams.duration);
   // xixiapi's /v1/videos endpoint follows the OpenAI video schema here: seconds is a string.
   // Sending a JSON number makes its Go request decoder fail before the task is created.
   body.seconds = String(duration);
-  body.duration = String(duration);
+  body.duration = isSeedance25 ? duration : String(duration);
 
-  if (input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio) {
+  const inputRatio = input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio;
+  if (isSeedance25) {
+    body.size = String(input.size || providerParams.size || '').trim() || xixiapiSizeFromRatio(inputRatio);
+  } else if (inputRatio) {
     body.aspect_ratio = String(input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio);
   }
 
@@ -803,16 +827,19 @@ async function generateVideo(provider, input = {}, options = {}) {
   if (imageUrls.length) {
     const base64Images = imageUrls.filter((u) => /^data:image\//i.test(u)).slice(0, imageLimit);
     const httpImages = imageUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, imageLimit);
-    if (base64Images.length) body.images_base64 = base64Images;
-    if (httpImages.length) body.image_urls = httpImages;
-    if (httpImages.length) body.reference_images = httpImages;
-    // If neither fits the split, put all in image_urls (fallback)
-    if (!base64Images.length && !httpImages.length) body.image_urls = imageUrls.slice(0, imageLimit);
+    if (isSeedance25) {
+      if (httpImages.length) body.images = httpImages;
+    } else {
+      if (base64Images.length) body.images_base64 = base64Images;
+      if (httpImages.length) body.image_urls = httpImages;
+      // If neither fits the split, put all in image_urls (fallback)
+      if (!base64Images.length && !httpImages.length) body.image_urls = imageUrls.slice(0, imageLimit);
+    }
   }
 
   // Reference videos
   const videoLimit = isSeedance25 ? 10 : 3;
-  if (videoUrls.length) {
+  if (!isSeedance25 && videoUrls.length) {
     const httpVideos = videoUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, videoLimit);
     const inlineVideos = videoUrls.filter((u) => /^data:video\//i.test(u)).slice(0, videoLimit);
     if (httpVideos.length) body.reference_videos = httpVideos;
@@ -821,7 +848,7 @@ async function generateVideo(provider, input = {}, options = {}) {
 
   // Reference audios
   const audioLimit = isSeedance25 ? 10 : 3;
-  if (audioUrls.length) {
+  if (!isSeedance25 && audioUrls.length) {
     const httpAudios = audioUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, audioLimit);
     const inlineAudios = audioUrls.filter((u) => /^data:audio\//i.test(u)).slice(0, audioLimit);
     if (httpAudios.length) body.audio_urls = httpAudios;
@@ -830,7 +857,7 @@ async function generateVideo(provider, input = {}, options = {}) {
 
   // First/last frame handling
   const frameMode = String(providerParams.frameMode || input.frameMode || 'auto').trim().toLowerCase();
-  if (imageUrls.length > 0) {
+  if (!isSeedance25 && imageUrls.length > 0) {
     if (frameMode === 'first') {
       body.start_frame = imageUrls[0];
     } else if (frameMode === 'firstlast' && imageUrls.length >= 2) {
