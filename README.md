@@ -10,13 +10,13 @@ https://www.runninghub.cn/?inviteCode=rh-v1121
 My favorite girl Go YounJung
 # 争争的无限画布 · HZ-WirelessCanvas
 
-> AI 节点画布工作流工具 · Web + Electron 桌面端｜v2.1.46
+> AI 节点画布工作流工具 · Web + Electron 桌面端｜v2.1.48
 >
 > GitHub：<https://github.com/huzheng0419/HZ-WirelessCanvas>
 
 一个面向 AI 创作的 **节点式画布**：拖拽节点、连线编排、生成图像 / 视频 / 音频、调用 LLM、串接 RunningHub 工作流，叠加批量执行、智能对齐、打组、主题模板与终端日志。Web 浏览器和桌面端均可使用。
 
-![status](https://img.shields.io/badge/version-v2.1.46-brightgreen) ![node](https://img.shields.io/badge/node-%E2%89%A518-blue) ![react](https://img.shields.io/badge/react-19-61dafb) ![electron](https://img.shields.io/badge/electron-33-47848f) ![license](https://img.shields.io/badge/license-MIT-yellow)
+![status](https://img.shields.io/badge/version-v2.1.48-brightgreen) ![node](https://img.shields.io/badge/node-%E2%89%A518-blue) ![react](https://img.shields.io/badge/react-19-61dafb) ![electron](https://img.shields.io/badge/electron-33-47848f) ![license](https://img.shields.io/badge/license-MIT-yellow)
 
 ---
 
@@ -25,7 +25,7 @@ My favorite girl Go YounJung
 | 项 | 值 |
 |---|---|
 | 项目 | HZ-WirelessCanvas（争争的无限画布） |
-| 当前版本 | `v2.1.46` |
+| 当前版本 | `v2.1.48` |
 | 维护者 | `HZ`（GitHub [huzheng0419](https://github.com/huzheng0419)）· 主作者署名 [T8mars](https://github.com/T8mars) |
 | 授权 | MIT |
 
@@ -35,7 +35,9 @@ My favorite girl Go YounJung
 
 | 版本 | 摘要 |
 |---|---|
-| **v2.1.46**（当前） | 修复 Windows 临时目录配置不一致时无法显示豆包登录二维码的问题 |
+| **v2.1.48**（当前） | 修复豆包二维码在 Windows 临时目录时无法显示、智能体多图发送和截帧节点拖动问题 |
+| **v2.1.47**（本地构建） | 修复智能体附带图片或视频时消息无法发送的问题 |
+| **v2.1.46** | 修复 Windows 临时目录配置不一致时无法显示豆包登录二维码的问题 |
 | **v2.1.45** | 修复视频输出节点的播放按钮偏移，加入 Windows 豆包和 WorkBuddy 一键登录 |
 | **v2.1.43** | 浏览器模式的本地服务窗口支持检查、下载和安装更新 |
 | v2.1.42 | 修复 Fluent 主题下画布遮住桌面更新面板的问题 |

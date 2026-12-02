@@ -26,7 +26,7 @@ const config = {
   // 服务器
 HOST: process.env.HOST || '0.0.0.0',
   PORT: process.env.PORT || 18766, // 注意:与主项目 18765 错开
-  APP_VERSION: '2.1.46',
+  APP_VERSION: '2.1.48',
   NODE_ENV: process.env.NODE_ENV || (IS_PACKAGED ? 'production' : 'development'),
   IS_PACKAGED,
 

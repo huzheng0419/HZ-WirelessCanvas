@@ -48,6 +48,14 @@ test('messages contain original URLs for tool references and actual multimodal p
   assert.equal(buildAgentUserContent('普通消息', []), '普通消息');
 });
 
+test('Agent captures the current canvas before resolving attachments for a message', () => {
+  const panel = fs.readFileSync(new URL('../src/components/AgentPanel.tsx', import.meta.url), 'utf8');
+  const sendStart = panel.indexOf('const sendMessage = async () => {');
+  const canvasId = panel.indexOf('const canvasId = snapshot.canvasId;', sendStart);
+  const sourceResolution = panel.indexOf('attachment.sourceCanvasId === canvasId', sendStart);
+  assert.ok(sendStart >= 0 && canvasId > sendStart && sourceResolution > canvasId);
+});
+
 test('canvas material mentions travel as urls only and skip material already sent as attachment', () => {
   const canvasMaterials = [
     { token: '@image9', kind: 'image' as const, url: '/files/output/board.png', name: '画板', sourceNodeId: 'node-7', sourceLabel: '画板节点' },

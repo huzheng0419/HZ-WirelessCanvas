@@ -933,6 +933,7 @@ function AgentConversation({
     const ground = readEditorGround();
     const text = ground.text.trim() || (pendingAttachmentIds.length ? '请识别这些素材，并说明可以如何引用。' : '');
     if (!text || !historyReady || layoutSaving || busy || uploading || uploadAbortRef.current || abortRef.current) return;
+    const canvasId = snapshot.canvasId;
     const requestedArkImage = /火山方舟/.test(text) && !/(?:不用|不走|不要用|不使用)\s*火山方舟/.test(text);
     const requestedDoubaoSkill = /\/seedream-55|seedream\s*5[.．]5\s*(?:技能|skill)/i.test(text);
     const seedreamSource = requestedArkImage ? 'volcengine'
@@ -1014,7 +1015,6 @@ function AgentConversation({
     setBusy(true);
     const controller = new AbortController();
     abortRef.current = controller;
-    const canvasId = snapshot.canvasId;
     const pendingMessages: Promise<boolean>[] = [];
     const recordMessage = (message: Omit<ChatMessage, 'id' | 'timestamp'>) => {
       pendingMessages.push(pushMessage(message));

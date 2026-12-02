@@ -59,7 +59,7 @@ function waitForEvent(target: EventTarget, eventName: string, timeoutMs = 12000)
   });
 }
 
-export function drawVideoFrame(video: HTMLVideoElement, filename: string) {
+function drawVideoFrame(video: HTMLVideoElement) {
   const width = video.videoWidth;
   const height = video.videoHeight;
   if (!width || !height) throw new Error('Video frame is not ready');
@@ -69,17 +69,19 @@ export function drawVideoFrame(video: HTMLVideoElement, filename: string) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Cannot create screenshot canvas');
   ctx.drawImage(video, 0, 0, width, height);
-  const dataUrl = canvas.toDataURL('image/png');
+  return canvas.toDataURL('image/png');
+}
+
+function downloadFrame({ dataUrl, filename }: Pick<CapturedVideoFrame, 'dataUrl' | 'filename'>) {
   const link = document.createElement('a');
   link.href = dataUrl;
   link.download = filename;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  return dataUrl;
 }
 
-export async function captureSeekedFrame(videoUrl: string, mode: Exclude<CaptureMode, 'current'>) {
+async function captureSeekedFrame(videoUrl: string, mode: Exclude<CaptureMode, 'current'>) {
   const video = document.createElement('video');
   video.crossOrigin = 'anonymous';
   video.preload = 'auto';
@@ -97,7 +99,7 @@ export async function captureSeekedFrame(videoUrl: string, mode: Exclude<Capture
       await waitForEvent(video, 'loadeddata');
     }
     const filename = `${safeName(videoUrl)}-${mode === 'first' ? 'first-frame' : 'last-frame'}.png`;
-    return { dataUrl: drawVideoFrame(video, filename), filename };
+    return { dataUrl: drawVideoFrame(video), filename };
   } finally {
     video.removeAttribute('src');
     video.load();
@@ -121,9 +123,10 @@ export async function captureFrameAtTime(videoUrl: string, targetTime: number, l
     await waitForEvent(video, 'loadeddata');
   }
   const filename = `${safeName(videoUrl)}-${label}.png`;
-  const dataUrl = drawVideoFrame(video, filename);
+  const dataUrl = drawVideoFrame(video);
   video.removeAttribute('src');
   video.load();
+  downloadFrame({ dataUrl, filename });
   return { dataUrl, filename };
 }
 
@@ -147,25 +150,24 @@ export default function VideoFrameCaptureButton({
     event.stopPropagation();
   };
 
-  const capture = async (mode: CaptureMode) => {
+  const capture = async (mode: CaptureMode, destination: 'download' | 'canvas') => {
     setOpen(false);
     setBusy(true);
     try {
+      const video = mode === 'current' ? getCurrentVideo?.() : null;
+      if (mode === 'current' && fallbackToFirstFrame && (!video?.videoWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)) {
+        mode = 'first';
+      }
+      let frame: CapturedVideoFrame;
       if (mode === 'current') {
-        const video = getCurrentVideo?.();
-        if (fallbackToFirstFrame && (!video?.videoWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)) {
-          const frame = await captureSeekedFrame(videoUrl, 'first');
-          await onCaptured?.({ ...frame, mode: 'first' });
-          return;
-        }
         if (!video) throw new Error('Current video was not found');
         const filename = `${safeName(videoUrl)}-current-frame.png`;
-        const dataUrl = drawVideoFrame(video, filename);
-        await onCaptured?.({ dataUrl, filename, mode });
+        frame = { dataUrl: drawVideoFrame(video), filename, mode };
       } else {
-        const frame = await captureSeekedFrame(videoUrl, mode);
-        await onCaptured?.({ ...frame, mode });
+        frame = { ...await captureSeekedFrame(videoUrl, mode), mode };
       }
+      if (destination === 'canvas') await onCaptured?.(frame);
+      else downloadFrame(frame);
     } catch (error: any) {
       onError?.(error?.message || 'Screenshot failed');
     } finally {
@@ -219,7 +221,7 @@ export default function VideoFrameCaptureButton({
               title={mode === 'current' && fallbackToFirstFrame ? '未播放时截取首帧' : undefined}
               onClick={(event) => {
                 stop(event);
-                void capture(mode);
+                void capture(mode, 'download');
               }}
             >
               {label}
@@ -231,7 +233,7 @@ export default function VideoFrameCaptureButton({
               className="block w-full border-t border-white/10 px-2 py-1 text-left font-semibold text-cyan-300 hover:bg-cyan-400/12"
               onClick={(event) => {
                 stop(event);
-                void capture('current');
+                void capture('current', 'canvas');
               }}
             >
               截帧到画布

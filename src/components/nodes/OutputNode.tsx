@@ -687,7 +687,7 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
         type: 'upload',
         position,
         data: createUploadDataFromItem(item),
-        selected: true,
+        selected: false,
       } as Node]);
     } catch (error: any) {
       setVideoCaptureError(error?.message || '截帧到画布失败');

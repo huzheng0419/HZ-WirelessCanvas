@@ -95,6 +95,16 @@ test('Output video cards expose capture, download, fullscreen, and canvas frame 
   assert.match(capture, /onCaptured/);
 });
 
+test('canvas frame capture does not download and adds an unselected upload node', () => {
+  const capture = read('../src/components/VideoFrameCaptureButton.tsx');
+  const output = read('../src/components/nodes/OutputNode.tsx');
+  assert.match(capture, /capture\('current', 'canvas'\)/);
+  assert.match(capture, /capture\(mode, 'download'\)/);
+  assert.match(capture, /if \(destination === 'canvas'\) await onCaptured\?\.\(frame\);\s+else downloadFrame\(frame\);/);
+  const saveFrame = output.slice(output.indexOf('const saveVideoFrameToCanvas'), output.indexOf('const splitOutputCollection'));
+  assert.match(saveFrame, /type: 'upload',[\s\S]*?selected: false/);
+});
+
 test('LibTV segment remake exposes draggable range controls and Seedance edit metadata', () => {
   const editor = read('../src/components/nodes/VideoEditNode.tsx');
   const seedance = read('../src/components/nodes/SeedanceNode.tsx');

@@ -244,14 +244,39 @@ function runCli(runtime, executable, args, { input, cwd, tempDirectory, signal, 
   });
 }
 
-async function readLoginQr(filename, directory) {
+async function isWindowsTempLoginQr(filename) {
+  if (process.platform !== 'win32' || path.basename(filename).toLowerCase() !== 'qrcode.png') return false;
+  const directory = path.dirname(filename);
+  // Doubao's native CLI creates a scoped_dir<PID>_<random> for qrcode.png.
+  if (!/^scoped_dir\d+_\d+$/i.test(path.basename(directory))) return false;
+  const systemRoot = process.env.SystemRoot || 'C:\\Windows';
+  const roots = new Set([
+    process.env.TMP, process.env.TEMP, os.tmpdir(),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Temp'),
+    path.join(systemRoot, 'Temp'), path.join(systemRoot, 'SystemTemp'),
+  ]);
+  const parent = path.dirname(directory);
+  for (const root of roots) {
+    if (!root || !path.isAbsolute(root)) continue;
+    const actual = await fs.promises.realpath(root).catch(() => '');
+    if (actual && actual !== path.parse(actual).root && path.relative(actual, parent) === '') return true;
+  }
+  return false;
+}
+
+async function readLoginQr(filename, directory, startedAt) {
   if (!path.isAbsolute(filename)) throw new AgentCliError('豆包 CLI 返回了无效的二维码路径', 502);
   const [temp, actual] = await Promise.all([fs.promises.realpath(directory), fs.promises.realpath(filename)]);
   const relative = path.relative(temp, actual);
-  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-    throw new AgentCliError('豆包二维码文件不在本次登录的临时目录内，请重试扫码登录', 502);
+  const inSession = relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  if (!inSession && !await isWindowsTempLoginQr(actual)) {
+    throw new AgentCliError('豆包返回了无法识别的二维码位置，请重试扫码登录', 502);
   }
   const stat = await fs.promises.stat(actual);
+  // Allow for the two-second timestamp resolution of some Windows volumes.
+  if (!inSession && Math.min(stat.birthtimeMs, stat.mtimeMs) < startedAt - 2000) {
+    throw new AgentCliError('豆包返回的二维码文件早于本次登录，请重试扫码登录', 502);
+  }
   if (!stat.isFile() || stat.size > 512 * 1024) throw new AgentCliError('豆包 CLI 二维码文件无效', 502);
   const png = await fs.promises.readFile(actual);
   if (!png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
@@ -285,6 +310,7 @@ async function loginDoubaoCli(signal, onQr, setup) {
   const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
   const lines = { stdout: '', stderr: '' };
   let directory;
+  let startedAt;
   let lastPath;
   let pendingQr = Promise.resolve();
   const onOutput = (source, chunk) => {
@@ -297,7 +323,7 @@ async function loginDoubaoCli(signal, onQr, setup) {
       if (!filename || filename === lastPath) continue;
       lastPath = filename;
       pendingQr = pendingQr.then(async () => {
-        const image = await readLoginQr(filename, directory);
+        const image = await readLoginQr(filename, directory, startedAt);
         if (!combined.aborted) onQr(image);
       }).catch((error) => localAbort.abort(error instanceof AgentCliError ? error : new AgentCliError('无法读取豆包登录二维码，请重试扫码登录', 502)));
     }
@@ -312,6 +338,7 @@ async function loginDoubaoCli(signal, onQr, setup) {
     } catch {
       throw new AgentCliError('无法创建豆包扫码登录的临时目录，请检查画布数据目录的写入权限', 502);
     }
+    startedAt = Date.now();
     const result = await runCli('doubao-cli', executable, ['login', '--qr=png'], {
       cwd: directory, tempDirectory: directory, signal: combined, timeoutMs: 300_000, onOutput,
     });

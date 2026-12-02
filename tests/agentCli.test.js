@@ -493,6 +493,9 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
   const qrFile = join(sandbox, 'qrcode.png');
   const expireFlag = join(sandbox, 'expired');
   const outsideFlag = join(sandbox, 'outside-qr');
+  const fallbackFlag = join(sandbox, 'windows-temp-qr');
+  const fallbackRoot = join(sandbox, 'Temp');
+  const oldLocalAppData = process.env.LOCALAPPDATA;
   await writeFile(qrFile, Buffer.from(qr, 'base64'));
   const app = express();
   app.use(express.json());
@@ -504,6 +507,8 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
     server.close();
     config.INPUT_DIR = oldInput;
     config.BASE_DIR = oldBase;
+    if (oldLocalAppData === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = oldLocalAppData;
     keys.forEach((key, i) => {
       if (previous[i] === undefined) delete process.env[key];
       else process.env[key] = previous[i];
@@ -525,7 +530,15 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
         const qrDir = fs.mkdtempSync(path.join(process.env.TMP, 'scoped_dir'));
         const qrPath = path.join(qrDir, '豆包 二维码.png');
         fs.copyFileSync(${JSON.stringify(qrFile)}, qrPath);
-        const reported = fs.existsSync(${JSON.stringify(outsideFlag)}) ? ${JSON.stringify(qrFile)} : qrPath;
+        let reported = fs.existsSync(${JSON.stringify(outsideFlag)}) ? ${JSON.stringify(qrFile)} : qrPath;
+        if (fs.existsSync(${JSON.stringify(fallbackFlag)})) {
+          const mode = fs.readFileSync(${JSON.stringify(fallbackFlag)}, 'utf8');
+          const location = path.join(mode === 'outside' ? ${JSON.stringify(sandbox)} : ${JSON.stringify(fallbackRoot)}, 'scoped_dir' + process.pid + '_1');
+          fs.mkdirSync(location, { recursive: true });
+          reported = path.join(location, 'qrcode.png');
+          fs.writeFileSync(reported, fs.readFileSync(${JSON.stringify(qrFile)}));
+          if (mode === 'stale') fs.utimesSync(reported, 1, 1);
+        }
         process.stdout.write('QR_');
         setTimeout(() => console.log('IMAGE=' + reported), 10);
         if (require('node:fs').existsSync(${JSON.stringify(expireFlag)})) {
@@ -634,7 +647,23 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
   const outsideLogin = await eventList(await login());
   assert.equal(outsideLogin.length, 1);
   assert.equal(outsideLogin[0].type, 'error');
-  assert.match(outsideLogin[0].message, /不在本次登录的临时目录/);
+  assert.match(outsideLogin[0].message, /无法识别的二维码位置/);
+  if (process.platform === 'win32') {
+    process.env.LOCALAPPDATA = sandbox;
+    await rm(expireFlag);
+    await writeFile(fallbackFlag, 'fresh');
+    assert.deepEqual(await eventList(await login()), [
+      { type: 'qr', image: `data:image/png;base64,${qr}` }, { type: 'signed-in' },
+    ]);
+    await writeFile(fallbackFlag, 'stale');
+    const staleLogin = await eventList(await login());
+    assert.equal(staleLogin.length, 1);
+    assert.match(staleLogin[0].message, /早于本次登录/);
+    await writeFile(fallbackFlag, 'outside');
+    const untrustedLogin = await eventList(await login());
+    assert.equal(untrustedLogin.length, 1);
+    assert.match(untrustedLogin[0].message, /无法识别的二维码位置/);
+  }
   assert.deepEqual(await readdir(join(config.BASE_DIR, 'runtime-cache')), []);
 });
 
