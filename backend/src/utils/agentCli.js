@@ -97,7 +97,7 @@ function resolveCli(runtime, env = process.env) {
   return executable ? { command: executable, prefix: [] } : null;
 }
 
-function cliEnvironment(runtime, useNode) {
+function cliEnvironment(runtime, useNode, tempDirectory) {
   const common = /^(PATH|PATHEXT|HOME|USERPROFILE|USER|USERNAME|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|SYSTEMROOT|WINDIR|COMSPEC|OS|PROGRAMDATA|PROGRAMFILES(?:\(X86\))?|TEMP|TMP|TMPDIR|LANG|LC_\w+|XDG_\w+|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS)$/i;
   const codex = /^(CODEX_HOME|CODEX_API_KEY|OPENAI_API_KEY)$/;
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => common.test(key) || (runtime === 'codex-cli' && codex.test(key))));
@@ -114,6 +114,7 @@ function cliEnvironment(runtime, useNode) {
     });
   }
   if (useNode && process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
+  if (tempDirectory) Object.assign(env, { TEMP: tempDirectory, TMP: tempDirectory, TMPDIR: tempDirectory });
   return env;
 }
 
@@ -129,11 +130,11 @@ function stopProcess(child) {
   try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill(); }
 }
 
-function runCli(runtime, executable, args, { input, cwd, signal, timeoutMs, onOutput, startInput, countOutput }) {
+function runCli(runtime, executable, args, { input, cwd, tempDirectory, signal, timeoutMs, onOutput, startInput, countOutput }) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = spawn(executable.command, [...executable.prefix, ...args], {
-      cwd, env: cliEnvironment(runtime, executable.node), windowsHide: true,
+      cwd, env: cliEnvironment(runtime, executable.node, tempDirectory), windowsHide: true,
       detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], shell: false,
     });
     const output = [];
@@ -195,12 +196,12 @@ function runCli(runtime, executable, args, { input, cwd, signal, timeoutMs, onOu
   });
 }
 
-async function readLoginQr(filename) {
+async function readLoginQr(filename, directory) {
   if (!path.isAbsolute(filename)) throw new AgentCliError('豆包 CLI 返回了无效的二维码路径', 502);
-  const [temp, actual] = await Promise.all([fs.promises.realpath(os.tmpdir()), fs.promises.realpath(filename)]);
+  const [temp, actual] = await Promise.all([fs.promises.realpath(directory), fs.promises.realpath(filename)]);
   const relative = path.relative(temp, actual);
   if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-    throw new AgentCliError('豆包 CLI 二维码文件不在本机临时目录内', 502);
+    throw new AgentCliError('豆包二维码文件不在本次登录的临时目录内，请重试扫码登录', 502);
   }
   const stat = await fs.promises.stat(actual);
   if (!stat.isFile() || stat.size > 512 * 1024) throw new AgentCliError('豆包 CLI 二维码文件无效', 502);
@@ -235,6 +236,7 @@ async function loginDoubaoCli(signal, onQr, setup) {
   const combined = AbortSignal.any([signal, localAbort.signal]);
   const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
   const lines = { stdout: '', stderr: '' };
+  let directory;
   let lastPath;
   let pendingQr = Promise.resolve();
   const onOutput = (source, chunk) => {
@@ -247,15 +249,23 @@ async function loginDoubaoCli(signal, onQr, setup) {
       if (!filename || filename === lastPath) continue;
       lastPath = filename;
       pendingQr = pendingQr.then(async () => {
-        const image = await readLoginQr(filename);
+        const image = await readLoginQr(filename, directory);
         if (!combined.aborted) onQr(image);
-      }).catch(() => localAbort.abort(new AgentCliError('无法读取豆包登录二维码，请重新获取', 502)));
+      }).catch((error) => localAbort.abort(error instanceof AgentCliError ? error : new AgentCliError('无法读取豆包登录二维码，请重试扫码登录', 502)));
     }
   };
   try {
     const executable = await resolveLoginCli('doubao-cli', combined, setup);
+    // Node and the native CLI can prefer different Windows TEMP/TMP values.
+    const cache = path.join(config.BASE_DIR, 'runtime-cache');
+    try {
+      await fs.promises.mkdir(cache, { recursive: true });
+      directory = await fs.promises.mkdtemp(path.join(cache, 'doubao-login-'));
+    } catch {
+      throw new AgentCliError('无法创建豆包扫码登录的临时目录，请检查画布数据目录的写入权限', 502);
+    }
     const result = await runCli('doubao-cli', executable, ['login', '--qr=png'], {
-      cwd: os.tmpdir(), signal: combined, timeoutMs: 300_000, onOutput,
+      cwd: directory, tempDirectory: directory, signal: combined, timeoutMs: 300_000, onOutput,
     });
     await pendingQr;
     combined.throwIfAborted();
@@ -266,6 +276,8 @@ async function loginDoubaoCli(signal, onQr, setup) {
       throw new AgentCliError('豆包扫码登录未完成，请重新获取二维码', 502);
     }
   } finally {
+    await pendingQr;
+    if (directory) await fs.promises.rm(directory, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
     doubaoLoginActive = false;
   }
 }

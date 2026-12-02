@@ -401,12 +401,15 @@ test('Codex browser login is local, cancellable, and updates the CLI login statu
 test('local Agent CLI routes use stdin and return replies from both CLI protocols', async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'canvas-cli-test-'));
   const oldInput = config.INPUT_DIR;
+  const oldBase = config.BASE_DIR;
+  config.BASE_DIR = join(sandbox, '画布 数据');
   config.INPUT_DIR = join(sandbox, 'input');
   const keys = ['T8PC_CODEX_CLI_PATH', 'T8PC_DOUBAO_CLI_PATH'];
   const previous = keys.map((key) => process.env[key]);
   const qr = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9GFRkAAAAASUVORK5CYII=';
   const qrFile = join(sandbox, 'qrcode.png');
   const expireFlag = join(sandbox, 'expired');
+  const outsideFlag = join(sandbox, 'outside-qr');
   await writeFile(qrFile, Buffer.from(qr, 'base64'));
   const app = express();
   app.use(express.json());
@@ -417,6 +420,7 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
     server.closeAllConnections();
     server.close();
     config.INPUT_DIR = oldInput;
+    config.BASE_DIR = oldBase;
     keys.forEach((key, i) => {
       if (previous[i] === undefined) delete process.env[key];
       else process.env[key] = previous[i];
@@ -431,8 +435,16 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
       const args = process.argv.slice(2);
       const codex = ${index === 0};
       if (!codex && args[0] === 'login' && args[1] === '--qr=png') {
+        const assert = require('node:assert/strict');
+        assert.equal(process.env.TEMP, process.env.TMP);
+        assert.equal(process.env.TMPDIR, process.env.TMP);
+        assert.equal(process.cwd(), process.env.TMP);
+        const qrDir = fs.mkdtempSync(path.join(process.env.TMP, 'scoped_dir'));
+        const qrPath = path.join(qrDir, '豆包 二维码.png');
+        fs.copyFileSync(${JSON.stringify(qrFile)}, qrPath);
+        const reported = fs.existsSync(${JSON.stringify(outsideFlag)}) ? ${JSON.stringify(qrFile)} : qrPath;
         process.stdout.write('QR_');
-        setTimeout(() => console.log('IMAGE=' + ${JSON.stringify(qrFile)}), 10);
+        setTimeout(() => console.log('IMAGE=' + reported), 10);
         if (require('node:fs').existsSync(${JSON.stringify(expireFlag)})) {
           setTimeout(() => { console.error('auth_unavailable: 登录二维码已过期'); process.exitCode = 1; }, 60);
         }
@@ -530,10 +542,17 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
   assert.deepEqual(await eventList(loginResponse), [
     { type: 'qr', image: `data:image/png;base64,${qr}` }, { type: 'signed-in' },
   ]);
+  assert.deepEqual(await readdir(join(config.BASE_DIR, 'runtime-cache')), []);
   await writeFile(expireFlag, 'expired');
   const expiredLogin = await eventList(await login());
   assert.equal(expiredLogin[0].type, 'qr');
   assert.match(expiredLogin[1].message, /已过期/);
+  await writeFile(outsideFlag, 'outside');
+  const outsideLogin = await eventList(await login());
+  assert.equal(outsideLogin.length, 1);
+  assert.equal(outsideLogin[0].type, 'error');
+  assert.match(outsideLogin[0].message, /不在本次登录的临时目录/);
+  assert.deepEqual(await readdir(join(config.BASE_DIR, 'runtime-cache')), []);
 });
 
 test('Doubao CLI resumes the exact conversation for a canvas Agent chat', async (t) => {
