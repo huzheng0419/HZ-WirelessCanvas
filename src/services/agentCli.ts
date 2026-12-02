@@ -67,8 +67,8 @@ export async function requestAgentCliTurn(
   return payload.data.content;
 }
 
-export async function requestCodexLogin(signal: AbortSignal): Promise<AgentCliStatus> {
-  const response = await fetch('/api/mcp/agent/cli/codex/login', { method: 'POST', signal, cache: 'no-store' });
+export async function requestCodexLogin(signal: AbortSignal, switchAccount = false): Promise<AgentCliStatus> {
+  const response = await startCliLogin('codex', signal, { switchAccount });
   const payload = await response.json().catch(() => null);
   if (response.status === 404) throw new Error('画布后端缺少 Codex 登录接口。请更新画布，或复制登录命令到终端运行。');
   if (!response.ok || payload?.data?.signedIn !== true) {
@@ -77,18 +77,19 @@ export async function requestCodexLogin(signal: AbortSignal): Promise<AgentCliSt
   return payload.data;
 }
 
-type CliLoginSetup = { installIfMissing: boolean; onSetup: (message: string) => void };
+type CliLoginOptions = { installIfMissing?: boolean; switchAccount?: boolean };
+type CliLoginSetup = CliLoginOptions & { onSetup: (message: string) => void };
 
-function startCliLogin(provider: 'doubao' | 'workbuddy', signal: AbortSignal, installIfMissing: boolean) {
+function startCliLogin(provider: 'codex' | 'doubao' | 'workbuddy', signal: AbortSignal, { installIfMissing, switchAccount }: CliLoginOptions) {
   return fetch(`/api/mcp/agent/cli/${provider}/login`, {
     method: 'POST', signal, cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ installIfMissing }),
+    body: JSON.stringify({ installIfMissing, switchAccount }),
   });
 }
 
 export async function requestDoubaoLogin(signal: AbortSignal, onQr: (image: string) => void, setup: CliLoginSetup): Promise<void> {
-  const response = await startCliLogin('doubao', signal, setup.installIfMissing);
+  const response = await startCliLogin('doubao', signal, setup);
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
     throw new Error(payload?.error || `HTTP ${response.status}`);
@@ -104,7 +105,7 @@ export async function requestDoubaoLogin(signal: AbortSignal, onQr: (image: stri
 }
 
 export async function requestWorkbuddyLogin(signal: AbortSignal, onUrl: (url: string) => void, setup: CliLoginSetup): Promise<AgentCliStatus> {
-  const response = await startCliLogin('workbuddy', signal, setup.installIfMissing);
+  const response = await startCliLogin('workbuddy', signal, setup);
   if (response.status === 404) throw new Error('画布后端缺少 WorkBuddy 登录接口，请更新画布。');
   if (!response.ok) {
     const payload = await response.json().catch(() => null);

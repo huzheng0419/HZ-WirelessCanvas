@@ -520,18 +520,26 @@ function AgentConversation({
     });
     return () => controller.abort();
   }, [isOpen, runtime, cliStatusVersion]);
-  const startCliLogin = async () => {
-    if (runtime === 'api' || cliLoginRef.current) return;
+  const startCliLogin = async (switchAccount = false) => {
+    if (runtime === 'api' || busy || cliLoginRef.current) return;
+    if (switchAccount) {
+      const message = [
+        `切换 ${AGENT_RUNTIME_LABELS[runtime]} 账号？本机当前 CLI 会话将退出，随后进入新账号的授权流程。`,
+        ...(runtime === 'doubao-cli' ? ['豆包退出会停止当前账号正在运行的任务，请先确认这些任务已结束。'] : []),
+      ].join('\n\n');
+      if (cliStatus?.signedIn !== true || !window.confirm(message)) return;
+    }
     const controller = new AbortController();
     cliLoginRef.current = controller;
     setCliLoginPending(true);
     setCliLoginError('');
     setCliCommandCopied(false);
     setDoubaoQr('');
-    setCliSetupMessage('');
+    setCliSetupMessage(switchAccount ? '正在切换账号…' : '');
     setWorkbuddyLoginUrl('');
     const setup = {
       installIfMissing: cliStatus?.setupSupported === true,
+      switchAccount,
       onSetup: (message: string) => {
         if (!controller.signal.aborted) setCliSetupMessage(message);
       },
@@ -543,13 +551,13 @@ function AgentConversation({
         }, setup);
         if (!controller.signal.aborted) setCliStatus(status);
       } else if (runtime === 'codex-cli') {
-        const status = await requestCodexLogin(controller.signal);
+        const status = await requestCodexLogin(controller.signal, switchAccount);
         if (!controller.signal.aborted) setCliStatus(status);
       } else {
         await requestDoubaoLogin(controller.signal, (image) => {
           if (!controller.signal.aborted) setDoubaoQr(image);
         }, setup);
-        if (!controller.signal.aborted) setCliStatusVersion((n) => n + 1);
+        if (!controller.signal.aborted && !switchAccount) setCliStatusVersion((n) => n + 1);
       }
     } catch (error) {
       if (!controller.signal.aborted) setCliLoginError(error instanceof Error ? error.message : String(error));
@@ -559,6 +567,7 @@ function AgentConversation({
         setCliLoginPending(false);
         setDoubaoQr('');
         setWorkbuddyLoginUrl('');
+        if (switchAccount) setCliStatusVersion((n) => n + 1);
       }
     }
   };
@@ -932,7 +941,7 @@ function AgentConversation({
   const sendMessage = async () => {
     const ground = readEditorGround();
     const text = ground.text.trim() || (pendingAttachmentIds.length ? '请识别这些素材，并说明可以如何引用。' : '');
-    if (!text || !historyReady || layoutSaving || busy || uploading || uploadAbortRef.current || abortRef.current) return;
+    if (!text || !historyReady || layoutSaving || busy || uploading || uploadAbortRef.current || abortRef.current || cliLoginRef.current) return;
     const canvasId = snapshot.canvasId;
     const requestedArkImage = /火山方舟/.test(text) && !/(?:不用|不走|不要用|不使用)\s*火山方舟/.test(text);
     const requestedDoubaoSkill = /\/seedream-55|seedream\s*5[.．]5\s*(?:技能|skill)/i.test(text);
@@ -1747,8 +1756,13 @@ function AgentConversation({
         </div>
         {runtime !== 'api' && (
           <div className="t8-agent-panel__muted mb-2 flex items-center justify-between gap-2 text-[11px] text-zinc-400">
-            <span role="status">{cliStatus?.message || '正在检查本机 CLI...'}</span>
-            <button type="button" disabled={busy || (workbuddyTextOnly && cliLoginPending)} className="shrink-0 underline" onClick={() => setCliStatusVersion((n) => n + 1)}>刷新状态</button>
+            <span role="status">{cliLoginPending ? '登录进行中…' : cliStatus?.message || '正在检查本机 CLI...'}</span>
+            <div className="flex shrink-0 items-center gap-3">
+              {cliStatus?.signedIn === true && !cliLoginPending && (
+                <button type="button" disabled={busy} className="underline" onClick={() => void startCliLogin(true)}>切换账号</button>
+              )}
+              <button type="button" disabled={busy || cliLoginPending} className="underline" onClick={() => setCliStatusVersion((n) => n + 1)}>刷新状态</button>
+            </div>
           </div>
         )}
         {runtime === 'codex-cli' && (cliLoginPending || cliLoginError || (cliStatus && cliStatus.signedIn !== true)) && (
@@ -1756,7 +1770,7 @@ function AgentConversation({
             {cliLoginError && <p role="alert" className="mb-2 text-amber-300">{cliLoginError}</p>}
             {cliLoginPending ? (
               <div className="flex items-center justify-between gap-2">
-                <span role="status">请在浏览器完成 ChatGPT 授权</span>
+                <span role="status">{cliSetupMessage ? '正在切换账号，请在浏览器选择要授权的账号…' : '请在浏览器完成 ChatGPT 授权'}</span>
                 <button type="button" className="underline" onClick={() => cliLoginRef.current?.abort()}>取消</button>
               </div>
             ) : (
@@ -2105,7 +2119,7 @@ function AgentConversation({
           </div>
           <button
             className="t8-agent-panel__send flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400 text-zinc-950 disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={uploading || (!busy && (!historyReady || layoutSaving || (!input.trim() && !pendingAttachmentIds.length)))}
+            disabled={uploading || (!busy && (cliLoginPending || !historyReady || layoutSaving || (!input.trim() && !pendingAttachmentIds.length)))}
             onClick={() => busy ? stopAgent() : void sendMessage()}
             title={busy ? '停止助手及画布运行' : '发送'}
             aria-label={busy ? '停止助手及画布运行' : '发送'}

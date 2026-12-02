@@ -137,16 +137,19 @@ router.post('/agent/cli/doubao/image', localAgentCliOnly, (req, res) => (
   replyAgentCli(res, (signal) => requestDoubaoImage(req.body, signal))
 ));
 
-router.post('/agent/cli/codex/login', localAgentCliOnly, (_req, res) => replyAgentCli(res, loginCodexCli));
-
-function allowLocalCliSetup(req, res, next) {
-  if (req.body?.installIfMissing === true && (!req.is('application/json') || req.get('sec-fetch-site') !== 'same-origin')) {
-    return res.status(403).json({ success: false, error: '请从本机画布的登录入口准备 CLI。' });
+function allowLocalCliLoginChanges(req, res, next) {
+  const switchAccount = req.body?.switchAccount === true;
+  if ((switchAccount || req.body?.installIfMissing === true) && (!req.is('application/json') || req.get('sec-fetch-site') !== 'same-origin')) {
+    return res.status(403).json({ success: false, error: switchAccount ? '请从本机画布的 Agent 面板切换账号。' : '请从本机画布的登录入口准备 CLI。' });
   }
   return next();
 }
 
-router.post('/agent/cli/workbuddy/login', localAgentCliOnly, allowLocalCliSetup, async (req, res) => {
+router.post('/agent/cli/codex/login', localAgentCliOnly, allowLocalCliLoginChanges, (req, res) => (
+  replyAgentCli(res, (signal) => loginCodexCli(signal, { switchAccount: req.body?.switchAccount === true }))
+));
+
+router.post('/agent/cli/workbuddy/login', localAgentCliOnly, allowLocalCliLoginChanges, async (req, res) => {
   const controller = new AbortController();
   const abort = () => { if (!res.writableFinished) controller.abort(); };
   res.once('close', abort);
@@ -158,6 +161,7 @@ router.post('/agent/cli/workbuddy/login', localAgentCliOnly, allowLocalCliSetup,
   try {
     const status = await loginWorkbuddyCli(controller.signal, (url) => send({ type: 'url', url }), {
       installIfMissing: req.body?.installIfMissing === true,
+      switchAccount: req.body?.switchAccount === true,
       onSetup: (message) => send({ type: 'setup', message }),
     });
     send({ type: 'signed-in', status });
@@ -172,7 +176,7 @@ router.post('/agent/cli/workbuddy/login', localAgentCliOnly, allowLocalCliSetup,
   }
 });
 
-router.post('/agent/cli/doubao/login', localAgentCliOnly, allowLocalCliSetup, async (req, res) => {
+router.post('/agent/cli/doubao/login', localAgentCliOnly, allowLocalCliLoginChanges, async (req, res) => {
   const controller = new AbortController();
   const abort = () => { if (!res.writableFinished) controller.abort(); };
   res.once('close', abort);
@@ -183,6 +187,7 @@ router.post('/agent/cli/doubao/login', localAgentCliOnly, allowLocalCliSetup, as
   try {
     await loginDoubaoCli(controller.signal, (image) => send({ type: 'qr', image }), {
       installIfMissing: req.body?.installIfMissing === true,
+      switchAccount: req.body?.switchAccount === true,
       onSetup: (message) => send({ type: 'setup', message }),
     });
     send({ type: 'signed-in' });

@@ -1,6 +1,6 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const config = require('../config');
 const { writeAssetAtomically } = require('./assetDownload');
 
@@ -70,6 +70,13 @@ function hashImageUrl(url) {
   return createHash('sha256').update(`${url.origin}${pathname}`).digest('hex');
 }
 
+async function rotateDoubaoImageSessions() {
+  const directory = path.join(config.DATA_DIR, 'doubao-image-sessions');
+  const generation = randomUUID();
+  await fs.mkdir(directory, { recursive: true });
+  await writeAssetAtomically(path.join(directory, 'active-account'), (temp) => fs.writeFile(temp, generation, { flag: 'wx', mode: 0o600 }));
+}
+
 async function withDoubaoImageSession(canvasId, signal, run) {
   if (typeof canvasId !== 'string' || !CANVAS_ID.test(canvasId)) {
     throw new DoubaoImageSessionError('生图任务的画布标识无效。', 400);
@@ -77,18 +84,27 @@ async function withDoubaoImageSession(canvasId, signal, run) {
   signal?.throwIfAborted();
   const dataDir = config.DATA_DIR;
   const scope = process.platform === 'win32' ? canvasId.toLowerCase() : canvasId;
-  const directory = path.join(dataDir, 'doubao-image-sessions');
-  const file = path.join(directory, `${scope}.json`);
-  const cwd = path.join(directory, 'workspaces', scope);
-  const previous = sessionQueues.get(file) || Promise.resolve();
+  const root = path.join(dataDir, 'doubao-image-sessions');
+  const queueKey = path.join(root, scope);
+  const previous = sessionQueues.get(queueKey) || Promise.resolve();
   let release;
   const finished = new Promise((resolve) => { release = resolve; });
   const queued = previous.then(() => finished);
-  sessionQueues.set(file, queued);
+  sessionQueues.set(queueKey, queued);
   try {
     await waitForPrevious(previous, signal);
     signal?.throwIfAborted();
     await ensureCanvasExists(dataDir, canvasId);
+    const generation = await fs.readFile(path.join(root, 'active-account'), 'utf8').catch((error) => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+    if (generation && (generation.length !== 36 || !isDoubaoImageSessionId(generation))) {
+      throw new DoubaoImageSessionError('无法读取豆包生图的账号会话标识。', 500);
+    }
+    const directory = generation ? path.join(root, `account-${generation}`) : root;
+    const file = path.join(directory, `${scope}.json`);
+    const cwd = path.join(directory, 'workspaces', scope);
     let state = await readSession(file);
     await fs.mkdir(cwd, { recursive: true });
     signal?.throwIfAborted();
@@ -124,8 +140,8 @@ async function withDoubaoImageSession(canvasId, signal, run) {
   } finally {
     release();
     // Wait for the predecessor even when this request was cancelled while queued.
-    void queued.then(() => { if (sessionQueues.get(file) === queued) sessionQueues.delete(file); });
+    void queued.then(() => { if (sessionQueues.get(queueKey) === queued) sessionQueues.delete(queueKey); });
   }
 }
 
-module.exports = { isDoubaoImageSessionId, withDoubaoImageSession };
+module.exports = { isDoubaoImageSessionId, withDoubaoImageSession, rotateDoubaoImageSessions };

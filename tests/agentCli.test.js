@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { requestAgentCliTurn } from '../src/services/agentCli.ts';
+import { requestAgentCliTurn, requestCodexLogin, requestDoubaoLogin, requestWorkbuddyLogin } from '../src/services/agentCli.ts';
 
 const require = createRequire(import.meta.url);
 const express = require('express');
@@ -141,6 +141,30 @@ test('both Agent CLI requests preserve uploaded image and video parts', async (t
     const messages = [{ role: 'system', content: '检查附件' }, { role: 'user', content: [sound] }, { role: 'user', content: [picture, video] }];
     assert.equal(await requestAgentCliTurn(runtime, messages, signal, doubaoConversationId), '媒体已收到');
   }
+});
+
+test('Agent switch requests opt in to reauthorization and keep the existing login transport', async (t) => {
+  const status = { available: true, signedIn: true, message: '已登录' };
+  const image = 'data:image/png;base64,iVBORw0KGgo=';
+  const url = 'https://copilot.tencent.com/authorize?state=fixture';
+  const requests = [];
+  const events = (...messages) => new Response(messages.map(message => JSON.stringify(message)).join('\n') + '\n');
+  t.mock.method(globalThis, 'fetch', async (route, init) => {
+    const provider = route.split('/').at(-2);
+    requests.push([provider, JSON.parse(init.body).switchAccount]);
+    assert.equal(init.headers['Content-Type'], 'application/json');
+    if (provider === 'codex') return Response.json({ data: status });
+    if (provider === 'doubao') return events({ type: 'qr', image }, { type: 'signed-in' });
+    assert.equal(provider, 'workbuddy');
+    return events({ type: 'url', url }, { type: 'signed-in', status });
+  });
+  const signal = new AbortController().signal;
+  const setup = { installIfMissing: false, switchAccount: true, onSetup: () => {} };
+  assert.deepEqual(await requestCodexLogin(signal), status);
+  assert.deepEqual(await requestCodexLogin(signal, true), status);
+  await requestDoubaoLogin(signal, (value) => assert.equal(value, image), setup);
+  assert.deepEqual(await requestWorkbuddyLogin(signal, (value) => assert.equal(value, url), setup), status);
+  assert.deepEqual(requests, [['codex', false], ['codex', true], ['doubao', true], ['workbuddy', true]]);
 });
 
 test('WorkBuddy transport keeps text and canvas references without passing binary attachments', async (t) => {
@@ -329,7 +353,7 @@ test('WorkBuddy browser login cancels cleanly and preserves an existing account 
           assert.equal(params.methodId, 'internal');
           fs.appendFileSync(paths.started, 'authenticate\\n');
           const attempt = fs.readFileSync(paths.started, 'utf8').trim().split('\\n').length;
-          assert.ok(!fs.existsSync(paths.signedIn), 'must not authenticate over a signed-in session');
+          fs.rmSync(paths.signedIn, { force: true });
           send({ method: '_codebuddy.ai/authUrl', params: { authUrl: ${JSON.stringify(unsafeUrl)}, provider: 'external' } });
           send({ method: '_codebuddy.ai/authUrl', params: { authUrl: ${JSON.stringify(browserUrl)}, provider: 'external' } });
           if (fs.existsSync(paths.deny)) {
@@ -351,8 +375,8 @@ test('WorkBuddy browser login cancels cleanly and preserves an existing account 
   const base = `http://127.0.0.1:${server.address().port}/mcp/agent/cli`;
   const login = (options = {}) => fetch(`${base}/workbuddy/login`, { method: 'POST', signal: AbortSignal.timeout(8000), ...options });
   const getStatus = async () => (await fetch(`${base}/status?runtime=workbuddy-cli`, { signal: AbortSignal.timeout(8000) })).json();
-  const readLogin = async () => {
-    const response = await login();
+  const readLogin = async (options) => {
+    const response = await login(options);
     const body = await response.text();
     assert.ok(!body.includes(fixtureToken) && !body.includes(unsafeUrl), 'browser login leaked CLI data');
     if (!response.ok) return { status: response.status, error: JSON.parse(body).error };
@@ -404,9 +428,18 @@ test('WorkBuddy browser login cancels cleanly and preserves an existing account 
   assert.ok(!JSON.stringify(status).includes(fixtureToken));
   assert.deepEqual((await readLogin()).events, [{ type: 'signed-in', status: loggedIn }]);
   assert.equal(await readFile(started, 'utf8'), 'authenticate\nauthenticate\n');
-  await rm(signedIn);
+  const switchBody = { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ switchAccount: true }) };
+  assert.equal((await login(switchBody)).status, 403);
+  assert.equal((await getStatus()).data.signedIn, true);
+  const switchOptions = { ...switchBody, headers: { ...switchBody.headers, 'sec-fetch-site': 'same-origin' } };
+  await writeFile(confirm, '3');
+  assert.deepEqual((await readLogin(switchOptions)).events, [
+    { type: 'url', url: browserUrl },
+    { type: 'signed-in', status: loggedIn },
+  ]);
+  assert.equal(await readFile(started, 'utf8'), 'authenticate\nauthenticate\nauthenticate\n');
   await writeFile(deny, 'deny');
-  const unconfirmed = await readLogin();
+  const unconfirmed = await readLogin(switchOptions);
   assert.deepEqual(unconfirmed.events.map(({ type }) => type), ['url', 'error']);
   assert.equal((await getStatus()).data.signedIn, false);
   process.env.T8PC_WORKBUDDY_CLI_PATH = join(sandbox, 'not-installed');
@@ -422,8 +455,10 @@ test('Codex browser login is local, cancellable, and updates the CLI login statu
   const flag = join(sandbox, 'signed-in');
   const started = join(sandbox, 'started');
   const confirm = join(sandbox, 'confirm');
+  const logoutFlag = join(sandbox, 'logged-out');
   process.env.T8PC_CODEX_CLI_PATH = executable;
   const app = express();
+  app.use(express.json());
   app.use('/mcp', router);
   const server = app.listen(0, '127.0.0.1');
   t.after(async () => {
@@ -442,6 +477,10 @@ test('Codex browser login is local, cancellable, and updates the CLI login statu
     if (args[1] === 'status') {
       assert.deepEqual(args, ['login','status']);
       if (!fs.existsSync(done)) { process.exitCode = 1; console.error('Not logged in'); }
+    } else if (args[0] === 'logout') {
+      assert.deepEqual(args, ['logout']);
+      fs.rmSync(done, { force: true });
+      fs.writeFileSync(${JSON.stringify(logoutFlag)}, 'logout');
     } else {
       assert.deepEqual(args, ['login']);
       fs.writeFileSync(${JSON.stringify(started)}, 'opened');
@@ -477,6 +516,44 @@ test('Codex browser login is local, cancellable, and updates the CLI login statu
   }
   assert.equal(response.status, 200);
   assert.equal((await response.json()).data.signedIn, true);
+  const switchBody = { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ switchAccount: true }) };
+  assert.equal((await login(switchBody)).status, 403);
+  await assert.rejects(access(logoutFlag), { code: 'ENOENT' });
+  const switchOptions = { ...switchBody, headers: { ...switchBody.headers, 'sec-fetch-site': 'same-origin' } };
+  response = await login(switchOptions);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).data.signedIn, true);
+  assert.equal(await readFile(logoutFlag, 'utf8'), 'logout');
+  await rm(confirm);
+  await rm(started);
+  const cancellingSwitch = new AbortController();
+  const cancelled = assert.rejects(login({ ...switchOptions, signal: cancellingSwitch.signal }), { name: 'AbortError' });
+  try {
+    for (let index = 0; index < 100; index++) {
+      if (await access(started).then(() => true, () => false)) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await access(started);
+    const blocked = await fetch(`${base}/turn`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ runtime: 'codex-cli', messages: [{ role: 'system', content: '测试' }, { role: 'user', content: '测试' }] }),
+    });
+    assert.equal(blocked.status, 409);
+    assert.match((await blocked.json()).error, /正在切换/);
+  } finally {
+    cancellingSwitch.abort();
+    await cancelled;
+  }
+  assert.equal((await (await fetch(`${base}/status?runtime=codex-cli`)).json()).data.signedIn, false);
+  await writeFile(confirm, 'authorize');
+  for (let index = 0; index < 100; index++) {
+    response = await login();
+    if (response.status !== 409) break;
+    await response.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).data.signedIn, true);
   process.env.T8PC_CODEX_CLI_PATH = join(sandbox, 'not-installed');
   assert.equal((await login()).status, 503);
 });
@@ -485,8 +562,10 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
   const sandbox = await mkdtemp(join(tmpdir(), 'canvas-cli-test-'));
   const oldInput = config.INPUT_DIR;
   const oldBase = config.BASE_DIR;
+  const oldData = config.DATA_DIR;
   config.BASE_DIR = join(sandbox, '画布 数据');
   config.INPUT_DIR = join(sandbox, 'input');
+  config.DATA_DIR = join(sandbox, 'data');
   const keys = ['T8PC_CODEX_CLI_PATH', 'T8PC_DOUBAO_CLI_PATH'];
   const previous = keys.map((key) => process.env[key]);
   const qr = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9GFRkAAAAASUVORK5CYII=';
@@ -495,6 +574,7 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
   const outsideFlag = join(sandbox, 'outside-qr');
   const fallbackFlag = join(sandbox, 'windows-temp-qr');
   const fallbackRoot = join(sandbox, 'Temp');
+  const logoutFlag = join(sandbox, 'doubao-logged-out');
   const oldLocalAppData = process.env.LOCALAPPDATA;
   await writeFile(qrFile, Buffer.from(qr, 'base64'));
   const app = express();
@@ -507,6 +587,7 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
     server.close();
     config.INPUT_DIR = oldInput;
     config.BASE_DIR = oldBase;
+    config.DATA_DIR = oldData;
     if (oldLocalAppData === undefined) delete process.env.LOCALAPPDATA;
     else process.env.LOCALAPPDATA = oldLocalAppData;
     keys.forEach((key, i) => {
@@ -544,6 +625,8 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
         if (require('node:fs').existsSync(${JSON.stringify(expireFlag)})) {
           setTimeout(() => { console.error('auth_unavailable: 登录二维码已过期'); process.exitCode = 1; }, 60);
         }
+      } else if (!codex && args[0] === 'logout') {
+        fs.writeFileSync(${JSON.stringify(logoutFlag)}, 'logout');
       } else if (args[0] === 'login' || args[0] === 'auth') {
         if (codex) console.log('Logged in using ChatGPT');
         else { console.error('login_required'); process.exitCode = 1; }
@@ -631,7 +714,7 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
   assert.equal((await post({ runtime: 'codex-cli', messages }, { 'x-forwarded-for': '203.0.113.10' })).status, 403);
   assert.equal((await post({ runtime: 'codex-cli', messages: [{ role: 'user', content: [{ type: 'image_url' }] }] })).status, 400);
 
-  const login = () => fetch(`${base}/doubao/login`, { method: 'POST' });
+  const login = (options = {}) => fetch(`${base}/doubao/login`, { method: 'POST', ...options });
   const eventList = async (response) => (await response.text()).trim().split('\n').map(JSON.parse);
   const loginResponse = await login();
   assert.match(loginResponse.headers.get('cache-control'), /no-store/);
@@ -665,6 +748,24 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
     assert.match(untrustedLogin[0].message, /无法识别的二维码位置/);
   }
   assert.deepEqual(await readdir(join(config.BASE_DIR, 'runtime-cache')), []);
+  await rm(outsideFlag);
+  await rm(fallbackFlag, { force: true });
+  await rm(expireFlag, { force: true });
+  const { withDoubaoImageSession } = require('../backend/src/utils/doubaoImageSession');
+  const canvasId = 'canvas-switch-test';
+  const oldSession = 'conversation-123';
+  await mkdir(config.DATA_DIR, { recursive: true });
+  await writeFile(join(config.DATA_DIR, `canvas_${canvasId}.json`), '{}');
+  await withDoubaoImageSession(canvasId, undefined, (session) => session.rememberSession(oldSession));
+  const oldSessionFile = join(config.DATA_DIR, 'doubao-image-sessions', `${canvasId}.json`);
+  const switchBody = { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ switchAccount: true }) };
+  assert.equal((await login(switchBody)).status, 403);
+  await assert.rejects(access(logoutFlag), { code: 'ENOENT' });
+  const switched = await eventList(await login({ ...switchBody, headers: { ...switchBody.headers, 'sec-fetch-site': 'same-origin' } }));
+  assert.deepEqual(switched.map(({ type }) => type), ['setup', 'qr', 'signed-in']);
+  assert.equal(await readFile(logoutFlag, 'utf8'), 'logout');
+  assert.equal(JSON.parse(await readFile(oldSessionFile, 'utf8')).sessionId, oldSession);
+  await withDoubaoImageSession(canvasId, undefined, (session) => assert.equal(session.sessionId, null));
 });
 
 test('Doubao CLI resumes the exact conversation for a canvas Agent chat', async (t) => {

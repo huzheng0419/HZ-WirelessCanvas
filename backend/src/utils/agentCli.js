@@ -10,7 +10,7 @@ const config = require('../config');
 const { resolveT8LocalMediaPath } = require('../providers/mediaResolver');
 const { prepareAgentCliMedia } = require('../providers/agentMedia');
 const { writeAssetAtomically } = require('./assetDownload');
-const { isDoubaoImageSessionId, withDoubaoImageSession } = require('./doubaoImageSession');
+const { isDoubaoImageSessionId, withDoubaoImageSession, rotateDoubaoImageSessions } = require('./doubaoImageSession');
 const { findManagedAgentCli, installManagedAgentCli, supportsManagedAgentCli } = require('./managedAgentCli');
 const { findGptImageSize } = require('./gptImageSize');
 
@@ -47,6 +47,8 @@ const WORKBUDDY_SAFE_ARGS = [
   '--no-plugin-management', '--setting-sources', 'none', '--settings', '{"disableAllHooks":true}', '--no-session-persistence',
 ];
 let activeTurns = 0;
+const activeAccountUsers = new Map();
+const switchingAccounts = new Set();
 let codexLoginActive = false;
 let doubaoLoginActive = false;
 let workbuddyLoginActive = false;
@@ -61,6 +63,23 @@ class AgentCliError extends Error {
 function getCli(runtime) {
   if (typeof runtime !== 'string' || !Object.hasOwn(CLI, runtime)) throw new AgentCliError('不支持的 Agent CLI');
   return CLI[runtime];
+}
+
+function useCliAccount(runtime) {
+  if (switchingAccounts.has(runtime)) throw new AgentCliError('正在切换此 CLI 的账号，请完成登录后重试。', 409);
+  activeAccountUsers.set(runtime, (activeAccountUsers.get(runtime) || 0) + 1);
+  return () => {
+    const remaining = activeAccountUsers.get(runtime) - 1;
+    if (remaining) activeAccountUsers.set(runtime, remaining);
+    else activeAccountUsers.delete(runtime);
+  };
+}
+
+function beginAccountSwitch(runtime, enabled) {
+  if (!enabled) return () => {};
+  if (activeAccountUsers.has(runtime)) throw new AgentCliError('此 CLI 还有画布任务正在运行，请等待任务结束后再切换账号。', 409);
+  switchingAccounts.add(runtime);
+  return () => switchingAccounts.delete(runtime);
 }
 
 function isFile(file) {
@@ -302,8 +321,15 @@ async function resolveLoginCli(runtime, signal, { installIfMissing = false, onSe
   return { command: installed, prefix: [] };
 }
 
+async function logoutCli(runtime, executable, signal) {
+  const { code } = await runCli(runtime, executable, ['logout'], { cwd: os.tmpdir(), signal, timeoutMs: 30000 });
+  if (code === 0 || (await getAgentCliStatus(runtime, signal)).signedIn === false) return;
+  throw new AgentCliError(`${getCli(runtime).name} 退出登录失败，请重试切换账号。`, 502);
+}
+
 async function loginDoubaoCli(signal, onQr, setup) {
   if (doubaoLoginActive) throw new AgentCliError('已有一个豆包登录正在进行', 409);
+  const endSwitch = beginAccountSwitch('doubao-cli', setup?.switchAccount);
   doubaoLoginActive = true;
   const localAbort = new AbortController();
   const combined = AbortSignal.any([signal, localAbort.signal]);
@@ -330,6 +356,15 @@ async function loginDoubaoCli(signal, onQr, setup) {
   };
   try {
     const executable = await resolveLoginCli('doubao-cli', combined, setup);
+    if (setup?.switchAccount) {
+      combined.throwIfAborted();
+      setup.onSetup?.('正在退出当前豆包账号…');
+      await rotateDoubaoImageSessions().catch(() => {
+        throw new AgentCliError('无法为新账号准备豆包生图会话，请检查画布数据目录的写入权限。', 502);
+      });
+      doubaoConversationSessions.clear();
+      await logoutCli('doubao-cli', executable, combined);
+    }
     // Node and the native CLI can prefer different Windows TEMP/TMP values.
     const cache = path.join(config.BASE_DIR, 'runtime-cache');
     try {
@@ -354,6 +389,7 @@ async function loginDoubaoCli(signal, onQr, setup) {
     await pendingQr;
     if (directory) await fs.promises.rm(directory, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
     doubaoLoginActive = false;
+    endSwitch();
   }
 }
 
@@ -404,7 +440,7 @@ function workbuddyAuthUrl(value) {
   }
 }
 
-async function readWorkbuddyLogin(executable, signal, onUrl) {
+async function readWorkbuddyLogin(executable, signal, onUrl, switchAccount = false) {
   const runtime = 'workbuddy-cli';
   const decoder = new StringDecoder('utf8');
   let pending = '';
@@ -449,9 +485,9 @@ async function readWorkbuddyLogin(executable, signal, onUrl) {
         request(io, step, '_codebuddy.ai/getUserInfo');
         continue;
       }
-      // authenticate logs out an existing session. Only use it after an unambiguous signed-out response.
-      if (result.userInfo?.userId) return complete(io, true);
-      if (Object.keys(result).length !== 0) throw unsupported();
+      const hasAccount = Boolean(result.userInfo?.userId);
+      if (hasAccount && !switchAccount) return complete(io, true);
+      if (!hasAccount && Object.keys(result).length !== 0) throw unsupported();
       if (!onUrl) return complete(io, false);
       if (!supportsLogin) throw unsupported();
       step = 3;
@@ -470,24 +506,30 @@ async function readWorkbuddyLogin(executable, signal, onUrl) {
 
 async function loginWorkbuddyCli(signal, onUrl, setup) {
   if (workbuddyLoginActive) throw new AgentCliError('已有一个 WorkBuddy 登录正在进行', 409);
+  const endSwitch = beginAccountSwitch('workbuddy-cli', setup?.switchAccount);
   workbuddyLoginActive = true;
   try {
     const executable = await resolveLoginCli('workbuddy-cli', signal, setup);
-    return await readWorkbuddyLogin(executable, signal, onUrl);
+    return await readWorkbuddyLogin(executable, signal, onUrl, setup?.switchAccount);
   } finally {
     workbuddyLoginActive = false;
+    endSwitch();
   }
 }
 
-async function loginCodexCli(signal) {
+async function loginCodexCli(signal, { switchAccount = false } = {}) {
   const runtime = 'codex-cli';
-  const executable = await resolveCli(runtime, signal);
-  if (!executable) throw new AgentCliError('未检测到 Codex CLI。请安装后重试。', 503);
   if (codexLoginActive) throw new AgentCliError('已有一个 Codex 登录正在进行', 409);
+  const endSwitch = beginAccountSwitch(runtime, switchAccount);
   codexLoginActive = true;
   try {
-    const current = await getAgentCliStatus(runtime, signal);
-    if (current.signedIn === true) return current;
+    const executable = await resolveCli(runtime, signal);
+    if (!executable) throw new AgentCliError('未检测到 Codex CLI。请安装后重试。', 503);
+    if (switchAccount) await logoutCli(runtime, executable, signal);
+    else {
+      const current = await getAgentCliStatus(runtime, signal);
+      if (current.signedIn === true) return current;
+    }
     const result = await runCli(runtime, executable, ['login'], { cwd: os.tmpdir(), signal, timeoutMs: 300_000 });
     if (result.code !== 0) throw new AgentCliError('Codex 浏览器登录未完成。请重试，或复制登录命令到终端运行。', 502);
     const status = await getAgentCliStatus(runtime, signal);
@@ -495,6 +537,7 @@ async function loginCodexCli(signal) {
     return status;
   } finally {
     codexLoginActive = false;
+    endSwitch();
   }
 }
 
@@ -608,18 +651,19 @@ async function requestAgentCli(runtime, messages, signal, doubaoConversationId) 
   if (conversationKey !== undefined && (typeof conversationKey !== 'string' || !DOUBAO_CONVERSATION_KEY.test(conversationKey))) {
     throw new AgentCliError('豆包 Agent 对话标识无效');
   }
-  const resumeId = doubaoConversationSessions.get(conversationKey);
   const unsupportedResume = '豆包 CLI 未返回可续聊的会话 ID。请更新 CLI 后新建 Agent 对话。';
   const cannotResume = '无法续接当前豆包会话。请重试。如果原会话已删除，请新建 Agent 对话。';
-  if (resumeId === null) throw new AgentCliError(unsupportedResume, 502);
-  if (activeDoubaoConversations.has(conversationKey)) throw new AgentCliError('当前豆包 Agent 对话已有请求正在运行', 409);
   validateCliMessages(messages);
   if (isWorkbuddy && messages.some(({ content }) => Array.isArray(content) && content.some((part) => part?.type !== 'text'))) {
     throw new AgentCliError('WorkBuddy Code CLI 支持文本和画布素材引用。请移除图片、视频或音频附件。');
   }
   const executable = await resolveCli(runtime, signal);
   if (!executable) throw new AgentCliError(`未检测到 ${cli.name}。请安装后重试。`, 503);
+  const resumeId = doubaoConversationSessions.get(conversationKey);
+  if (resumeId === null) throw new AgentCliError(unsupportedResume, 502);
+  if (activeDoubaoConversations.has(conversationKey)) throw new AgentCliError('当前豆包 Agent 对话已有请求正在运行', 409);
   if (activeTurns >= MAX_ACTIVE_TURNS) throw new AgentCliError('其他 Agent CLI 正在运行，请稍后再试', 429);
+  const releaseAccount = useCliAccount(runtime);
   activeTurns++;
   if (conversationKey) activeDoubaoConversations.add(conversationKey);
   let directory;
@@ -663,6 +707,7 @@ async function requestAgentCli(runtime, messages, signal, doubaoConversationId) 
     return reply;
   } finally {
     activeTurns--;
+    releaseAccount();
     if (conversationKey) activeDoubaoConversations.delete(conversationKey);
     if (directory) await fs.promises.rm(directory, { recursive: true, force: true }).catch(() => {});
   }
@@ -740,6 +785,7 @@ async function requestCodexImage(input = {}, signal) {
   const executable = await resolveCli(runtime, signal);
   if (!executable) throw new AgentCliError('未检测到 Codex CLI，请安装后重试。', 503);
   if (activeTurns >= MAX_ACTIVE_TURNS) throw new AgentCliError('其他 Agent CLI 正在运行，请稍后再试', 429);
+  const releaseAccount = useCliAccount(runtime);
   activeTurns++;
   let directory;
   try {
@@ -779,6 +825,7 @@ async function requestCodexImage(input = {}, signal) {
       : 'Codex 生图失败，请检查 CLI 版本及账号的生图权限。', 502);
   } finally {
     activeTurns--;
+    releaseAccount();
     if (directory) await fs.promises.rm(directory, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -1012,8 +1059,13 @@ async function requestDoubaoImage(input = {}, signal) {
   const runtime = 'doubao-cli';
   const executable = await resolveCli(runtime, signal);
   if (!executable) throw new AgentCliError('未检测到豆包 CLI，请安装后重试。', 503);
-  if (canvasId === undefined) return runDoubaoImage(input, executable, signal);
-  return withDoubaoImageSession(canvasId, signal, (session) => runDoubaoImage(input, executable, signal, session));
+  const releaseAccount = useCliAccount(runtime);
+  try {
+    if (canvasId === undefined) return await runDoubaoImage(input, executable, signal);
+    return await withDoubaoImageSession(canvasId, signal, (session) => runDoubaoImage(input, executable, signal, session));
+  } finally {
+    releaseAccount();
+  }
 }
 
 async function runDoubaoImage(input, executable, signal, session) {
