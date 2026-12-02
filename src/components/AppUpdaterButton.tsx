@@ -29,7 +29,8 @@ const UPDATER_ACTION_TIMEOUT_MS = {
 const UPDATER_BRIDGE_MISSING_MESSAGE =
   '当前桌面包缺少自动更新桥接，无法在应用内检查更新。请下载完整安装包覆盖安装，安装后此入口会恢复检查、下载和打开安装向导。';
 const WEB_PREVIEW_UPDATE_MESSAGE =
-  '当前不是桌面安装包，不能在这里自动更新。请打开 GitHub Release 下载最新版安装包。';
+  '当前在浏览器中打开画布。请在 HZ Local Web Service 小窗口里检查更新，也可以从下方下载安装包。';
+const GITHUB_RELEASES_URL = 'https://github.com/huzheng0419/HZ-WirelessCanvas/releases/latest';
 
 function isElectronUserAgent(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -353,21 +354,33 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
           )}
 
           <div className="mt-3 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={onPrimaryAction}
-              disabled={disabled || !canCallUpdater}
-              className={
-                  `inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
-                      isDark
-                        ? 'bg-sky-500/20 text-sky-100 hover:bg-sky-500/30 disabled:opacity-50'
-                        : 'bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50'
-                    }`
-              }
-            >
-              <PrimaryIcon status={status.status} size={12} />
-              {primaryLabel(status)}
-            </button>
+            {canCallUpdater && status.status !== 'disabled' ? (
+              <button
+                type="button"
+                onClick={onPrimaryAction}
+                disabled={disabled}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
+                  isDark
+                    ? 'bg-sky-500/20 text-sky-100 hover:bg-sky-500/30 disabled:opacity-50'
+                    : 'bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50'
+                }`}
+              >
+                <PrimaryIcon status={status.status} size={12} />
+                {primaryLabel(status)}
+              </button>
+            ) : (
+              <a
+                href={GITHUB_RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
+                  isDark ? 'bg-sky-500/20 text-sky-100 hover:bg-sky-500/30' : 'bg-sky-600 text-white hover:bg-sky-700'
+                }`}
+              >
+                <Download size={12} />
+                打开安装包下载页
+              </a>
+            )}
           </div>
         </dialog>,
         document.body,

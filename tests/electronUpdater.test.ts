@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 
 function read(path: string) {
   return readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -77,6 +78,26 @@ test('the update dialog uses the browser top layer so canvas themes cannot cover
   assert.match(button, /dialog\.showModal\(\)/);
   assert.match(button, /<\/dialog>,\s*document\.body/);
   assert.match(button, /onCancel=\{\(event\) => \{\s*event\.preventDefault\(\);\s*setOpen\(false\);/);
+});
+
+test('browser mode keeps the desktop updater in its local service window', () => {
+  const main = read('../electron/main.cjs');
+  const source = main.match(/function shouldOpenCanvasInBrowser\(\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(source);
+  const opensInBrowser = (env: Record<string, string>) => runInNewContext(`${source}\nshouldOpenCanvasInBrowser()`, {
+    process: { env },
+    isPackaged: () => true,
+  });
+
+  assert.equal(opensInBrowser({}), true);
+  assert.equal(opensInBrowser({ HZ_CANVAS_OPEN_MODE: 'browser' }), true);
+  assert.equal(opensInBrowser({ HZ_OPEN_IN_BROWSER: '1' }), true);
+  assert.equal(opensInBrowser({ HZ_CANVAS_OPEN_MODE: 'electron', HZ_OPEN_IN_BROWSER: '1' }), false);
+  assert.match(main, /\[mainWindow, browserControlWindow\]/);
+  assert.match(main, /const updater = window\.t8pc\?\.updater;/);
+  assert.match(main, /updater\.onStatus\(renderUpdate\)/);
+  assert.match(main, /await updater\[action\]\(\)/);
+  assert.match(read('../src/components/AppUpdaterButton.tsx'), /href=\{GITHUB_RELEASES_URL\}/);
 });
 
 test('release scripts verify installer, blockmap, latest.yml, and GitHub assets', () => {

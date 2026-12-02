@@ -712,8 +712,8 @@ function emitUpdaterStatus(patch = {}) {
     packaged: isPackaged(),
     updatedAt: new Date().toISOString(),
   };
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('t8pc:updater-status', updaterState);
+  for (const window of [mainWindow, browserControlWindow]) {
+    if (window && !window.isDestroyed()) window.webContents.send('t8pc:updater-status', updaterState);
   }
   return updaterState;
 }
@@ -1001,6 +1001,10 @@ function browserControlHtml(appUrl) {
     p{margin:8px 0;color:#b7c4c7;line-height:1.55;font-size:13px;}
     code{display:block;margin:14px 0;padding:10px;border-radius:8px;background:#071011;color:#8ff5d2;word-break:break-all;}
     button{border:0;border-radius:8px;padding:9px 13px;margin-right:8px;cursor:pointer;background:#19c37d;color:#04110b;font-weight:700;}
+    button:disabled{opacity:.55;cursor:default;}
+    .updates{margin-top:16px;padding-top:12px;border-top:1px solid #354448;}
+    #updateBtn{background:#16343b;color:#c2f8ff;}
+    #updateStatus{min-height:19px;max-height:65px;overflow:auto;overflow-wrap:anywhere;}
     .muted{font-size:12px;color:#7f8d91;}
   </style>
 </head>
@@ -1011,6 +1015,10 @@ function browserControlHtml(appUrl) {
     <code id="url"></code>
     <button id="openBtn">Open Browser Again</button>
     <p class="muted">Keep this small window open while using the browser page. Closing it will stop the local backend service.</p>
+    <section class="updates" aria-label="桌面更新">
+      <button id="updateBtn" type="button">检查更新</button>
+      <p id="updateStatus" role="status">正在读取当前版本…</p>
+    </section>
   </div>
   <script>
     const appUrl = ${JSON.stringify(safeUrl)};
@@ -1019,6 +1027,49 @@ function browserControlHtml(appUrl) {
       if (window.t8pc && window.t8pc.openExternal) window.t8pc.openExternal(appUrl);
       else location.href = appUrl;
     });
+
+    const updater = window.t8pc?.updater;
+    const updateButton = document.getElementById('updateBtn');
+    const updateStatus = document.getElementById('updateStatus');
+    let state = { status: 'idle', message: '等待检查更新' };
+    let pending = false;
+
+    function renderUpdate(next) {
+      if (next) state = next;
+      const { status, currentVersion, availableVersion, progress, downloaded, error, message } = state;
+      const version = currentVersion ? '当前 v' + currentVersion + ' · ' : '';
+      const percentage = status === 'downloading' && progress ? ' ' + Math.round(progress.percent) + '%' : '';
+      updateStatus.textContent = version + (error || message) + percentage;
+      if (status === 'checking') updateButton.textContent = '检查中…';
+      else if (status === 'downloading') updateButton.textContent = '下载中…';
+      else if (status === 'installing') updateButton.textContent = '正在打开安装向导…';
+      else if (downloaded) updateButton.textContent = '打开安装向导';
+      else if (status === 'available') updateButton.textContent = availableVersion ? '下载 v' + availableVersion : '下载更新';
+      else updateButton.textContent = '检查更新';
+      updateButton.disabled = !updater || pending || ['checking', 'downloading', 'installing', 'disabled'].includes(status);
+    }
+
+    if (updater) {
+      updater.onStatus(renderUpdate);
+      updater.getStatus().then(renderUpdate).catch(() => renderUpdate({ ...state, status: 'error', message: '读取更新状态失败，请点击检查更新。' }));
+      updateButton.addEventListener('click', async () => {
+        if (pending) return;
+        const action = state.downloaded ? 'install' : state.status === 'available' ? 'download' : 'check';
+        pending = true;
+        renderUpdate();
+        try {
+          const result = await updater[action]();
+          if (result?.status) renderUpdate(result.status);
+        } catch (error) {
+          renderUpdate({ ...state, status: 'error', error: error?.message || '更新操作失败，请重试。' });
+        } finally {
+          pending = false;
+          renderUpdate();
+        }
+      });
+    } else {
+      renderUpdate({ status: 'disabled', message: '桌面更新接口不可用。' });
+    }
   </script>
 </body>
 </html>`;
@@ -1032,9 +1083,9 @@ function createBrowserControlWindow(appUrl) {
   }
   browserControlWindow = new BrowserWindow({
     width: 560,
-    height: 300,
+    height: 385,
     minWidth: 460,
-    minHeight: 260,
+    minHeight: 350,
     show: true,
     backgroundColor: '#101315',
     title: 'HZ Local Web Service',
