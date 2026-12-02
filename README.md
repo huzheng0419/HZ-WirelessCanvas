@@ -10,13 +10,13 @@ https://www.runninghub.cn/?inviteCode=rh-v1121
 My favorite girl Go YounJung
 # 争争的无限画布 · HZ-WirelessCanvas
 
-> AI 节点画布工作流工具 · Web + Electron 桌面端｜v2.1.41
+> AI 节点画布工作流工具 · Web + Electron 桌面端｜v2.1.42
 >
 > GitHub：<https://github.com/huzheng0419/HZ-WirelessCanvas>
 
 一个面向 AI 创作的 **节点式画布**：拖拽节点、连线编排、生成图像 / 视频 / 音频、调用 LLM、串接 RunningHub 工作流，叠加批量执行、智能对齐、打组、主题模板与终端日志。Web 浏览器和桌面端均可使用。
 
-![status](https://img.shields.io/badge/version-v2.1.41-brightgreen) ![node](https://img.shields.io/badge/node-%E2%89%A518-blue) ![react](https://img.shields.io/badge/react-19-61dafb) ![electron](https://img.shields.io/badge/electron-33-47848f) ![license](https://img.shields.io/badge/license-MIT-yellow)
+![status](https://img.shields.io/badge/version-v2.1.42-brightgreen) ![node](https://img.shields.io/badge/node-%E2%89%A518-blue) ![react](https://img.shields.io/badge/react-19-61dafb) ![electron](https://img.shields.io/badge/electron-33-47848f) ![license](https://img.shields.io/badge/license-MIT-yellow)
 
 ---
 
@@ -25,7 +25,7 @@ My favorite girl Go YounJung
 | 项 | 值 |
 |---|---|
 | 项目 | HZ-WirelessCanvas（争争的无限画布） |
-| 当前版本 | `v2.1.41` |
+| 当前版本 | `v2.1.42` |
 | 维护者 | `HZ`（GitHub [huzheng0419](https://github.com/huzheng0419)）· 主作者署名 [T8mars](https://github.com/T8mars) |
 | 授权 | MIT |
 
@@ -35,7 +35,8 @@ My favorite girl Go YounJung
 
 | 版本 | 摘要 |
 |---|---|
-| **v2.1.41**（当前） | 改善 Prompt 编辑、空白行处理和 `@` 素材引用 |
+| **v2.1.42**（当前） | 修复 Fluent 主题下画布遮住桌面更新面板的问题 |
+| v2.1.41 | 改善 Prompt 编辑、空白行处理和 `@` 素材引用 |
 | v2.1.40 | 顶栏「检查更新」点击后直接检查并显示结果 |
 | v2.1.39 | 聊天智能体内置 SD2.5V5，多素材上传预览显示各文件名 |
 | v2.1.38 | 修复「输出素材」节点的单视频轻量预览 |

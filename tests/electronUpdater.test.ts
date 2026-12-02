@@ -70,6 +70,15 @@ test('preload and frontend expose a narrow updater surface', () => {
   assert.match(button, /onClick=\{onToolbarAction\}/);
 });
 
+test('the update dialog uses the browser top layer so canvas themes cannot cover it', () => {
+  const button = read('../src/components/AppUpdaterButton.tsx');
+
+  assert.match(button, /createPortal\(\s*<dialog/);
+  assert.match(button, /dialog\.showModal\(\)/);
+  assert.match(button, /<\/dialog>,\s*document\.body/);
+  assert.match(button, /onCancel=\{\(event\) => \{\s*event\.preventDefault\(\);\s*setOpen\(false\);/);
+});
+
 test('release scripts verify installer, blockmap, latest.yml, and GitHub assets', () => {
   const postBuild = read('../electron/_post_build.cjs');
   const distRelease = read('../scripts/dist-release.cjs');

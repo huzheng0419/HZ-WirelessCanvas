@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Download, Loader2, RefreshCw, RotateCcw, X } from 'lucide-react';
 
 interface AppUpdaterButtonProps {
@@ -118,7 +119,7 @@ function PrimaryIcon({ status, size }: { status: T8UpdaterStatusCode; size: numb
 }
 
 export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<T8UpdaterStatus>(fallbackStatus);
@@ -174,15 +175,10 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
   }, [desktopShellDetected, hasUpdater]);
 
   useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (target instanceof Node && rootRef.current && !rootRef.current.contains(target)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
   }, [open]);
 
   const tone = statusTone(status.status);
@@ -192,7 +188,6 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
     status.error === '自动更新桥接不可用'
       ? status.message || status.error
       : status.error || status.message || '等待检查更新';
-  const updaterUnavailable = desktopShellDetected && !hasUpdater;
   const disabled =
     busy ||
     status.status === 'checking' ||
@@ -297,11 +292,13 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
   };
 
   return (
-    <div ref={rootRef} className="relative">
+    <>
       <button
         type="button"
         onClick={onToolbarAction}
+        aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls={open ? 't8-desktop-update-dialog' : undefined}
         className={buttonClass}
         title={status.message || '自动更新'}
       >
@@ -309,20 +306,25 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
         <span className="text-[11px]">{statusLabel(status)}</span>
       </button>
 
-      {open && (
-        <div
-            className={
-              `absolute right-0 top-full z-[70] mt-2 w-[280px] rounded-xl border p-3 shadow-2xl backdrop-blur-md ${
-                  isDark
-                    ? 'border-white/10 bg-zinc-950/95 text-white shadow-black/30'
-                    : 'border-zinc-200 bg-white/95 text-zinc-900 shadow-zinc-300/50'
-                }`
-          }
-          onPointerDown={(event) => event.stopPropagation()}
+      {open && createPortal(
+        <dialog
+          ref={dialogRef}
+          id="t8-desktop-update-dialog"
+          aria-labelledby="t8-desktop-update-title"
+          data-canvas-floating-ui="desktop-update"
+          className={`m-auto w-[420px] max-w-[calc(100vw-2rem)] rounded-xl border p-4 shadow-2xl backdrop:bg-black/45 ${
+            isDark
+              ? 'border-white/15 bg-zinc-950 text-white shadow-black/50'
+              : 'border-zinc-200 bg-white text-zinc-900 shadow-zinc-300/60'
+          }`}
+          onCancel={(event) => {
+            event.preventDefault();
+            setOpen(false);
+          }}
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className={`text-[12px] font-bold`}>桌面更新</div>
+              <h2 id="t8-desktop-update-title" className="text-sm font-semibold">桌面更新</h2>
               <div className={`mt-1 text-[11px] ${isDark ? 'text-white/60' : 'text-zinc-500'}`}>
                 当前 v{status.currentVersion || '...'}{nextVersion ? ` / ${nextVersion}` : ''}
               </div>
@@ -331,13 +333,13 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
               type="button"
               onClick={() => setOpen(false)}
               className={`rounded-md p-1 ${isDark ? 'hover:bg-white/10' : 'hover:bg-black/5'}`}
-              title="关闭"
+              aria-label="关闭桌面更新"
             >
               <X size={14} />
             </button>
           </div>
 
-          <div role="status" className={`mt-3 text-[12px] leading-relaxed ${isDark ? 'text-white/75' : 'text-zinc-700'}`}>
+          <div role="status" className={`mt-3 break-words text-xs leading-relaxed ${isDark ? 'text-white/75' : 'text-zinc-700'}`}>
             {detailText}
           </div>
 
@@ -367,8 +369,9 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
               {primaryLabel(status)}
             </button>
           </div>
-        </div>
+        </dialog>,
+        document.body,
       )}
-    </div>
+    </>
   );
 }
