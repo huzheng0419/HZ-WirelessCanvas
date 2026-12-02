@@ -1,0 +1,114 @@
+[
+  {
+    "kind": "genre",
+    "key": "fantasy_xianxia",
+    "name": "玄幻修仙",
+    "file": "genre/fantasy_xianxia.webp",
+    "bytes": 119078,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/1f48e6125444ee2f7a1df247dbe4d70676f05956.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "urban_realistic",
+    "name": "都市现实",
+    "file": "genre/urban_realistic.webp",
+    "bytes": 52822,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/444fa048888a9cc7c057ace1ca4cc4e3a079c587.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "costume_romance",
+    "name": "古装言情",
+    "file": "genre/costume_romance.webp",
+    "bytes": 90692,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/f55a2ff8233346ad5f48dd960ad7536eb8fdedcd.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "suspense_mystery",
+    "name": "悬疑推理",
+    "file": "genre/suspense_mystery.webp",
+    "bytes": 37506,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/05e143e3bbb0b3cd05241bb99d5ead6b751a2280.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "horror_weird",
+    "name": "惊悚怪谈",
+    "file": "genre/horror_weird.webp",
+    "bytes": 99936,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/ab5cf1b1b6ab9f2695ab81e5489ed09d60b0fd53.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "crime_spy",
+    "name": "犯罪谍战",
+    "file": "genre/crime_spy.webp",
+    "bytes": 66564,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/3d9809065aff7bf8c528ea134925cfccd5a2be27.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "family_ethics",
+    "name": "家庭伦理",
+    "file": "genre/family_ethics.webp",
+    "bytes": 74946,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/a42ed0978ed9b07242b09944a2d45568c5e6923e.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "post_apocalyptic_scifi",
+    "name": "末世科幻",
+    "file": "genre/post_apocalyptic_scifi.webp",
+    "bytes": 136254,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/208648077b4fc15b8c6c331509521cb689f92805.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "historical_legend",
+    "name": "历史传奇",
+    "file": "genre/historical_legend.webp",
+    "bytes": 159000,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/1829f769ad49457dfd0043fe3dbfab85ba62b452.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "comedy",
+    "name": "喜剧",
+    "file": "genre/comedy.webp",
+    "bytes": 85526,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/4375dce902996322f575b285bf98b1dfd328c663.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "mainstream_theme",
+    "name": "主旋律",
+    "file": "genre/mainstream_theme.webp",
+    "bytes": 85418,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/4f848c86a7f0abcbd2961d5cece13f5d415824f1.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "sports_competition",
+    "name": "体育竞技",
+    "file": "genre/sports_competition.webp",
+    "bytes": 116802,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/d15289023daf283144e6a9fe82d99bf9d233a651.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "workplace_industry",
+    "name": "职场行业",
+    "file": "genre/workplace_industry.webp",
+    "bytes": 55962,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/c296b82169118b9325abccb92d40787f7e5dfba6.webp"
+  },
+  {
+    "kind": "genre",
+    "key": "heritage_ich",
+    "name": "文旅非遗",
+    "file": "genre/heritage_ich.webp",
+    "bytes": 113578,
+    "source": "https://libtv-res.liblib.art/upload-images/3a0c814ccb064fdbb92f554a7035f7c4/4dec2d60b504b4e3e24ec806e21b6cf5e66c219a.webp"
+  }
+]

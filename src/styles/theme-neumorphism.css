@@ -166,7 +166,7 @@ html[data-theme-visual="neumorphism"] .t8-textarea:focus {
 }
 
 html[data-theme-visual="neumorphism"] .t8-btn,
-html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button),
+html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch),
 html[data-theme-visual="neumorphism"] .react-flow__controls-button,
 html[data-theme-visual="neumorphism"] .t8-theme-music-toggle {
   background: var(--neumo-surface-raised) !important;
@@ -175,19 +175,53 @@ html[data-theme-visual="neumorphism"] .t8-theme-music-toggle {
   box-shadow: var(--neumo-shadow-button) !important;
 }
 
+/* 选中态（底栏胶囊 / 设定选项 / 模式 chip）。
+   上面那条通用规则用 !important 把每个 button 的背景、边框、文字色都接管了，
+   组件自己用 Tailwind 表达的「选中」外观（border-cyan-400 / bg-cyan-400/10）
+   根本不可能赢过它 —— 结果是选中与未选中长得一模一样，用户会以为「点了没反应」。
+   选择器刻意与上面那条同构（同样排除边上的按钮和组色块），只是多带一个
+   [data-active="true"]。只给「有选中语义」的控件加这个属性，普通按钮不受影响。
+
+   注意：这一段必须写在下面的 :hover 之后。hover 会把文字色改成 var(--t8-accent)，
+   与本主题的选中底色同属浅蓝系，特相同时靠顺序决定胜负 —— 写在 hover 前面，
+   鼠标一停在选中项上文字就被吃掉（实测：按钮变成一块没有文字的蓝方块）。
+   hover 自己的 translate 抬升是独立属性，不受这里覆盖，所以停在选中项上仍有反馈。 */
 html[data-theme-visual="neumorphism"] .t8-btn:hover,
-html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):hover,
+html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch):hover,
 html[data-theme-visual="neumorphism"] .react-flow__controls-button:hover,
 html[data-theme-visual="neumorphism"] .t8-theme-music-toggle:hover {
-  transform: translateY(-1px);
+  /* 用独立的 translate 属性，而不是 transform 简写。
+     transform 是整条覆盖的：这里写 transform: translateY(-1px) 会把组件自己用
+     Tailwind -translate-x-1/2 -translate-y-1/2 做的居中一起抹掉（按钮在 hover 时
+     横跳 60px，剧本设定器的「融合题材」按钮就是这么跳的）。
+     translate / rotate / scale 是独立属性，与 transform 相乘而非替换。 */
+  translate: 0 -1px;
   color: var(--t8-accent) !important;
   border-color: var(--t8-border-strong) !important;
   box-shadow: var(--neumo-shadow-strong) !important;
 }
 
+html[data-theme-visual="neumorphism"] .t8-btn[data-active="true"],
+html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch)[data-active="true"],
+html[data-theme-visual="neumorphism"] .react-flow__controls-button[data-active="true"],
+html[data-theme-visual="neumorphism"] .t8-theme-music-toggle[data-active="true"] {
+  background: linear-gradient(145deg, var(--t8-accent-hover), var(--t8-accent)) !important;
+  border-color: color-mix(in srgb, var(--t8-accent) 70%, transparent) !important;
+  color: var(--t8-accent-text) !important;
+  box-shadow: var(--neumo-shadow-inset) !important;
+}
+
+/* 底部胶囊「已设定」的值文字。本主题按钮底色跟面板走（浅色模式下是浅底），
+   组件写死的 text-white 在浅底上只有 1.1:1。改用面板主文字色 —— token 跟着
+   light/dark 走，深色模式下仍是浅字，两种模式都对。
+   未设定（data-tab-value="auto"）保持组件的 text-zinc-500。 */
+html[data-theme-visual="neumorphism"] [data-tab-value="set"] {
+  color: var(--t8-text-main) !important;
+}
+
 html[data-theme-visual="neumorphism"] .t8-btn:active,
-html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):active {
-  transform: translateY(0);
+html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch):active {
+  translate: 0 0;
   box-shadow: var(--neumo-shadow-inset) !important;
 }
 
@@ -331,8 +365,8 @@ html[data-theme-visual="neumorphism"] .react-flow__edge:hover .react-flow__edge-
 }
 
 html[data-theme-visual="neumorphism"] .t8-group-box {
-  background: color-mix(in srgb, var(--t8-bg-panel-elevated) 22%, transparent) !important;
-  border-color: color-mix(in srgb, var(--t8-border-strong) 48%, transparent) !important;
+  background: var(--t8-group-bg, color-mix(in srgb, var(--t8-bg-panel-elevated) 42%, transparent)) !important;
+  border-color: var(--t8-group-border, color-mix(in srgb, var(--t8-border-strong) 70%, transparent)) !important;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--neumo-highlight) 46%, transparent) !important;
 }
 

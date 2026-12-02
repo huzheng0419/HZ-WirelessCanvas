@@ -99,6 +99,7 @@ test('normalizeAdvancedProviders merges built-in provider model defaults into ol
   assert.equal(modelscope?.imageModels[0], 'Tongyi-MAI/Z-Image-Turbo');
   assert.equal(modelscope?.chatModels[0], 'Qwen/Qwen3-235B-A22B');
   assert.equal(volcengine?.imageModels[0], 'doubao-seedream-4-0-250828');
+  assert.equal(volcengine?.defaults.imageModel, 'doubao-seedream-5-5-261028');
   assert.equal(volcengine?.videoModels[0], 'doubao-seedance-2-5-260628');
   assert.equal(volcengine?.chatModels[0], 'doubao-seed-1-6-250615');
 });

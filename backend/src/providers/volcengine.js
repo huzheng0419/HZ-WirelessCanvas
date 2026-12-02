@@ -1,4 +1,5 @@
 const openaiCompatible = require('./openaiCompatible');
+const { DEFAULT_VOLCENGINE_IMAGE_MODEL } = require('./registry');
 const { resolveMediaRef } = require('./mediaResolver');
 const { privatizeVolcengineMedia, shouldUseVolcenginePrivateMedia } = require('./volcenginePrivateMedia');
 
@@ -215,7 +216,9 @@ function extractStatus(raw) {
 async function resolveRefs(refs, options = {}) {
   const out = [];
   for (const ref of Array.isArray(refs) ? refs : []) {
-    const value = typeof ref === 'string' ? ref : ref?.url || ref?.imageUrl || ref?.value;
+    const value = typeof ref === 'string'
+      ? ref
+      : ref?.source || ref?.xixiReferenceSource || ref?.url || ref?.imageUrl || ref?.value;
     if (!value) continue;
     if (String(value).trim().startsWith('asset://')) {
       out.push(String(value).trim());
@@ -235,7 +238,7 @@ async function resolveMediaItems(refs, options = {}) {
   for (const ref of Array.isArray(refs) ? refs : []) {
     const value = typeof ref === 'string'
       ? ref
-      : ref?.url || ref?.imageUrl || ref?.videoUrl || ref?.audioUrl || ref?.value;
+      : ref?.source || ref?.xixiReferenceSource || ref?.url || ref?.imageUrl || ref?.videoUrl || ref?.audioUrl || ref?.value;
     if (!value) continue;
     try {
       if (String(value).trim().startsWith('asset://')) {
@@ -352,7 +355,11 @@ async function generateImage(provider, input = {}, options = {}) {
   }
   let model;
   try {
-    model = selectedModel(input.model || input.providerModel, provider.imageModels, provider.defaults?.imageModel || 'doubao-seedream-4-0-250828');
+    model = selectedModel(
+      input.model || input.providerModel || provider.defaults?.imageModel,
+      provider.imageModels,
+      DEFAULT_VOLCENGINE_IMAGE_MODEL,
+    );
   } catch (e) {
     return { ok: false, code: 'invalid_model', providerId: provider.id, protocol: 'volcengine', error: e.message };
   }
@@ -363,9 +370,11 @@ async function generateImage(provider, input = {}, options = {}) {
     size: String(input.size || '1024x1024'),
     response_format: input.response_format || 'url',
   };
-  if (input.n != null) body.n = Number(input.n);
+  const isSeedream55 = model === DEFAULT_VOLCENGINE_IMAGE_MODEL;
+  if (input.n != null && !isSeedream55) body.n = Number(input.n);
   try {
     const images = await resolveRefs(input.images || input.referenceImages || input.reference_images, options);
+    if (isSeedream55 && images.length > 10) throw new Error('豆包 Seedream 5.5 单次最多支持 10 张参考图。');
     if (images.length) body.image = images.slice(0, 10);
   } catch (e) {
     return { ok: false, code: 'invalid_reference', providerId: provider.id, protocol: 'volcengine', error: e?.message || '参考图解析失败。' };
@@ -520,6 +529,8 @@ async function generateVideo(provider, input = {}, options = {}) {
   if (input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio) {
     body.ratio = String(input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio);
   }
+  const omniReferenceTaskType = String(providerParams.omni_reference_task_type ?? input.omni_reference_task_type ?? '').trim().toLowerCase();
+  if (['auto', 'edit', 'extend'].includes(omniReferenceTaskType)) body.omni_reference_task_type = omniReferenceTaskType;
   if (input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
   if (truthyParam(providerParams.generate_audio ?? input.generate_audio)) body.generate_audio = true;
   if (truthyParam(providerParams.return_last_frame ?? input.return_last_frame)) body.return_last_frame = true;

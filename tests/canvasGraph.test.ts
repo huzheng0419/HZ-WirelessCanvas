@@ -55,10 +55,10 @@ test('sanitizeCanvasGraph repairs placeholder node labels from old imports', () 
   const result = sanitizeCanvasGraph([
     { id: 'img-v4', type: 'image-v4', position: { x: 0, y: 0 }, data: { label: '[text]' } },
     { id: 'angle', type: 'rh-angle-ctrl-v2', position: { x: 20, y: 20 }, data: { label: 'text' } },
-    { id: 'custom', type: 'image-v3', position: { x: 40, y: 40 }, data: { label: 'Custom name' } },
+    { id: 'custom', type: 'seedance', position: { x: 40, y: 40 }, data: { label: 'Custom name' } },
   ], []);
 
-  assert.equal((result.nodes[0].data as any).label, '图片V4');
+  assert.equal((result.nodes[0].data as any).label, '图像生成');
   assert.equal((result.nodes[1].data as any).label, '角度控制V2');
   assert.equal((result.nodes[2].data as any).label, 'Custom name');
   assert.equal(result.changed, true);

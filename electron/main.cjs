@@ -461,8 +461,10 @@ function getUserDataDir() {
 }
 
 function shouldEnforceLicense() {
+  // Packaged releases require activation; development runs remain license-free.
+  if (isPackaged()) return true;
   if (process.env.HZ_LICENSE_BYPASS === '1') return false;
-  return isPackaged() || process.env.HZ_LICENSE_FORCE === '1';
+  return process.env.HZ_LICENSE_FORCE === '1';
 }
 
 function licenseOptions() {
@@ -742,6 +744,7 @@ function ensureAutoUpdater() {
       dbgLog('[updater] checking GitHub Releases');
       emitUpdaterStatus({
         status: 'checking',
+        availableVersion: null,
         message: '正在检查更新',
         progress: null,
         downloaded: false,
@@ -764,7 +767,8 @@ function ensureAutoUpdater() {
       dbgLog('[updater] no update available');
       emitUpdaterStatus({
         status: 'not-available',
-        message: '已是最新版本',
+        availableVersion: null,
+        message: '未发现可用更新',
         progress: null,
         downloaded: false,
         error: null,
@@ -1254,6 +1258,27 @@ ipcMain.handle('t8pc:get-info', () => ({
 }));
 
 ipcMain.handle('t8pc:open-external', async (_event, url) => openExternalUrl(url));
+ipcMain.handle('t8pc:clipboard:read-image', () => {
+  try {
+    const image = clipboard.readImage();
+    if (!image || image.isEmpty()) {
+      return { success: false, message: '剪贴板里没有图片' };
+    }
+    const bytes = image.toPNG();
+    if (!bytes || bytes.length === 0) {
+      return { success: false, message: '剪贴板图片读取为空' };
+    }
+    return {
+      success: true,
+      dataUrl: `data:image/png;base64,${bytes.toString('base64')}`,
+      mime: 'image/png',
+      name: `clipboard-${Date.now()}.png`,
+      size: bytes.length,
+    };
+  } catch (error) {
+    return { success: false, message: normalizeError(error) };
+  }
+});
 ipcMain.handle('t8pc:parse-auth:login', async (_event, profileId) => openParseAuthWindow(profileId));
 ipcMain.handle('t8pc:parse-auth:get-cookie', async (_event, profileId) => getParseAuthCookie(profileId));
 ipcMain.handle('t8pc:parse-auth:list-saved', async (_event, profileId) => listSavedParseAuth(profileId));

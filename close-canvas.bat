@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
+chcp 65001 >nul
 
 set "APP_DIR=%~dp0"
 set "PID_FILE=%APP_DIR%tmp\t8-backend.pid"

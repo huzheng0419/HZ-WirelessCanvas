@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { memo, useMemo } from 'react';
 import {
   Image as ImageIcon,
   Video as VideoIcon,
@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import MaterialThumbnail from './MaterialThumbnail';
 import type { Material } from './useUpstreamMaterials';
+import { imageMaterialName } from './mediaMentions';
+import { useMaterialSort } from './useMaterialSort';
 
 /**
  * MaterialPreviewSection - 上游素材聚合预览区
@@ -45,7 +47,7 @@ interface Props {
   onReorder: (newOrder: string[]) => void;
   /** 仅 origin='local' 的素材会显示删除按钮, 点击触发本回调 */
   onRemoveLocal?: (m: Material) => void;
-  /** origin='upstream' 的素材可从当前节点排除, 不会断开连线 */
+  /** 排除上游素材；连线不再承载其他素材时同步断开。 */
   onExcludeUpstream?: (m: Material) => void;
   /** 当前节点已排除但仍存在的上游素材数量 */
   excludedCount?: number;
@@ -60,9 +62,19 @@ interface Props {
   /** 在 image 分组末尾追加 [+] 上传按钮 (仅 ImageNode 等需要本地上传的节点用) */
   imageUploadAction?: UploadAction;
   actions?: React.ReactNode;
+  /** 追加在参考图缩略图和上传按钮之后的内容。 */
+  imageRowEnd?: React.ReactNode;
   /** 自定义头部标题, 默认「上游素材」 */
   title?: string;
+  /** 仅显示素材内容时隐藏分组标题栏。 */
+  showHeader?: boolean;
   className?: string;
+  /** 九宫格式参考图预览：每行最多 9 个，序号位于缩略图右下角。 */
+  compactReferenceGrid?: boolean;
+  /** 在参考图缩略图下显示素材名。 */
+  showImageNames?: boolean;
+  /** 允许上游音频在缩略图中直接播放。 */
+  audioPlayable?: boolean;
 }
 
 const ICON_MAP = {
@@ -97,17 +109,16 @@ const MaterialPreviewSection = ({
   groups = ['text', 'image', 'video', 'audio'],
   imageUploadAction,
   actions,
+  imageRowEnd,
   title = '上游素材',
+  showHeader = true,
   className = '',
+  compactReferenceGrid = false,
+  showImageNames = compactReferenceGrid,
+  audioPlayable = false,
 }: Props) => {
   const total = texts.length + images.length + videos.length + audios.length;
   const compactPreview = !selected && total > COMPACT_PREVIEW_THRESHOLD;
-  const sortScopeRef = useRef(`material-preview-${Math.random().toString(36).slice(2)}`);
-  const [sortDrag, setSortDrag] = useState<{ activeId: string; overId: string | null; moved: boolean } | null>(null);
-  const sortDragRef = useRef<{ activeId: string; overId: string | null; moved: boolean } | null>(null);
-  const sortStartRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
-  const sortWindowCleanupRef = useRef<(() => void) | null>(null);
-
   const allItems = useMemo(() => {
     const m: Record<string, Material[]> = {
       text: texts,
@@ -118,86 +129,22 @@ const MaterialPreviewSection = ({
     return groups.flatMap((g) => m[g] || []);
   }, [groups, texts, images, videos, audios]);
 
-  const setSortDragState = (next: typeof sortDrag) => {
-    sortDragRef.current = next;
-    setSortDrag(next);
-  };
+  const { sortScope, sortDrag, beginSortDrag } = useMaterialSort(allItems, onReorder);
 
-  const cleanupSortWindowListeners = () => {
-    sortWindowCleanupRef.current?.();
-    sortWindowCleanupRef.current = null;
-  };
-
-  const findSortOverId = (clientX: number, clientY: number): string | null => {
-    const scope = sortScopeRef.current;
-    const stack = document.elementsFromPoint(clientX, clientY);
-    for (const el of stack) {
-      if (!(el instanceof HTMLElement)) continue;
-      const thumb = el.closest(`[data-material-preview-section="${scope}"][data-material-preview-thumb-id]`) as HTMLElement | null;
-      if (thumb) return thumb.dataset.materialPreviewThumbId || null;
-    }
-    return null;
-  };
-
-  const finishSortDrag = () => {
-    const current = sortDragRef.current;
-    if (!current) return;
-    cleanupSortWindowListeners();
-    if (current.moved && current.overId && current.activeId !== current.overId) {
-      const ids = allItems.map((it) => it.id);
-      const oldIdx = ids.indexOf(current.activeId);
-      const newIdx = ids.indexOf(current.overId);
-      if (oldIdx >= 0 && newIdx >= 0) {
-        const moved = ids.slice();
-        const [item] = moved.splice(oldIdx, 1);
-        moved.splice(newIdx, 0, item);
-        onReorder(moved);
+  const mediaNumberById = useMemo(() => {
+    const numbers = new Map<string, number>();
+    let number = 0;
+    for (const material of allItems) {
+      if (material.kind === 'image' || material.kind === 'video' || material.kind === 'audio') {
+        number += 1;
+        numbers.set(material.id, number);
       }
     }
-    sortStartRef.current = null;
-    setSortDragState(null);
-  };
+    return numbers;
+  }, [allItems]);
 
-  const beginSortDrag = (event: PointerEvent<HTMLDivElement>, itemId: string) => {
-    if (allItems.length <= 1) return;
-    if ((event.target as HTMLElement | null)?.closest('button')) return;
-    event.preventDefault();
-    event.stopPropagation();
-    cleanupSortWindowListeners();
-    sortStartRef.current = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
-    setSortDragState({ activeId: itemId, overId: itemId, moved: false });
-
-    const onWindowMove = (nativeEvent: globalThis.PointerEvent) => {
-      const current = sortDragRef.current;
-      const start = sortStartRef.current;
-      if (!current || !start) return;
-      nativeEvent.preventDefault();
-      nativeEvent.stopPropagation();
-      const moved = current.moved || Math.hypot(nativeEvent.clientX - start.x, nativeEvent.clientY - start.y) >= 3;
-      const overId = findSortOverId(nativeEvent.clientX, nativeEvent.clientY) || current.overId;
-      if (moved !== current.moved || overId !== current.overId) {
-        setSortDragState({ ...current, moved, overId });
-      }
-    };
-    const onWindowUp = (nativeEvent: globalThis.PointerEvent) => {
-      nativeEvent.preventDefault();
-      nativeEvent.stopPropagation();
-      finishSortDrag();
-    };
-    window.addEventListener('pointermove', onWindowMove, true);
-    window.addEventListener('pointerup', onWindowUp, true);
-    window.addEventListener('pointercancel', onWindowUp, true);
-    sortWindowCleanupRef.current = () => {
-      window.removeEventListener('pointermove', onWindowMove, true);
-      window.removeEventListener('pointerup', onWindowUp, true);
-      window.removeEventListener('pointercancel', onWindowUp, true);
-    };
-  };
-
-  useEffect(() => () => cleanupSortWindowListeners(), []);
-
-  // 没有任何素材也没有上传入口 → 不渲染
-  if (total === 0 && !imageUploadAction && excludedCount <= 0) return null;
+  // 有添加入口时，空节点也要显示素材区。
+  if (total === 0 && !imageUploadAction && !actions && !imageRowEnd && excludedCount <= 0) return null;
 
   // ============== 主题样式 ==============
   const headerStyle: React.CSSProperties = {
@@ -263,50 +210,46 @@ const MaterialPreviewSection = ({
       onMouseDown={(e) => e.stopPropagation()}
     >
       {/* ============== 标题头 (仅作为分组标识 + 数量徽章, 不再可折叠) ============== */}
-      <div
-        className="t8-material-preview-header w-full flex items-center gap-1.5 select-none"
-        style={headerStyle}
-      >
-        <Layers size={12} />
-        <span style={{ flex: 1, textAlign: 'left' }}>{title}</span>
-        {excludedCount > 0 && onRestoreExcluded && (
-          <button
-            type="button"
-            className="nodrag nopan"
-            style={restoreStyle}
-            title="恢复当前节点排除的上游素材"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              onRestoreExcluded();
-            }}
-          >
-            恢复{excludedCount}
-          </button>
-        )}
-        <span className="t8-material-preview-count" style={headerCountStyle}>{total}</span>
-      </div>
+      {showHeader && (
+        <div
+          className="t8-material-preview-header w-full flex items-center gap-1.5 select-none"
+          style={headerStyle}
+        >
+          <Layers size={12} />
+          <span style={{ flex: 1, textAlign: 'left' }}>{title}</span>
+          {excludedCount > 0 && onRestoreExcluded && (
+            <button
+              type="button"
+              className="nodrag nopan"
+              style={restoreStyle}
+              title="恢复当前节点排除的上游素材"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRestoreExcluded();
+              }}
+            >
+              恢复{excludedCount}
+            </button>
+          )}
+          <span className="t8-material-preview-count" style={headerCountStyle}>{total}</span>
+        </div>
+      )}
       {actions ? <div className="flex flex-wrap items-center gap-1.5">{actions}</div> : null}
 
       {/* ============== 内容区 - 分组 + pointer 排序 (始终展开) ============== */}
-      {total > 0 || imageUploadAction ? (
+      {total > 0 || imageUploadAction || imageRowEnd ? (
         <>
           {groups.map((g) => {
             const list =
               g === 'text' ? texts : g === 'image' ? images : g === 'video' ? videos : audios;
             const showUpload = g === 'image' && imageUploadAction;
-            if (!list.length && !showUpload) return null;
+            const rowEnd = g === 'image' ? imageRowEnd : null;
+            if (!list.length && !showUpload && !rowEnd) return null;
             const visibleList = compactPreview ? list.slice(0, COMPACT_PREVIEW_PER_GROUP) : list;
             const hiddenCount = list.length - visibleList.length;
+            const thumbnailSize = rowEnd ? 48 : 56;
             const Ic = ICON_MAP[g];
-            const indexOffset = (() => {
-              let off = 0;
-              for (const gg of groups) {
-                if (gg === g) break;
-                off += (gg === 'text' ? texts : gg === 'image' ? images : gg === 'video' ? videos : audios).length;
-              }
-              return off;
-            })();
             return (
               <div key={g} className="space-y-1">
                 <div className="t8-material-preview-group-label flex items-center gap-1" style={groupLabelStyle}>
@@ -319,24 +262,47 @@ const MaterialPreviewSection = ({
                     )
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {visibleList.map((m, i) => (
-                    <MaterialThumbnail
-                      key={m.id}
-                      material={m}
-                      index={indexOffset + i}
-                      isDark={isDark}
-                      draggable
-                      sortScope={sortScopeRef.current}
-                      isSorting={sortDrag?.activeId === m.id && !!sortDrag.moved}
-                      isSortOver={!!sortDrag?.moved && sortDrag.overId === m.id && sortDrag.activeId !== m.id}
-                      onSortPointerDown={(event) => beginSortDrag(event, m.id)}
-                      removable={m.origin === 'local'}
-                      onRemove={onRemoveLocal ? () => onRemoveLocal(m) : undefined}
-                      excludeable={m.origin === 'upstream' && !!onExcludeUpstream}
-                      onExclude={onExcludeUpstream ? () => onExcludeUpstream(m) : undefined}
-                    />
-                  ))}
+                <div className={rowEnd ? 'flex flex-wrap items-start gap-3' : compactReferenceGrid ? 'grid grid-cols-9 gap-1' : 'flex flex-wrap gap-1.5'}>
+                  {visibleList.map((m, i) => {
+                    const name = showImageNames && m.kind === 'image' ? imageMaterialName(m) : undefined;
+                    const thumbnail = (
+                      <MaterialThumbnail
+                        key={m.id}
+                        material={m}
+                        displayName={name}
+                        // 图像、视频、音频共用连续序号，文本不占号，与提示词里的稳定引用一致。
+                        index={(mediaNumberById.get(m.id) ?? i + 1) - 1}
+                        isDark={isDark}
+                        draggable
+                        sortScope={sortScope}
+                        isSorting={sortDrag?.activeId === m.id && !!sortDrag.moved}
+                        isSortOver={!!sortDrag?.moved && sortDrag.overId === m.id && sortDrag.activeId !== m.id}
+                        onSortPointerDown={(event) => beginSortDrag(event, m.id)}
+                        removable={m.origin === 'local'}
+                        onRemove={onRemoveLocal ? () => onRemoveLocal(m) : undefined}
+                        excludeable={m.origin === 'upstream' && !!onExcludeUpstream}
+                        onExclude={onExcludeUpstream ? () => onExcludeUpstream(m) : undefined}
+                        size={thumbnailSize}
+                        compactReference={compactReferenceGrid}
+                        audioPlayable={audioPlayable && m.kind === 'audio'}
+                      />
+                    );
+                    if (!name) return thumbnail;
+                    return (
+                      <div key={m.id} className="min-w-0" style={{ width: thumbnailSize }}>
+                        {thumbnail}
+                        <div
+                          className="nodrag nopan mt-0.5 cursor-grab touch-none select-none truncate text-center text-[10px] leading-[14px] text-[var(--t8-text-main)]"
+                          data-material-preview-section={sortScope}
+                          data-material-preview-thumb-id={m.id}
+                          onPointerDownCapture={(event) => beginSortDrag(event, m.id)}
+                          title={name}
+                        >
+                          {name}
+                        </div>
+                      </div>
+                    );
+                  })}
                   {hiddenCount > 0 && (
                     <div
                       className="t8-material-preview-hidden-count"
@@ -361,6 +327,7 @@ const MaterialPreviewSection = ({
                       <Plus size={16} />
                     </button>
                   )}
+                  {rowEnd}
                 </div>
               </div>
             );

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "source_text": "全片8秒。0–4秒，甲把书递给乙，说：给你。4–8秒，乙接稳后将书放到桌上。",
+  "total_seconds": 8,
+  "facts": [
+    {"id": "F1", "source_quote": "甲把书递给乙", "requirement": "甲把原来托在手里的书递给乙，乙接稳", "window": [0, 4]},
+    {"id": "F2", "source_quote": "乙接稳后将书放到桌上", "requirement": "乙先接稳再放书，书最终由桌面支撑", "window": [4, 8]}
+  ],
+  "verbatim": [
+    {"id": "V1", "source_quote": "说：给你。", "kind": "speech", "text": "给你。", "window": [0, 4]}
+  ],
+  "state_tracks": [
+    {"id": "T1", "source_quote": "乙接稳后将书放到桌上", "requirement": "书依次由甲、乙、桌面支撑"}
+  ]
+}

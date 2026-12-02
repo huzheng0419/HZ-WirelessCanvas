@@ -185,6 +185,78 @@ test('automatic private media keeps audio out of CreateAsset and returns signed 
   assert.equal(result[0].role, 'reference_audio');
 });
 
+test('automatic private media reports failed image index, source and upstream reason', async () => {
+  clearVolcenginePrivateMediaCaches();
+  const privateProvider = {
+    ...provider,
+    volcengineConfig: {
+      ...provider.volcengineConfig,
+      premiumCreativePackEnabled: true,
+    },
+  };
+  let createAssetCalls = 0;
+  await assert.rejects(
+    () => privatizeVolcengineMedia(privateProvider, [
+      {
+        url: '/files/input/good.png',
+        role: 'reference_image',
+        kind: 'image',
+        title: 'good-ref',
+      },
+      {
+        url: '/files/input/bad.png',
+        role: 'reference_image',
+        kind: 'image',
+        title: 'bad-ref',
+      },
+    ], {
+      resolveUploadSourceImpl: async (source: string) => source.includes('bad')
+        ? 'C:/temp/bad.png'
+        : 'C:/temp/good.png',
+      mimeFromPathImpl: () => 'image/png',
+      uploadImpl: async (_provider: unknown, input: any) => ({
+        key: input.filePath.includes('bad') ? 'private/bad.png' : 'private/good.png',
+        filename: input.filePath.includes('bad') ? 'bad.png' : 'good.png',
+      }),
+      getPreSignedUrlImpl: (_provider: unknown, key: string) => `https://private.example/${key}?X-Tos-Signature=secret`,
+      createAssetGroupImpl: async () => ({ assetGroupId: 'group-test' }),
+      createAssetImpl: async () => {
+        createAssetCalls += 1;
+        const assetId = createAssetCalls === 1 ? 'asset-good' : 'asset-bad';
+        return { assetId, assetUri: `asset://${assetId}`, status: 'CREATED' };
+      },
+      getAssetImpl: async (_provider: unknown, assetId: string) => assetId === 'asset-good'
+        ? {
+          assetId,
+          assetUri: `asset://${assetId}`,
+          status: 'ACTIVE',
+          succeeded: true,
+        }
+        : {
+          assetId,
+          assetUri: `asset://${assetId}`,
+          status: 'FAILED',
+          failed: true,
+          raw: {
+            ResponseMetadata: { RequestId: 'req-failed-image' },
+            Result: { Reason: 'invalid image format' },
+          },
+        },
+      pollIntervalMs: 0,
+    }),
+    (error: any) => {
+      assert.match(error.message, /火山素材处理失败/);
+      assert.match(error.message, /素材#2\/2/);
+      assert.match(error.message, /名称=bad-ref/);
+      assert.match(error.message, /来源=\/files\/input\/bad\.png/);
+      assert.match(error.message, /assetId=asset-bad/);
+      assert.match(error.message, /requestId=req-failed-image/);
+      assert.match(error.message, /原因=invalid image format/);
+      return true;
+    },
+  );
+});
+
 test('Volcengine video task automatically submits private image and audio references', async () => {
   const bodies: any[] = [];
   const privateProvider = {

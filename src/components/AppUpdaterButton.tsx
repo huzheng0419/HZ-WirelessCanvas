@@ -77,9 +77,7 @@ function statusLabel(status: T8UpdaterStatus): string {
   }
   if (status.status === 'downloaded') return '安装';
   if (status.status === 'installing') return '向导';
-  if (status.status === 'not-available') return '更新';
-  if (status.status === 'error') return '失败';
-  if (status.status === 'disabled') return '检查更新';
+  if (status.status === 'error') return '重试检查';
   return '检查更新';
 }
 
@@ -101,10 +99,11 @@ function withUpdaterTimeout<T>(promise: Promise<T>, action: 'check' | 'download'
 
 function primaryLabel(status: T8UpdaterStatus): string {
   if (status.status === 'available') return '下载';
+  if (status.status === 'installing') return '打开向导中';
   if (status.status === 'downloaded' || status.downloaded) return '打开安装向导';
   if (status.status === 'checking') return '检查中';
   if (status.status === 'downloading') return '下载中';
-  return '检查';
+  return '重新检查';
 }
 
 function PrimaryIcon({ status, size }: { status: T8UpdaterStatusCode; size: number }) {
@@ -244,6 +243,17 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
       return;
     }
     setBusy(true);
+    if (action === 'check') {
+      setStatus((prev) => ({
+        ...prev,
+        status: 'checking',
+        availableVersion: null,
+        message: '正在检查更新',
+        progress: null,
+        downloaded: false,
+        error: null,
+      }));
+    }
     try {
       const result = await withUpdaterTimeout(api[action](), action);
       if (result?.status) setStatus((prev) => ({ ...prev, ...result.status }));
@@ -262,6 +272,18 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
     }
   };
 
+  const onToolbarAction = () => {
+    if (
+      canCallUpdater && !disabled &&
+      (status.status === 'idle' || status.status === 'not-available' || status.status === 'error')
+    ) {
+      setOpen(true);
+      void callUpdater('check');
+      return;
+    }
+    setOpen((value) => !value);
+  };
+
   const onPrimaryAction = () => {
     if (status.status === 'available') {
       void callUpdater('download');
@@ -278,7 +300,8 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
     <div ref={rootRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={onToolbarAction}
+        aria-expanded={open}
         className={buttonClass}
         title={status.message || '自动更新'}
       >
@@ -314,7 +337,7 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
             </button>
           </div>
 
-          <div className={`mt-3 text-[12px] leading-relaxed ${isDark ? 'text-white/75' : 'text-zinc-700'}`}>
+          <div role="status" className={`mt-3 text-[12px] leading-relaxed ${isDark ? 'text-white/75' : 'text-zinc-700'}`}>
             {detailText}
           </div>
 
@@ -328,20 +351,6 @@ export default function AppUpdaterButton({ isDark }: AppUpdaterButtonProps) {
           )}
 
           <div className="mt-3 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => void callUpdater('check')}
-              disabled={disabled || !canCallUpdater}
-              className={
-                  `rounded-md border px-2.5 py-1.5 text-[11px] font-medium ${
-                      isDark
-                        ? 'border-white/10 text-white/70 hover:bg-white/10 disabled:opacity-50'
-                        : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50 disabled:opacity-50'
-                    }`
-              }
-            >
-              检查
-            </button>
             <button
               type="button"
               onClick={onPrimaryAction}

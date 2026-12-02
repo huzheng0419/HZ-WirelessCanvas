@@ -54,11 +54,10 @@ function addAdvancedChatModels(out: UiLlmModelOption[], seen: Set<string>, provi
 export function buildLlmModelOptions(
   settings: Partial<ApiSettings> | null | undefined,
   mode: LlmModelListMode = 'llm',
-  options: { includeImageOutput?: boolean; includeAdvanced?: boolean } = {},
+  options: { includeImageOutput?: boolean; includeAdvanced?: boolean; includeBuiltins?: boolean } = {},
 ): UiLlmModelOption[] {
   const out: UiLlmModelOption[] = [];
   const seen = new Set<string>();
-  const includeImageOutput = options.includeImageOutput !== false;
   if (mode === 'agent') {
     addModelNames(out, seen, settings?.agentModels, 'settings');
     addModelNames(out, seen, settings?.llmModels, 'settings');
@@ -66,7 +65,7 @@ export function buildLlmModelOptions(
     addModelNames(out, seen, settings?.llmModels, 'settings');
   }
   if (options.includeAdvanced !== false) addAdvancedChatModels(out, seen, settings?.advancedProviders);
-  addBuiltins(out, seen, includeImageOutput);
+  if (options.includeBuiltins !== false) addBuiltins(out, seen, options.includeImageOutput !== false);
   return out;
 }
 

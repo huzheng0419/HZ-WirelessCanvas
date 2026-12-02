@@ -1,8 +1,9 @@
-import { memo, useMemo } from 'react';
-import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react';
+import { memo, useMemo, useState, type SyntheticEvent } from 'react';
+import { Handle, Position, useNodeConnections, useNodesData, type NodeProps } from '@xyflow/react';
 import { MonitorPlay, Download } from 'lucide-react';
 import LoopingVideo from '../LoopingVideo';
 import SmartImage from '../SmartImage';
+import { normalizeCanvasMediaUrl } from '../../utils/mediaUrls';
 
 /**
  * VideoOutputNode - 视频结果展示
@@ -11,24 +12,48 @@ import SmartImage from '../SmartImage';
  */
 const COLOR = '#94a3b8';
 
-const isVideoUrl = (u: string) => /\.(mp4|webm|mov|m4v)(\?|$)/i.test(u);
+const isVideoUrl = (u: string) => /\.(mp4|webm|mov|m4v|mkv)([?#]|$)/i.test(u);
+
+function VideoOutputPreview({ url }: { url: string }) {
+  const [aspectRatio, setAspectRatio] = useState('16 / 9');
+  const rememberAspectRatio = ({ currentTarget: video }: SyntheticEvent<HTMLVideoElement>) => {
+    if (video.videoWidth > 0 && video.videoHeight > 0) {
+      setAspectRatio(`${video.videoWidth} / ${video.videoHeight}`);
+    }
+  };
+
+  return (
+    <LoopingVideo
+      src={url}
+      controls
+      loadMetadataOnVisible
+      onLoadedMetadata={rememberAspectRatio}
+      onResize={rememberAspectRatio}
+      className="w-full rounded bg-black"
+      style={{ aspectRatio }}
+    />
+  );
+}
 
 const VideoOutputNode = (p: NodeProps) => {
-  const { getEdges, getNodes } = useReactFlow();
+  const connections = useNodeConnections({ id: p.id, handleType: 'target' });
+  const upstreamIds = useMemo(() => [...new Set(connections.map((connection) => connection.source))], [connections]);
+  const upstreamNodes = useNodesData(upstreamIds);
 
   const upstreamMedia = useMemo(() => {
-    const edges = getEdges();
-    const nodes = getNodes();
-    const upstreamIds = edges.filter((e) => e.target === p.id).map((e) => e.source);
-    const list: string[] = [];
-    for (const uid of upstreamIds) {
-      const n = nodes.find((x) => x.id === uid);
-      const ud = (n?.data as any) || {};
-      if (ud.imageUrl) list.push(String(ud.imageUrl));
-      if (Array.isArray(ud.urls)) list.push(...ud.urls);
+    const media = new Map<string, boolean>();
+    const add = (value: unknown, isVideo = false) => {
+      const url = normalizeCanvasMediaUrl(value);
+      if (url) media.set(url, isVideo || isVideoUrl(url) || media.get(url) === true);
+    };
+    for (const { data } of upstreamNodes) {
+      add(data.videoUrl, true);
+      if (Array.isArray(data.videoUrls)) data.videoUrls.forEach((url) => add(url, true));
+      add(data.imageUrl);
+      if (Array.isArray(data.urls)) data.urls.forEach((url) => add(url));
     }
-    return list;
-  }, [getEdges, getNodes, p.id, p.data]);
+    return [...media];
+  }, [upstreamNodes]);
 
   return (
     <div
@@ -64,10 +89,10 @@ const VideoOutputNode = (p: NodeProps) => {
             连接 视频/视频结果 节点
           </div>
         ) : (
-          upstreamMedia.map((u, i) => (
-            <div key={i} className="space-y-1">
-              {isVideoUrl(u) ? (
-                <LoopingVideo src={u} controls className="w-full rounded bg-black" />
+          upstreamMedia.map(([u, isVideo], i) => (
+            <div key={u} className="space-y-1">
+              {isVideo ? (
+                <VideoOutputPreview url={u} />
               ) : (
                 <SmartImage src={u} alt={`媒体 ${i + 1}`} className="w-full rounded object-contain" thumbSize={720} />
               )}

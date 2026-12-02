@@ -8,8 +8,10 @@ import {
   type NodeProps,
   type Node,
 } from '@xyflow/react';
-import { MonitorPlay, Type as TypeIcon, Image as ImageIcon, Video as VideoIcon, Music, Download, Pencil, Check, Edit3, GitCompare, Maximize2 } from 'lucide-react';
+import { MonitorPlay, Type as TypeIcon, Image as ImageIcon, Video as VideoIcon, Music, Download, Pencil, Check, Edit3, GitCompare, Maximize2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { useRunTrigger } from '../../hooks/useRunTrigger';
+import { useVideoTheaterMode } from '../../hooks/useVideoTheaterMode';
 import { useUpdateNodeData } from './useUpdateNodeData';
 import { useThemeStore } from '../../stores/theme';
 import { PORT_COLOR } from '../../config/portTypes';
@@ -21,13 +23,15 @@ import CollectionSplitButton from '../CollectionSplitButton';
 import ImageHoverPreview from '../ImageHoverPreview';
 import LoopingVideo from '../LoopingVideo';
 import SmartImage from '../SmartImage';
-import VideoFrameCaptureButton from '../VideoFrameCaptureButton';
+import VideoFrameCaptureButton, { type CapturedVideoFrame } from '../VideoFrameCaptureButton';
 import { useMaterialDropTarget } from '../../hooks/useMaterialDropTarget';
 import { useDragMaterialStore, type MaterialPayload } from '../../stores/dragMaterial';
-import ResizableCorners from './ResizableCorners';
 import { saveAssetToDisk } from '../../services/api';
+import { logBus } from '../../stores/logs';
 import {
+  createUploadDataFromItem,
   createOutputDataFromItem,
+  fileNameFromUrl,
   type MediaItem,
   type MediaKind,
 } from '../../utils/mediaCollection';
@@ -39,7 +43,10 @@ import {
 } from '../../utils/imageCompare';
 import { collectMaterialSetBucketsFromData, valueOfMaterialSetItem } from '../../utils/materialSet';
 // v1.2.10.5: 节点落点防重叠 —— 双击编辑产出 N 节点 3 列宫格整组避让
-import { placeBatchNodes, defaultSizeOf, type Rect as PlacementRect } from '../../utils/nodePlacement';
+import { placeBatchNodes, placeSingleNode, defaultSizeOf, type Rect as PlacementRect } from '../../utils/nodePlacement';
+import { dedupeImageResultUrls } from '../../utils/imageResultDedupe';
+import { normalizeCanvasMediaUrl } from '../../utils/mediaUrls';
+import { useMediaCardSize } from './useMediaCardSize';
 
 /**
  * OutputNode - 通用输出素材节点 (中继展示型)
@@ -82,6 +89,8 @@ const NODE_INPUT_LABELS: Record<string, string> = {
   relay: '中继图',
 };
 
+const VIDEO_ONLY_OUTPUT_NODE_TYPES = new Set(['seedance', 'seedance-2-5', 'cd-video', 'video-gen']);
+
 interface Collected {
   texts: string[];
   images: string[];
@@ -96,6 +105,21 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
   const d = (data as any) || {};
   const rf = useReactFlow();
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const [videoSizes, setVideoSizes] = useState<Record<string, { width: number; height: number }>>({});
+  const rememberVideoSize = (url: string, video: HTMLVideoElement) => {
+    const width = video.videoWidth;
+    const height = video.videoHeight;
+    if (!(width > 0) || !(height > 0)) return;
+    setVideoSizes((sizes) => {
+      if (sizes[url]?.width === width && sizes[url]?.height === height) return sizes;
+      return { ...sizes, [url]: { width, height } };
+    });
+  };
+  const setVideoRef = (url: string, video: HTMLVideoElement | null) => {
+    videoRefs.current[url] = video;
+    // Cached/local media may have loaded metadata before the player is attached.
+    if (video) rememberVideoSize(url, video);
+  };
   const activeTemplate = useMemo(
     () => resolveThemeTemplate(templateId, customTemplates),
     [templateId, customTemplates],
@@ -105,10 +129,6 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
   const isRhVisual = activeTemplate.visuals?.style === 'rh' || isRhDomVisual;
   const isRhDuckOutput = Boolean(isRhVisual && d.rhDuckDecoded);
 
-  // 节点本地尺寸 state: 默认 (320, 高度由内容撑开)
-  // 拖角后由 ResizableCorners onResize 同步具体 px — 保证节点始终有具体尺寸 → wrapper measured 准确
-  // → keepAspectRatio 生效 (同比例缩放) + handleBounds 准确 (连线稳定)
-  const [size, setSize] = useState<{ w: number; h?: number }>({ w: 320 });
 
   // === 接入运行总线 (供批量运行触发): 被触发时立即 markDone,
   // === 因为 OutputNode 是中继展示型, 上游数据一变化就已经通过 useNodesData 同步
@@ -159,6 +179,7 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
         const arr8 = Array.isArray(ud.materialSetItems)
           ? JSON.stringify(ud.materialSetItems.map((item: any) => [item?.kind, item?.url, item?.text, item?.name]))
           : '';
+        const arr9 = Array.isArray(ud.videoUrls) ? ud.videoUrls.join(',') : '';
         return [
           n?.id || '',
           n?.type || '',
@@ -182,6 +203,7 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
           arr6,
           arr7,
           arr8,
+          arr9,
         ].join('§');
       })
       .join('|');
@@ -189,6 +211,7 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
 
   const collected = useMemo<Collected>(() => {
     const out: Collected = { texts: [], images: [], videos: [], audios: [] };
+    let usedDisconnectedSelfFallback = false;
 
     // 「被 LLM 消化」文本跳过集: 与 useUpstreamMaterials 保持一致。
     // 场景: TextNode 同时连 LLM 和 OutputNode 时, 避免 原始 prompt + LLM reply 同现 2 条。
@@ -212,7 +235,7 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
 
     const pushUnique = (arr: string[], v: any) => {
       if (typeof v !== 'string') return;
-      const s = v.trim();
+      const s = normalizeCanvasMediaUrl(v);
       if (!s) return;
       if (arr.indexOf(s) === -1) arr.push(s);
     };
@@ -255,15 +278,17 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
         if (ud.__loopAccumulate) continue;
 
       // 文本: textSegments/texts 数组优先, 避免文本分割节点再把 joined prompt 当成第 N+1 项
-        const textArrayFields = ['textSegments', 'segments', 'texts'];
-        const textArrayField = textArrayFields.find((f) => Array.isArray(ud[f]) && ud[f].length > 0);
-        if (textArrayField) {
-          ud[textArrayField].forEach((item: any) => pushTextSegment(out.texts, item));
-        } else {
-          pushUniqueText(out.texts, ud.outputText);
-          pushUniqueText(out.texts, ud.reply);
-          pushUniqueText(out.texts, ud.prompt);
-          pushUniqueText(out.texts, ud.text);
+        if ((n as any)?.type !== 'image-v4' && !VIDEO_ONLY_OUTPUT_NODE_TYPES.has(String((n as any)?.type || ''))) {
+          const textArrayFields = ['textSegments', 'segments', 'texts'];
+          const textArrayField = textArrayFields.find((f) => Array.isArray(ud[f]) && ud[f].length > 0);
+          if (textArrayField) {
+            ud[textArrayField].forEach((item: any) => pushTextSegment(out.texts, item));
+          } else {
+            pushUniqueText(out.texts, ud.outputText);
+            pushUniqueText(out.texts, ud.reply);
+            pushUniqueText(out.texts, ud.prompt);
+            pushUniqueText(out.texts, ud.text);
+          }
         }
 
       // === v1.2.8.4: FramePair 双端口语义 ===
@@ -285,6 +310,22 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
         }
 
       // 图像 - 单
+        if ((n as any)?.type === 'image-v4') {
+          const imageValues = [
+            ud.imageUrl,
+            ...(Array.isArray(ud.imageUrls) ? ud.imageUrls : []),
+            ...(Array.isArray(ud.urls) ? ud.urls : []),
+            ...(Array.isArray(ud.generatedImages) ? ud.generatedImages : []),
+          ];
+          // Image V4 exposes its current canvas result as one image.  Even if
+          // an upstream gateway returns duplicate URLs, its downstream output
+          // must remain the single primary image shown on the node.
+          const primaryImageUrl = typeof ud.imageUrl === 'string' && ud.imageUrl.trim()
+            ? ud.imageUrl
+            : dedupeImageResultUrls(imageValues)[0];
+          pushUnique(out.images, primaryImageUrl);
+          continue;
+        }
         pushUnique(out.images, ud.imageUrl);
         // 图像 - 多
         const arrFields = ['imageUrls', 'urls', 'generatedImages'];
@@ -295,6 +336,9 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
 
       // 视频
         pushUnique(out.videos, ud.videoUrl);
+        if (Array.isArray(ud.videoUrls)) {
+          ud.videoUrls.forEach((u: any) => pushUnique(out.videos, u));
+        }
 
       // === v1.2.9.14: Suno 双端口语义 (与 FramePair 同模式) ===
       // AudioNode (Suno) 同时具备 audioUrl + audioUrl_1 字段时按 sourceHandle 过滤,
@@ -348,6 +392,47 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
       d.directTextSegments.forEach((t: any) => pushUniqueText(out.texts, t));
     }
 
+    // 断开上游后保留最后一次输出素材：
+    // OutputNode 会把收到的素材透传写入自身 data。没有上游连接时，
+    // 从这些已保存字段兜底读取，避免节点恢复成空白/原始样子。
+    const hasCollectedNow =
+      out.texts.length > 0 ||
+      out.images.length > 0 ||
+      out.videos.length > 0 ||
+      out.audios.length > 0;
+    if (connections.length === 0 && !hasCollectedNow) {
+      const before =
+        out.texts.length + out.images.length + out.videos.length + out.audios.length;
+      const textArrayFields = ['textSegments', 'segments'];
+      const textArrayField = textArrayFields.find((f) => Array.isArray(d[f]) && d[f].length > 0);
+      if (textArrayField) {
+        d[textArrayField].forEach((item: any) => pushTextSegment(out.texts, item));
+      } else {
+        pushUniqueText(out.texts, d.outputText);
+        pushUniqueText(out.texts, d.prompt);
+        pushUniqueText(out.texts, d.text);
+        pushUniqueText(out.texts, d.reply);
+      }
+      pushUnique(out.images, d.imageUrl);
+      const imageArrayFields = ['imageUrls', 'urls', 'generatedImages'];
+      for (const f of imageArrayFields) {
+        const v = d[f];
+        if (Array.isArray(v)) v.forEach((u: any) => pushUnique(out.images, u));
+      }
+      pushUnique(out.videos, d.videoUrl);
+      if (Array.isArray(d.videoUrls)) {
+        d.videoUrls.forEach((u: any) => pushUnique(out.videos, u));
+      }
+      pushUnique(out.audios, d.audioUrl);
+      pushUnique(out.audios, d.audioUrl_1);
+      if (Array.isArray(d.audioUrls)) {
+        d.audioUrls.forEach((u: any) => pushUnique(out.audios, u));
+      }
+      const after =
+        out.texts.length + out.images.length + out.videos.length + out.audios.length;
+      usedDisconnectedSelfFallback = after > before;
+    }
+
     // 兜底: 一些节点把视频/音频塞在 imageUrl, 通过扩展名识别再纠正
     out.images = out.images.filter((u) => {
       if (isVideoUrl(u)) {
@@ -381,7 +466,8 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
       (Array.isArray(d.directVideoUrls) && d.directVideoUrls.length > 0) ||
       (Array.isArray(d.directAudioUrls) && d.directAudioUrls.length > 0) ||
       (typeof d.directOutputText === 'string' && d.directOutputText.length > 0);
-    const pickKind: string | undefined = hasAnyDirectAccumulated ? undefined : d.pickKind;
+    const pickKind: string | undefined =
+      hasAnyDirectAccumulated || usedDisconnectedSelfFallback ? undefined : d.pickKind;
     const pickIndex: number | undefined =
       typeof d.pickIndex === 'number' ? d.pickIndex : undefined;
     if (pickKind && typeof pickIndex === 'number') {
@@ -401,8 +487,9 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
       }
     }
 
+    out.videos = out.videos[0] ? [out.videos[0]] : [];
     return out;
-  }, [upstreamNodes, upstreamSig, handleMap, d.pickKind, d.pickIndex, d.directImageUrl, d.directImageUrls, d.directVideoUrl, d.directVideoUrls, d.directAudioUrl, d.directAudioUrls, d.directOutputText, d.directTextSegments, d.rhDuckDecoded]);
+  }, [upstreamNodes, upstreamSig, handleMap, connections.length, d.pickKind, d.pickIndex, d.directImageUrl, d.directImageUrls, d.directVideoUrl, d.directVideoUrls, d.directAudioUrl, d.directAudioUrls, d.directOutputText, d.directTextSegments, d.rhDuckDecoded, d.outputText, d.prompt, d.text, d.reply, d.imageUrl, d.imageUrls, d.urls, d.generatedImages, d.videoUrl, d.videoUrls, d.audioUrl, d.audioUrl_1, d.audioUrls, d.textSegments, d.segments]);
 
   // 文本编辑
   const overrideText: string = typeof d.outputText === 'string' ? d.outputText : '';
@@ -481,11 +568,9 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
   const effectiveAccent = isRhDuckOutput ? '#ff345f' : modeTokens.accent;
   const effectiveHandle = isRhDuckOutput ? '#ff345f' : (modeTokens.portText || HANDLE);
   const nodeBg = modeTokens.nodeBg;
-  const nodeHeaderBg = modeTokens.nodeHeaderBg;
   const panelElevatedBg = modeTokens.panelBgElevated;
   const textMain = modeTokens.textMain;
   const textDim = modeTokens.textDim;
-  const borderColor = modeTokens.border;
   const shadowPanel = modeTokens.shadowPanel;
 
   const total = collected.texts.length + collected.images.length + collected.videos.length + collected.audios.length;
@@ -496,6 +581,12 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
   // 取 id 前缀 'output-auto-edit-' 以与源 output-auto-* 区分 (不受重排接管).
   const [editingUrl, setEditingUrl] = useState<string | null>(null);
   const [fullscreenUrl, setFullscreenUrl] = useState<string | null>(null);
+  const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null);
+  const [videoPreviewTitle, setVideoPreviewTitle] = useState<string>('');
+  const [videoCaptureError, setVideoCaptureError] = useState<string | null>(null);
+  const [titleEditing, setTitleEditing] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(String(d.label || '输出素材'));
+  useVideoTheaterMode(Boolean(videoPreviewUrl));
   const [compareState, setCompareState] = useState<{
     resultUrl: string;
     candidates: ImageCompareCandidate[];
@@ -552,6 +643,55 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
       resultUrl,
       candidates: buildCompareCandidates(resultUrl),
     });
+  };
+
+  const openVideoPreview = (url: string) => {
+    setVideoPreviewUrl(url);
+    setVideoPreviewTitle(url.split('/').pop() || '??');
+  };
+
+  useEffect(() => {
+    if (!titleEditing) setTitleDraft(String(d.label || '输出素材'));
+  }, [d.label, titleEditing]);
+
+  const saveNodeTitle = () => {
+    const next = titleDraft.trim();
+    update({ label: next || '输出素材' });
+    setTitleEditing(false);
+  };
+
+  const saveVideoFrameToCanvas = async (frame: CapturedVideoFrame) => {
+    setVideoCaptureError(null);
+    try {
+      const blob = await fetch(frame.dataUrl).then((response) => response.blob());
+      const form = new FormData();
+      form.append('file', blob, frame.filename);
+      const response = await fetch('/api/files/upload', { method: 'POST', body: form });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok || !json?.success || !json?.data?.url) {
+        throw new Error(json?.error || `截帧上传失败 HTTP ${response.status}`);
+      }
+      const me = rf.getNode(id);
+      const baseX = (me?.position?.x ?? 0) + ((me as any)?.measured?.width || (me as any)?.width || 320) + 80;
+      const baseY = me?.position?.y ?? 0;
+      const position = placeSingleNode(baseX, baseY, 'upload', rf.getNodes(), { source: `placement:video-frame:${id}` });
+      const item: MediaItem = {
+        kind: 'image',
+        url: String(json.data.url),
+        name: frame.filename,
+        size: blob.size,
+        mime: 'image/png',
+      };
+      rf.addNodes([{
+        id: `upload-frame-${id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        type: 'upload',
+        position,
+        data: createUploadDataFromItem(item),
+        selected: true,
+      } as Node]);
+    } catch (error: any) {
+      setVideoCaptureError(error?.message || '截帧到画布失败');
+    }
   };
 
   const splitOutputCollection = (kind: MediaKind, urls: string[]) => {
@@ -676,11 +816,19 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
   //     清空 prompt/text/reply (避免下游生成节点误将上下文提示词一起当参考文本)
   //   - 若只有文本 (纯文本输出), 仍将文本透传到 prompt/text/reply
   useEffect(() => {
+    const hasAnyCollected =
+      collected.texts.length > 0 ||
+      collected.images.length > 0 ||
+      collected.videos.length > 0 ||
+      collected.audios.length > 0 ||
+      Boolean(displayText);
+    if (connections.length === 0 && !hasAnyCollected) return;
     const hasNonText =
       collected.images.length > 0 ||
       collected.videos.length > 0 ||
       collected.audios.length > 0;
     const passText = hasNonText ? '' : (displayText || '');
+    const primaryVideoUrl = collected.videos[0] || '';
     const next: any = {
       prompt: passText,
       text: passText,
@@ -688,7 +836,8 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
       imageUrl: collected.images[0] || '',
       imageUrls: collected.images.slice(),
       urls: collected.images.slice(),
-      videoUrl: collected.videos[0] || '',
+      videoUrl: primaryVideoUrl,
+      videoUrls: primaryVideoUrl ? [primaryVideoUrl] : [],
       audioUrl: collected.audios[0] || '',
       audioUrl_1: collected.audios[1] || '', // 透传 Suno 双轨副轨避免串联丢失
       textSegments: hasNonText ? [] : collected.texts.slice(),
@@ -702,6 +851,7 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
       imageUrls: Array.isArray(d.imageUrls) ? d.imageUrls : [],
       urls: Array.isArray(d.urls) ? d.urls : [],
       videoUrl: d.videoUrl || '',
+      videoUrls: Array.isArray(d.videoUrls) ? d.videoUrls : [],
       audioUrl: d.audioUrl || '',
       audioUrl_1: d.audioUrl_1 || '',
       textSegments: Array.isArray(d.textSegments) ? d.textSegments : [],
@@ -717,33 +867,36 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
       cur.audioUrl_1 !== next.audioUrl_1 ||
       JSON.stringify(cur.imageUrls) !== JSON.stringify(next.imageUrls) ||
       JSON.stringify(cur.urls) !== JSON.stringify(next.urls) ||
+      JSON.stringify(cur.videoUrls) !== JSON.stringify(next.videoUrls) ||
       JSON.stringify(cur.textSegments) !== JSON.stringify(next.textSegments) ||
       JSON.stringify(cur.segments) !== JSON.stringify(next.segments);
     if (changed) update(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayText, collected]);
+  }, [displayText, collected, connections.length]);
 
-  // === v1.2.10.2: 自动保存到本地路径 ===
-  // 设计要点:
-  //   1. OutputNode 是所有可执行节点输出的统一收口 → 在这里调一次保存实现全局能力
-  //   2. 防重复保存: ref Set 记录本节点生命周期内已请求过的 url(纯前端去重, 后端还会再一道同名跳过防护)
-  //   3. 静默失败: saveAssetToDisk 不抛错, 避免干扰主生成链路
-  //   4. 远端 http(s) URL 也照位部 —— 后端会 fetch 拉取后保存, 不依赖前端报三方
+  // 分开记录保存中的素材和收到成功回执的素材，让临时失败可以重试。
   const savedUrlsRef = useRef<Set<string>>(new Set());
+  const savingUrlsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    const all: string[] = [
+    const urls = new Set([
       ...collected.images,
       ...collected.videos,
       ...collected.audios,
-    ].filter(Boolean);
-    if (all.length === 0) return;
-    const fresh = all.filter((u) => !savedUrlsRef.current.has(u));
-    if (fresh.length === 0) return;
-    fresh.forEach((u) => savedUrlsRef.current.add(u));
-    // 不 await: 并发发送, 静默失败
-    fresh.forEach((u) => {
-      saveAssetToDisk(u).catch(() => {/* 静默 */});
-    });
+    ]);
+    for (const url of urls) {
+      if (savedUrlsRef.current.has(url) || savingUrlsRef.current.has(url)) continue;
+      savingUrlsRef.current.add(url);
+      void (async () => {
+        let result = await saveAssetToDisk(url);
+        for (const delay of [500, 2000]) {
+          if (result.ok || !result.retryable) break;
+          await new Promise((resolve) => window.setTimeout(resolve, delay));
+          result = await saveAssetToDisk(url);
+        }
+        if (result.ok) savedUrlsRef.current.add(url);
+        else logBus.warn(`素材自动保存失败（${fileNameFromUrl(url)}）：${result.error || '未知错误'}`, '输出素材');
+      })().finally(() => savingUrlsRef.current.delete(url));
+    }
   }, [collected]);
 
   // === 选中节点上方浮动「Edit」按钮 ===
@@ -755,22 +908,164 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
     if (collected.images.length > 0) setEditingUrl(collected.images[0]);
   };
 
+  // 单张图像或单个视频按原始比例决定节点尺寸，混合素材使用默认卡片。
+  const isSingleImageOutput = collected.images.length === 1
+    && collected.videos.length === 0
+    && collected.audios.length === 0
+    && collected.texts.length === 0;
+  // Video outputs can carry a stale poster/image field from older nodes. Treat
+  // a single video with no audio/text as the LibTV video card even in that case.
+  const isVideoOnlyOutput = collected.videos.length === 1
+    && collected.audios.length === 0
+    && collected.texts.length === 0;
+  const cardSize = useMediaCardSize(
+    d,
+    isSingleImageOutput ? collected.images[0] : undefined,
+    update,
+    isVideoOnlyOutput ? videoSizes[collected.videos[0]] : undefined,
+    isVideoOnlyOutput,
+  );
+
+  const videoPreview = videoPreviewUrl && typeof document !== 'undefined' && createPortal(
+    <div
+      className="nodrag nopan fixed inset-0 z-[20000] flex flex-col bg-black/92 text-white"
+      data-canvas-floating-ui="fullscreen-video-viewer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="全屏播放视频"
+      onMouseDown={(event) => event.stopPropagation()}
+      onClick={() => setVideoPreviewUrl(null)}
+    >
+      <div className="flex h-12 flex-none items-center gap-2 border-b border-white/10 bg-black/55 px-3 backdrop-blur-sm" onClick={(event) => event.stopPropagation()}>
+        <div className="min-w-0 flex-1 truncate text-sm font-semibold" title={videoPreviewTitle}>{videoPreviewTitle}</div>
+        <a
+          href={videoPreviewUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          download
+          className="t8-btn h-9 px-3 text-xs"
+          title="下载视频"
+        >
+          下载
+        </a>
+        <button type="button" className="t8-btn t8-mini-icon-button h-9 w-9 p-0" title="关闭" aria-label="关闭" onClick={() => setVideoPreviewUrl(null)}>
+          <X size={17} />
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1 items-center justify-center bg-[radial-gradient(circle_at_center,rgba(255,255,255,.08),transparent_42%)] p-4" onClick={(event) => event.stopPropagation()}>
+        <video
+          src={videoPreviewUrl}
+          data-video-theater-player
+          controls
+          autoPlay
+          playsInline
+          preload="auto"
+          className="max-h-full max-w-full rounded-lg bg-black shadow-2xl"
+        />
+      </div>
+    </div>,
+    document.body,
+  );
+
+  if (isVideoOnlyOutput) {
+    const outputVideoUrl = collected.videos[0];
+    return (
+      <div
+        {...dropProps}
+        data-rh-duck-output={isRhDuckOutput ? 'true' : undefined}
+        className="relative overflow-visible"
+        style={{ ...cardSize, color: textMain }}
+      >
+        <div className="t8-libtv-node-title cursor-grab active:cursor-grabbing">
+          <MonitorPlay size={13} className="shrink-0" />
+          {titleEditing ? (
+            <input
+              autoFocus
+              value={titleDraft}
+              onChange={(event) => setTitleDraft(event.target.value)}
+              onBlur={saveNodeTitle}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') saveNodeTitle();
+                if (event.key === 'Escape') {
+                  setTitleDraft(String(d.label || '输出素材'));
+                  setTitleEditing(false);
+                }
+              }}
+              className="h-[18px] min-w-0 flex-1 rounded bg-black/70 px-1.5 text-[12px] text-white outline-none ring-1 ring-white/20"
+            />
+          ) : (
+            <button
+              type="button"
+              className="min-w-0 truncate text-left text-[#919191] hover:text-white"
+              onDoubleClick={(event) => {
+                event.stopPropagation();
+                setTitleDraft(String(d.label || '输出素材'));
+                setTitleEditing(true);
+              }}
+              title="双击编辑标题"
+            >
+              {String(d.label || '输出素材')}
+            </button>
+          )}
+        </div>
+        <div
+          className="t8-libtv-node-card t8-output-media-card relative overflow-visible"
+          style={{ ...cardSize, background: '#000', color: textMain, border: 'none', overflow: 'hidden' }}
+        >
+          <Handle type="target" position={Position.Left} style={{ background: effectiveHandle, border: 0 }} />
+          <Handle type="source" position={Position.Right} style={{ background: effectiveHandle, border: 0 }} />
+          <LoopingVideo
+            key={outputVideoUrl}
+            ref={(el) => setVideoRef(outputVideoUrl, el)}
+            src={outputVideoUrl}
+            controls
+            loadMetadataOnVisible
+            onLoadedMetadata={(event) => rememberVideoSize(outputVideoUrl, event.currentTarget)}
+            onResize={(event) => rememberVideoSize(outputVideoUrl, event.currentTarget)}
+            showPausedFrame
+            className="t8-output-video-player h-full w-full rounded-[inherit] object-contain"
+            style={{ background: '#000' }}
+            title={fileNameFromUrl(outputVideoUrl)}
+            data-drag-source
+            data-drag-kind="video"
+            data-drag-url={outputVideoUrl}
+            data-drag-preview={outputVideoUrl}
+            data-drag-node-id={id}
+            data-resource-title={outputVideoUrl.split('/').pop()}
+            onMouseDown={(event) => beginMaterialDrag(event, { kind: 'video', url: outputVideoUrl, sourceNodeId: id, previewUrl: outputVideoUrl })}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-auto absolute inset-x-0 top-0 bottom-20 z-[3] cursor-grab active:cursor-grabbing"
+          />
+          <div className="nodrag nopan absolute bottom-2 right-2 z-20 flex items-center gap-1">
+            <VideoFrameCaptureButton
+              videoUrl={outputVideoUrl}
+              getCurrentVideo={() => videoRefs.current[outputVideoUrl] || null}
+              fallbackToFirstFrame
+              isDark={isDark}
+              showLabel={false}
+              buttonClassName="nodrag nopan inline-flex h-7 w-7 items-center justify-center rounded text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,.95)] hover:bg-black/35"
+              onCaptured={(frame) => saveVideoFrameToCanvas(frame)}
+              onError={setVideoCaptureError}
+            />
+            <a href={outputVideoUrl} target="_blank" rel="noopener noreferrer" download className="inline-flex h-7 w-7 items-center justify-center rounded text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,.95)] hover:bg-black/35" title="下载"><Download size={12} /></a>
+            <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,.95)] hover:bg-black/35" onClick={(event) => { event.stopPropagation(); openVideoPreview(outputVideoUrl); }} title="全屏播放"><Maximize2 size={12} /></button>
+          </div>
+          {videoCaptureError && <div className="pointer-events-none absolute left-2 top-2 z-30 max-w-[calc(100%-1rem)] rounded bg-red-500/80 px-2 py-1 text-[10px] text-white">{videoCaptureError}</div>}
+        </div>
+        {videoPreview}
+      </div>
+    );
+  }
+
   return (
     <div
       data-rh-duck-output={isRhDuckOutput ? 'true' : undefined}
-      className="t8-node t8-output-node relative flex flex-col"
-      style={{ width: size.w, height: size.h, minWidth: 260, color: textMain }}
+      className="t8-output-node relative overflow-visible"
+      style={{ ...cardSize, color: textMain }}
       {...dropProps}
     >
-      {/* 四角自由缩放 (仅选中时出现) — 主题色 teal-300; keepAspectRatio=false 允许宽度和高度独立调整 */}
-      <ResizableCorners
-        selected={selected}
-        minWidth={260}
-        minHeight={160}
-        accent={effectiveAccent}
-        keepAspectRatio={false}
-        onResize={(_e, p) => setSize({ w: p.width, h: p.height })}
-      />
       {/* 选中时浮动「Edit」按钮 — 仅图像类型可用，与双击预览图等价 */}
       {canEditImage && (
         <button
@@ -782,7 +1077,7 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
           style={{
             position: 'absolute',
             top: -34,
-            left: 0,
+            right: 0,
             display: 'inline-flex',
             alignItems: 'center',
             gap: 4,
@@ -842,57 +1137,69 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
         title="透传 文本 / 图像 / 视频 / 音频 到下游"
       />
 
-      {/* 内层裁切容器: 圆角 + 越界裁切, 不影响外层 handle */}
-      {/* 高度逻辑: root 默认 height=auto 时 内层也 auto 跟随内容自然高;
-          root 拖角后有具体 px 时, 内层 flex-col 让 header 固定 + body flex-1 撑满剩余 + min-h-0 允许内容 overflow */}
+      <div className="t8-libtv-node-title">
+        <MonitorPlay size={13} className="shrink-0" />
+        {titleEditing ? (
+          <input
+            autoFocus
+            value={titleDraft}
+            onChange={(event) => setTitleDraft(event.target.value)}
+            onBlur={saveNodeTitle}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') saveNodeTitle();
+              if (event.key === 'Escape') {
+                setTitleDraft(String(d.label || '输出素材'));
+                setTitleEditing(false);
+              }
+            }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onMouseDown={(event) => event.stopPropagation()}
+            className="h-[18px] min-w-0 flex-1 rounded bg-black/70 px-1.5 text-[12px] text-white outline-none ring-1 ring-white/20"
+          />
+        ) : (
+          <button
+            type="button"
+            className="min-w-0 truncate text-left"
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+              setTitleDraft(String(d.label || '输出素材'));
+              setTitleEditing(true);
+            }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onMouseDown={(event) => event.stopPropagation()}
+            title="双击编辑标题"
+          >
+            {String(d.label || '输出素材')}
+          </button>
+        )}
+        {total > 0 && <span className="shrink-0" style={{ color: textDim }}>· {total} 项</span>}
+      </div>
+
       <div
         data-rh-duck-output-frame={isRhDuckOutput ? 'true' : undefined}
-        className={`t8-output-frame rounded-xl border-2 transition-colors ${size.h ? 'flex flex-col flex-1 min-h-0' : ''}`}
+        className={`t8-libtv-node-card relative flex flex-col ${isSingleImageOutput ? 't8-output-media-card' : ''}`}
         style={{
-          background: nodeBg,
+          ...cardSize,
+          background: isSingleImageOutput ? '#000' : nodeBg,
           color: textMain,
-          overflow: 'auto',
-          width: '100%',
-          borderColor: isAccepting
-            ? effectiveAccent
-            : borderColor,
-          boxShadow: isAccepting ? `0 0 0 3px ${effectiveAccent}40` : shadowPanel,
+          overflow: isSingleImageOutput ? 'hidden' : 'auto',
+          border: isSingleImageOutput ? 'none' : undefined,
+          borderColor: isAccepting ? effectiveAccent : undefined,
+          boxShadow: isAccepting ? `0 0 0 3px ${effectiveAccent}40` : undefined,
         }}
       >
 
-      {/* 头部 */}
-      <div
-        className={`t8-output-header flex items-center gap-2 px-3 py-2 border-b ${size.h ? 'flex-none' : ''}`}
-        style={{ background: nodeHeaderBg, borderColor }}
-      >
-        <div
-          className="w-6 h-6 rounded flex items-center justify-center"
-          style={{
-            background: effectiveAccent + '33',
-            color: effectiveAccent,
-            boxShadow: `inset 0 0 0 1px ${effectiveAccent}66`,
-          }}
-        >
-          <MonitorPlay size={13} />
-        </div>
-        <div className="flex-1 text-sm font-semibold" style={{ color: textMain }}> 
-          输出素材
-        </div>
-        <span className="text-[10px]" style={{ color: textDim }}> 
-          {total} 项
-        </span>
-      </div>
-
       {/* body */}
-      {/* 有固定高度时 → flex 纵向布局, 让文本区可以 flex-1 撑满剩余空间；
-          无固定高度（size.h 未设置）时 → 保持原有 block + space-y-3 */}
+      {/* flex 纵向布局, 让文本区可以 flex-1 撑满剩余空间 */}
       <div
-        className={`p-2.5 ${size.h ? 'flex flex-col flex-1 min-h-0 gap-3' : 'space-y-3'}`}
-        onMouseDown={(e) => e.stopPropagation()}
+        className={`${isSingleImageOutput ? 'p-0 gap-0' : 'p-2.5 gap-3'} flex flex-col flex-1 min-h-0`}
+        onMouseDown={(e) => {
+          if (!(e.target instanceof Element) || !e.target.closest('[data-output-image-actions]')) e.stopPropagation();
+        }}
       >
         {total === 0 && (
           <div
-            className={`rounded flex items-center justify-center text-[11px] py-3 px-2 text-center ${size.h ? 'flex-1 min-h-0' : ''} ${
+            className={`rounded flex items-center justify-center text-[11px] py-3 px-2 text-center flex-1 min-h-0 ${
               isDark ? 'text-white/40' : 'text-zinc-400'
             }`}
           >
@@ -904,7 +1211,7 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
 
         {/* 文本区 */}
         {(collected.texts.length > 0 || isEdited) && (
-          <div className={`space-y-1 ${size.h ? 'flex-1 min-h-0 flex flex-col' : ''}`}>
+          <div className="space-y-1 flex-1 min-h-0 flex flex-col">
             <div className={`flex items-center gap-1.5 text-[10px] ${isDark ? 'text-white/50' : 'text-zinc-500'}`}>
               <TypeIcon size={11} />
               <span className="flex-1">文本{isEdited ? ' · 已编辑' : ''}</span>
@@ -934,13 +1241,13 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
                 className={`nowheel whitespace-pre-wrap break-words text-[12px] leading-relaxed rounded px-2 py-1.5 cursor-text ${
                   isDark ? 'bg-white/5 text-white/85' : 'bg-black/5 text-zinc-800'
                 }`}
-                style={size.h ? { flex: 1, minHeight: 0, overflow: 'auto' } : { maxHeight: 200, overflow: 'auto' }}
+                style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
                 title="双击编辑"
               >
                 {displayText || <span className="opacity-50">(空)</span>}
               </div>
             ) : (
-              <div className={`space-y-1 ${size.h ? 'flex-1 min-h-0 flex flex-col' : ''}`}>
+              <div className="space-y-1 flex-1 min-h-0 flex flex-col">
                 <textarea
                   ref={taRef}
                   value={draft}
@@ -951,7 +1258,7 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
                       ? 'bg-black/40 text-white border border-teal-400/40'
                       : 'bg-white text-zinc-900 border border-teal-500/50'
                   }`}
-                  style={size.h ? { flex: 1, minHeight: '80px', resize: 'none' } : { height: '200px', resize: 'vertical' }}
+                  style={{ flex: 1, minHeight: '80px', resize: 'none' }}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') cancelEdit();
                     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveEdit();
@@ -984,8 +1291,8 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
 
         {/* 图像区 */}
         {collected.images.length > 0 && (
-          <div className="group/output-images space-y-1">
-            <div className={`flex items-center gap-1.5 text-[10px] ${isDark ? 'text-white/50' : 'text-zinc-500'}`}>
+          <div className={`t8-output-media-content group/output-images ${isSingleImageOutput ? 'relative h-full' : 'space-y-1'}`}>
+            <div className={`flex items-center gap-1.5 text-[10px] ${isSingleImageOutput ? 'absolute left-2 top-2 z-10 rounded bg-black/55 px-2 py-1 text-white' : isDark ? 'text-white/50' : 'text-zinc-500'}`}>
               <ImageIcon size={11} />
               <span className="flex-1">图像 ({collected.images.length})</span>
               <CollectionSplitButton
@@ -998,23 +1305,26 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
             {/* 单张：全宽大图预览；多张：3 列网格（一行最多 3 张，超过自动换行） */}
             <div
               className={
-                collected.images.length >= 2
+                isSingleImageOutput
+                  ? 'h-full'
+                  : collected.images.length >= 2
                   ? 'grid grid-cols-3 gap-1.5'
                   : 'space-y-1'
               }
             >
               {collected.images.map((u, i) => (
-                <div key={i} className="group group/output-image-card space-y-0.5">
-                  <div className="relative">
+                <div key={i} data-output-image-actions className={`t8-output-media-image relative group group/output-image-card ${isSingleImageOutput ? 'h-full' : 'space-y-0.5'}`}>
+                  <div className={`t8-output-image-preview relative ${isSingleImageOutput ? 'h-full' : ''}`}>
                     <SmartImage
                       src={u}
+                      draggable={false}
                       alt={`图像 ${i + 1}`}
-                      className="w-full h-auto rounded block cursor-zoom-in"
+                      className={`w-full block cursor-zoom-in ${isSingleImageOutput ? 'h-full rounded-none' : 'h-auto rounded'}`}
                       thumbSize={collected.images.length >= 2 ? 360 : 720}
                       style={{
-                        background: '#0008',
-                        objectFit: 'contain',
-                        maxHeight: collected.images.length >= 2 ? 140 : 480,
+                        background: '#000',
+                        objectFit: isSingleImageOutput ? 'cover' : 'contain',
+                        maxHeight: isSingleImageOutput ? 'none' : (collected.images.length >= 2 ? 140 : 480),
                       }}
                       data-drag-source
                       data-drag-kind="image"
@@ -1082,16 +1392,20 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
                       buttonClassName="absolute right-1.5 top-[4.5rem] z-10 h-7 w-7 p-0 opacity-0 shadow-md transition group-hover/output-image-card:opacity-100 focus:opacity-100"
                     />
                   </div>
-                  <div className={`flex items-center gap-1 text-[10px] ${isDark ? 'text-white/40' : 'text-zinc-400'}`}>
+                  <div className={`t8-output-image-download-bar nodrag nopan flex items-center gap-1 text-[10px] text-[var(--t8-text-muted)] ${isSingleImageOutput ? 'absolute inset-x-0 bottom-0 z-20 bg-[var(--t8-bg-panel)] px-2 py-1' : ''}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <span className="truncate flex-1" title={u}>{u.split('/').pop()}</span>
                     <a
                       href={u}
-                      target="_blank"
                       rel="noopener noreferrer"
-                      download
-                      className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded ${
-                        isDark ? 'hover:bg-white/10 text-white/60' : 'hover:bg-black/10 text-zinc-600'
-                      }`}
+                      download={fileNameFromUrl(u)}
+                      target="_blank"
+                      title="下载原始图像"
+                      aria-label="下载原始图像"
+                      className="t8-btn gap-0.5 px-1.5 py-0.5"
                     >
                       <Download size={10} /> 下载
                     </a>
@@ -1115,29 +1429,61 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
                 className="opacity-100 transition sm:opacity-0 sm:group-hover/output-videos:opacity-100 sm:focus-within:opacity-100"
               />
             </div>
-            {collected.videos.map((u, i) => (
-              <div key={i} className="space-y-0.5">
-                <LoopingVideo
-                  ref={(el) => { videoRefs.current[u] = el; }}
-                  src={u}
-                  crossOrigin="anonymous"
-                  controls
-                  className="w-full h-auto rounded block"
-                  style={{ background: '#000', objectFit: 'contain', maxHeight: 480 }}
-                  data-drag-source
-                  data-drag-kind="video"
-                  data-drag-url={u}
-                  data-drag-preview={u}
-                  data-drag-node-id={id}
-                  data-resource-title={u.split('/').pop()}
-                  data-prompt-template-kind="video"
-                  data-prompt-template-category="video-image-to-video"
-                  data-prompt-template-prompt={mediaPromptByUrl.get(u)?.prompt || displayText}
-                  data-prompt-template-negative={mediaPromptByUrl.get(u)?.negative || ''}
-                  onMouseDown={(e) =>
-                    beginMaterialDrag(e, { kind: 'video', url: u, sourceNodeId: id, previewUrl: u })
-                  }
-                />
+            {collected.videos.map((u) => (
+              <div key={u} className="space-y-0.5">
+                <div
+                  className="group/output-video-card relative mx-auto"
+                  style={{ maxWidth: videoSizes[u] ? 480 * videoSizes[u].width / videoSizes[u].height : undefined }}
+                >
+                  <LoopingVideo
+                    ref={(el) => setVideoRef(u, el)}
+                    src={u}
+                    controls
+                    loadMetadataOnVisible
+                    onLoadedMetadata={(event) => rememberVideoSize(u, event.currentTarget)}
+                    onResize={(event) => rememberVideoSize(u, event.currentTarget)}
+                    className="w-full h-auto rounded block"
+                    style={{
+                      aspectRatio: videoSizes[u] ? `${videoSizes[u].width} / ${videoSizes[u].height}` : '16 / 9',
+                      objectFit: 'contain',
+                      maxHeight: 480,
+                    }}
+                    data-drag-source
+                    data-drag-kind="video"
+                    data-drag-url={u}
+                    data-drag-preview={u}
+                    data-drag-node-id={id}
+                    data-resource-title={u.split('/').pop()}
+                    data-prompt-template-kind="video"
+                    data-prompt-template-category="video-image-to-video"
+                    data-prompt-template-prompt={mediaPromptByUrl.get(u)?.prompt || displayText}
+                    data-prompt-template-negative={mediaPromptByUrl.get(u)?.negative || ''}
+                    onMouseDown={(e) =>
+                      beginMaterialDrag(e, { kind: 'video', url: u, sourceNodeId: id, previewUrl: u })
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="nodrag nopan t8-btn t8-mini-icon-button absolute right-1.5 top-1.5 z-10 h-7 w-7 p-0 opacity-100 shadow-md transition sm:opacity-0 sm:group-hover/output-video-card:opacity-100 sm:focus:opacity-100"
+                    title="全屏播放"
+                    aria-label="全屏播放"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      openVideoPreview(u);
+                    }}
+                  >
+                    <Maximize2 size={13} />
+                  </button>
+                </div>
                 <div className={`flex items-center gap-1 text-[10px] ${isDark ? 'text-white/40' : 'text-zinc-400'}`}>
                   <span className="truncate flex-1" title={u}>{u.split('/').pop()}</span>
                   <VideoFrameCaptureButton
@@ -1234,6 +1580,7 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
           onClose={() => setFullscreenUrl(null)}
         />
       )}
+      {videoPreview}
     </div>
   );
 };

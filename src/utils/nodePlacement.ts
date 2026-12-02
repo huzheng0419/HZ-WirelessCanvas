@@ -26,6 +26,12 @@
 
 import type { Node } from '@xyflow/react';
 import { logBus } from '../stores/logs';
+import {
+  STANDARD_CANVAS_NODE_SIZE,
+  isLibtvSizedMediaNodeType,
+  isStandardizedCanvasNodeType,
+  resolveLibtvNodeSize,
+} from '../config/nodeSize';
 
 // ===== 配置项 =====
 export const PLACEMENT_GAP = 32;
@@ -38,7 +44,6 @@ export const NODE_DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
   text: { w: 280, h: 180 },
   'text-v2': { w: 390, h: 360 },
   image: { w: 320, h: 360 },
-  'image-v3': { w: 370, h: 400 },
   'image-v4': { w: 390, h: 520 },
   'rh-angle-ctrl': { w: 360, h: 520 },
   'rh-angle-ctrl-v2': { w: 390, h: 560 },
@@ -51,6 +56,8 @@ export const NODE_DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
   'video-edit': { w: 436, h: 260 },
   seedance: { w: 320, h: 380 },
   'seedance-2-5': { w: 320, h: 430 },
+  'cd-video': { w: 320, h: 430 },
+  'video-gen': { w: 320, h: 430 },
   audio: { w: 320, h: 380 },
   llm: { w: 320, h: 360 },
   'llm-script-breakdown': { w: 320, h: 360 },
@@ -112,6 +119,18 @@ export interface PlacementOptions {
  */
 export function rectOf(node: Node): Rect {
   const hasMeasured = !!(node as any).measured?.width;
+  if (isLibtvSizedMediaNodeType(node.type)) {
+    const { width, height } = resolveLibtvNodeSize(node.data);
+    return { x: node.position?.x ?? 0, y: node.position?.y ?? 0, w: width, h: height };
+  }
+  if (isStandardizedCanvasNodeType(node.type)) {
+    return {
+      x: node.position?.x ?? 0,
+      y: node.position?.y ?? 0,
+      w: STANDARD_CANVAS_NODE_SIZE.w,
+      h: STANDARD_CANVAS_NODE_SIZE.h,
+    };
+  }
   const rawW =
     (node as any).measured?.width ||
     (node as any).width ||
@@ -134,6 +153,11 @@ export function rectOf(node: Node): Rect {
 
 /** 按节点类型估算默认尺寸 (用于新节点尚未挂载时) */
 export function defaultSizeOf(type: string): { w: number; h: number } {
+  if (isLibtvSizedMediaNodeType(type)) {
+    const { width, height } = resolveLibtvNodeSize(undefined);
+    return { w: width, h: height };
+  }
+  if (isStandardizedCanvasNodeType(type)) return STANDARD_CANVAS_NODE_SIZE;
   return NODE_DEFAULT_SIZE[type] || FALLBACK_SIZE;
 }
 

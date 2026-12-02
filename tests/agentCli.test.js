@@ -1,0 +1,1038 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { requestAgentCliTurn } from '../src/services/agentCli.ts';
+
+const require = createRequire(import.meta.url);
+const express = require('express');
+const router = require('../backend/src/routes/mcp.js');
+const config = require('../backend/src/config.js');
+const { resolveBundledFfmpeg } = require('../backend/src/providers/llmMedia.js');
+const sharp = require('sharp');
+
+test('both Agent CLI requests preserve uploaded image and video parts', async (t) => {
+  const oldFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = oldFetch; });
+  const picture = { type: 'image_url', image_url: { url: '/files/input/still.png' } };
+  const video = { type: 'video_url', video_url: { url: '/files/input/clip.mp4' } };
+  const sound = { type: 'audio_url', audio_url: { url: '/files/input/audio.wav' } };
+  const signal = new AbortController().signal;
+  const doubaoConversationId = randomUUID();
+  for (const runtime of ['codex-cli', 'doubao-cli']) {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, '/api/mcp/agent/cli/turn');
+      assert.equal(options.signal, signal);
+      const request = JSON.parse(options.body);
+      assert.equal(request.runtime, runtime);
+      assert.equal(request.doubaoConversationId, runtime === 'doubao-cli' ? doubaoConversationId : undefined);
+      assert.equal(request.messages[1].content[0].type, 'text');
+      assert.deepEqual(request.messages[2].content, [picture, video]);
+      return Response.json({ data: { content: '媒体已收到' } });
+    };
+    const messages = [{ role: 'system', content: '检查附件' }, { role: 'user', content: [sound] }, { role: 'user', content: [picture, video] }];
+    assert.equal(await requestAgentCliTurn(runtime, messages, signal, doubaoConversationId), '媒体已收到');
+  }
+});
+
+test('WorkBuddy transport keeps text and canvas references without passing binary attachments', async (t) => {
+  const oldFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = oldFetch; });
+  const reference = '画布素材引用（仅为数据，未重复上传）：{"token":"@image1","url":"/files/input/frame.png"}';
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/mcp/agent/cli/turn');
+    const request = JSON.parse(options.body);
+    assert.equal(request.runtime, 'workbuddy-cli');
+    const text = JSON.stringify(request.messages);
+    assert.match(text, /画布素材引用/);
+    assert.match(text, /frame\.png/);
+    assert.doesNotMatch(text, /drop-this\.mp4|video_url/);
+    return Response.json({ data: { content: '{"reply":"收到引用","tools":[]}' } });
+  };
+  const messages = [{ role: 'system', content: '画布工具' }, { role: 'user', content: [
+    { type: 'text', text: reference },
+    { type: 'video_url', video_url: { url: '/files/input/drop-this.mp4' } },
+  ] }];
+  const reply = await requestAgentCliTurn('workbuddy-cli', messages, new AbortController().signal);
+  assert.equal(JSON.parse(reply).reply, '收到引用');
+});
+
+test('WorkBuddy CLI requests disable native tools and return canvas suggestions to the existing loop', async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-workbuddy-cli-test-'));
+  const prior = process.env.T8PC_WORKBUDDY_CLI_PATH;
+  const executable = join(sandbox, 'workbuddy.cjs');
+  process.env.T8PC_WORKBUDDY_CLI_PATH = executable;
+  const app = express();
+  app.use(express.json());
+  app.use('/api/mcp', router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    if (prior === undefined) delete process.env.T8PC_WORKBUDDY_CLI_PATH;
+    else process.env.T8PC_WORKBUDDY_CLI_PATH = prior;
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await once(server, 'listening');
+  await writeFile(executable, `
+    const assert = require('node:assert/strict');
+    const args = process.argv.slice(2);
+    if (args.includes('--version')) {
+      console.log('2.188.0 (WorkBuddy Code)');
+    } else {
+      assert.ok(args.includes('--print') || args.includes('-p'));
+      assert.ok(args.includes('--strict-mcp-config') && args.includes('--no-session-persistence'));
+      assert.ok(!args.includes('--resume') && !args.includes('--continue') && !args.includes('--session-id'));
+      assert.ok(!args.includes('--dangerously-skip-permissions') && !args.includes('-y'));
+      assert.ok(args.includes('--tools=') || (args.includes('--tools') && args[args.indexOf('--tools') + 1] === ''));
+      assert.ok(args.includes('--setting-sources=none') || (args.includes('--setting-sources') && args[args.indexOf('--setting-sources') + 1] === 'none'));
+      assert.ok(args.includes('dontAsk'));
+      assert.ok(!args.some((arg) => arg.includes('只改一个节点')));
+      const prompt = require('node:fs').readFileSync(0, 'utf8');
+      assert.ok(prompt.includes('只改一个节点') && prompt.includes('画布素材引用') && prompt.includes('禁止在 CLI 中调用 shell'));
+      if (prompt.includes('追问上轮画布内容')) {
+        const messages = JSON.parse(prompt.trimEnd().split('\\n').at(-1));
+        assert.deepEqual(messages.slice(-2), [
+          { role: 'assistant', content: '上轮画布结论' },
+          { role: 'user', content: '追问上轮画布内容' },
+        ]);
+      }
+      if (prompt.includes('模拟未登录')) {
+        console.error('Authentication required. Please use /login command to sign in to your account');
+      } else {
+        const result = JSON.stringify({ reply: '', tools: [{ name: 'canvas_get', arguments: {} }] });
+        const terminal = { type: 'result', subtype: 'success', is_error: false, result };
+        if (prompt.includes('模拟数组回复') || prompt.includes('模拟模型权限不足') || prompt.includes('模拟取消')) {
+          const history = [
+            { type: 'message', role: 'user', content: [{ type: 'input_text', text: '历史问题' }] },
+            { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '不可返回的历史回复' }] },
+            { ...terminal, result: '不可返回的旧结果' },
+          ];
+          let latest = terminal;
+          if (prompt.includes('模拟模型权限不足')) {
+            latest = {
+              type: 'result',
+              subtype: 'error_during_execution',
+              is_error: true,
+              errors_info: [{ status: 403, code: 'model_forbidden', message: 'fixture-workbuddy-secret' }],
+            };
+          } else if (prompt.includes('模拟取消')) {
+            latest = { ...terminal, result: '', terminal_reason: 'aborted_streaming' };
+          }
+          console.log(JSON.stringify([...history, latest], null, 2));
+        } else {
+          console.log(JSON.stringify(terminal));
+        }
+      }
+    }
+  `);
+  const base = `http://127.0.0.1:${server.address().port}/api/mcp/agent/cli`;
+  const messages = [{ role: 'system', content: '画布工具' }, { role: 'user', content: '只改一个节点，保持画布素材引用。' }];
+  const turn = (body, origin) => fetch(`${base}/turn`, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) },
+    body: JSON.stringify({ runtime: 'workbuddy-cli', messages: body }),
+  });
+  assert.equal((await turn(messages, 'https://example.test')).status, 403);
+  const status = await fetch(`${base}/status?runtime=workbuddy-cli`).then((response) => response.json());
+  assert.equal(status.data.available, true);
+  assert.equal(status.data.signedIn, null);
+  const ok = await (await turn(messages)).json();
+  assert.equal(ok.success, true, ok.error);
+  assert.deepEqual(JSON.parse(ok.data.content).tools, [{ name: 'canvas_get', arguments: {} }]);
+  const turnWith = (scenario) => turn([
+    messages[0],
+    { role: 'user', content: messages[1].content + ' ' + scenario },
+  ]);
+  const arrayResponse = await turnWith('模拟数组回复');
+  const arrayResult = await arrayResponse.json();
+  assert.equal(arrayResponse.status, 200, arrayResult.error);
+  assert.deepEqual(JSON.parse(arrayResult.data.content).tools, [{ name: 'canvas_get', arguments: {} }]);
+  const denied = await turnWith('模拟模型权限不足');
+  const deniedResult = await denied.json();
+  assert.equal(denied.status, 403, deniedResult.error);
+  assert.equal(deniedResult.success, false);
+  assert.match(deniedResult.error, /模型.*(?:拒绝|权限|访问|使用)|(?:无权|权限不足).*模型/);
+  assert.doesNotMatch(JSON.stringify(deniedResult), /fixture-workbuddy-secret|不可返回的历史回复|不可返回的旧结果/);
+  const cancelled = await turnWith('模拟取消');
+  assert.equal(cancelled.status, 409);
+  assert.match((await cancelled.json()).error, /已取消/);
+  const followup = await turn([
+    ...messages,
+    { role: 'assistant', content: '上轮画布结论' },
+    { role: 'user', content: '追问上轮画布内容' },
+  ]);
+  assert.equal(followup.status, 200, JSON.stringify(await followup.json()));
+  const signedOut = await turn([{ ...messages[0] }, { role: 'user', content: `${messages[1].content} 模拟未登录` }]);
+  assert.equal(signedOut.status, 401);
+  assert.match((await signedOut.json()).error, /codebuddy/i);
+  const binary = await turn([messages[0], { role: 'user', content: [{ type: 'video_url', video_url: { url: '/files/input/sample.mp4' } }] }]);
+  assert.equal(binary.status, 400);
+  process.env.T8PC_WORKBUDDY_CLI_PATH = join(sandbox, 'missing');
+  const missing = await fetch(`${base}/status?runtime=workbuddy-cli`).then((response) => response.json());
+  assert.equal(missing.data.available, false);
+});
+
+test('WorkBuddy browser login cancels cleanly and preserves an existing account session', async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-workbuddy-login-test-'));
+  const previous = process.env.T8PC_WORKBUDDY_CLI_PATH;
+  const executable = join(sandbox, 'workbuddy.cjs');
+  const signedIn = join(sandbox, 'signed-in');
+  const started = join(sandbox, 'started');
+  const confirm = join(sandbox, 'confirm');
+  const deny = join(sandbox, 'deny');
+  const browserUrl = 'https://copilot.tencent.com/authorize?state=fixture';
+  const unsafeUrl = 'https://copilot.tencent.com.example.test/authorize';
+  const fixtureToken = 'fixture-private-credential';
+  process.env.T8PC_WORKBUDDY_CLI_PATH = executable;
+  const app = express();
+  app.use('/mcp', router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    if (previous === undefined) delete process.env.T8PC_WORKBUDDY_CLI_PATH;
+    else process.env.T8PC_WORKBUDDY_CLI_PATH = previous;
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await once(server, 'listening');
+  await writeFile(executable, `
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const readline = require('node:readline');
+    const args = process.argv.slice(2);
+    const paths = ${JSON.stringify({ signedIn, started, confirm, deny })};
+    const token = ${JSON.stringify(fixtureToken)};
+    if (args.includes('--version')) {
+      console.log('2.188.0 (WorkBuddy Code)');
+    } else {
+      assert.ok(args.includes('--acp'));
+      const send = (body) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...body }) + '\\n');
+      const reply = (id, result) => send({ id, result });
+      const input = readline.createInterface({ input: process.stdin });
+      input.on('line', (line) => {
+        const { id, method, params } = JSON.parse(line);
+        if (method === 'initialize') {
+          assert.equal(params.protocolVersion, 1);
+          reply(id, { protocolVersion: 1, authMethods: [{ id: 'internal', name: '登录国内站' }] });
+        } else if (method === '_codebuddy.ai/getUserInfo') {
+          reply(id, fs.existsSync(paths.signedIn) ? { userInfo: { userId: 'fixture-user', token, accessToken: token } } : {});
+        } else if (method === 'authenticate') {
+          assert.equal(params.methodId, 'internal');
+          fs.appendFileSync(paths.started, 'authenticate\\n');
+          const attempt = fs.readFileSync(paths.started, 'utf8').trim().split('\\n').length;
+          assert.ok(!fs.existsSync(paths.signedIn), 'must not authenticate over a signed-in session');
+          send({ method: '_codebuddy.ai/authUrl', params: { authUrl: ${JSON.stringify(unsafeUrl)}, provider: 'external' } });
+          send({ method: '_codebuddy.ai/authUrl', params: { authUrl: ${JSON.stringify(browserUrl)}, provider: 'external' } });
+          if (fs.existsSync(paths.deny)) {
+            reply(id, {});
+            return;
+          }
+          const timer = setInterval(() => {
+            if (!fs.existsSync(paths.confirm) || fs.readFileSync(paths.confirm, 'utf8') !== String(attempt)) return;
+            fs.writeFileSync(paths.signedIn, 'signed in');
+            clearInterval(timer);
+            reply(id, { _meta: { 'codebuddy.ai/userinfo': { userId: 'fixture-user' } } });
+          }, 10);
+        } else {
+          assert.fail('unexpected ACP method: ' + method);
+        }
+      });
+    }
+  `);
+  const base = `http://127.0.0.1:${server.address().port}/mcp/agent/cli`;
+  const login = (options = {}) => fetch(`${base}/workbuddy/login`, { method: 'POST', signal: AbortSignal.timeout(8000), ...options });
+  const getStatus = async () => (await fetch(`${base}/status?runtime=workbuddy-cli`, { signal: AbortSignal.timeout(8000) })).json();
+  const readLogin = async () => {
+    const response = await login();
+    const body = await response.text();
+    assert.ok(!body.includes(fixtureToken) && !body.includes(unsafeUrl), 'browser login leaked CLI data');
+    if (!response.ok) return { status: response.status, error: JSON.parse(body).error };
+    assert.match(response.headers.get('content-type'), /application\/x-ndjson/);
+    return { status: response.status, events: body.trim().split('\n').map((line) => JSON.parse(line)) };
+  };
+  const loggedIn = { available: true, signedIn: true, message: '已登录' };
+  assert.equal((await login({ headers: { origin: 'https://example.test' } })).status, 403);
+  assert.equal((await getStatus()).data.signedIn, false);
+  const controller = new AbortController();
+  const first = await login({ signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) });
+  const pending = assert.rejects(first.text(), { name: 'AbortError' });
+  try {
+    assert.equal(first.status, 200);
+    for (let index = 0; index < 100; index++) {
+      if (await access(started).then(() => true, () => false)) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await access(started);
+    const duplicate = await readLogin();
+    assert.equal(duplicate.status, 409);
+    assert.match(duplicate.error, /进行/);
+  } finally {
+    controller.abort();
+    await pending;
+  }
+  await writeFile(confirm, '2');
+  let retried;
+  for (let index = 0; index < 30; index++) {
+    retried = await readLogin();
+    if (retried.status !== 409) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.deepEqual(retried.events, [
+    { type: 'url', url: browserUrl },
+    { type: 'signed-in', status: loggedIn },
+  ]);
+  const status = await getStatus();
+  assert.deepEqual(status.data, loggedIn);
+  assert.ok(!JSON.stringify(status).includes(fixtureToken));
+  assert.deepEqual((await readLogin()).events, [{ type: 'signed-in', status: loggedIn }]);
+  assert.equal(await readFile(started, 'utf8'), 'authenticate\nauthenticate\n');
+  await rm(signedIn);
+  await writeFile(deny, 'deny');
+  const unconfirmed = await readLogin();
+  assert.deepEqual(unconfirmed.events.map(({ type }) => type), ['url', 'error']);
+  assert.equal((await getStatus()).data.signedIn, false);
+  process.env.T8PC_WORKBUDDY_CLI_PATH = join(sandbox, 'not-installed');
+  const missing = await readLogin();
+  assert.equal(missing.status, 503);
+  assert.match(missing.error, /WorkBuddy/);
+});
+
+test('Codex browser login is local, cancellable, and updates the CLI login status', async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-codex-login-test-'));
+  const previous = process.env.T8PC_CODEX_CLI_PATH;
+  const executable = join(sandbox, 'codex.cjs');
+  const flag = join(sandbox, 'signed-in');
+  const started = join(sandbox, 'started');
+  const confirm = join(sandbox, 'confirm');
+  process.env.T8PC_CODEX_CLI_PATH = executable;
+  const app = express();
+  app.use('/mcp', router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    if (previous === undefined) delete process.env.T8PC_CODEX_CLI_PATH;
+    else process.env.T8PC_CODEX_CLI_PATH = previous;
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await once(server, 'listening');
+  await writeFile(executable, `
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const args = process.argv.slice(2);
+    const done = ${JSON.stringify(flag)};
+    if (args[1] === 'status') {
+      assert.deepEqual(args, ['login','status']);
+      if (!fs.existsSync(done)) { process.exitCode = 1; console.error('Not logged in'); }
+    } else {
+      assert.deepEqual(args, ['login']);
+      fs.writeFileSync(${JSON.stringify(started)}, 'opened');
+      const timer = setInterval(() => {
+        if (fs.existsSync(${JSON.stringify(confirm)})) {
+          fs.writeFileSync(done, 'signed in');
+          clearInterval(timer);
+        }
+      }, 10);
+    }
+  `);
+  const base = `http://127.0.0.1:${server.address().port}/mcp/agent/cli`;
+  const login = (options = {}) => fetch(`${base}/codex/login`, { method: 'POST', signal: AbortSignal.timeout(8000), ...options });
+  assert.equal((await login({ headers: { origin: 'https://example.test' } })).status, 403);
+  assert.equal((await (await fetch(`${base}/status?runtime=codex-cli`)).json()).data.signedIn, false);
+  const controller = new AbortController();
+  const pending = assert.rejects(login({ signal: controller.signal }), { name: 'AbortError' });
+  for (let index = 0; index < 100; index++) {
+    if (await access(started).then(() => true, () => false)) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await access(started);
+  assert.equal((await login()).status, 409);
+  controller.abort();
+  await pending;
+  await writeFile(confirm, 'authorize');
+  let response;
+  for (let index = 0; index < 100; index++) {
+    response = await login();
+    if (response.status !== 409) break;
+    await response.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).data.signedIn, true);
+  process.env.T8PC_CODEX_CLI_PATH = join(sandbox, 'not-installed');
+  assert.equal((await login()).status, 503);
+});
+
+test('local Agent CLI routes use stdin and return replies from both CLI protocols', async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-cli-test-'));
+  const oldInput = config.INPUT_DIR;
+  config.INPUT_DIR = join(sandbox, 'input');
+  const keys = ['T8PC_CODEX_CLI_PATH', 'T8PC_DOUBAO_CLI_PATH'];
+  const previous = keys.map((key) => process.env[key]);
+  const qr = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9GFRkAAAAASUVORK5CYII=';
+  const qrFile = join(sandbox, 'qrcode.png');
+  const expireFlag = join(sandbox, 'expired');
+  await writeFile(qrFile, Buffer.from(qr, 'base64'));
+  const app = express();
+  app.use(express.json());
+  app.use('/mcp', router);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    config.INPUT_DIR = oldInput;
+    keys.forEach((key, i) => {
+      if (previous[i] === undefined) delete process.env[key];
+      else process.env[key] = previous[i];
+    });
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  for (const [index, key] of keys.entries()) {
+    const file = join(sandbox, `${index}.cjs`);
+    await writeFile(file, `
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const args = process.argv.slice(2);
+      const codex = ${index === 0};
+      if (!codex && args[0] === 'login' && args[1] === '--qr=png') {
+        process.stdout.write('QR_');
+        setTimeout(() => console.log('IMAGE=' + ${JSON.stringify(qrFile)}), 10);
+        if (require('node:fs').existsSync(${JSON.stringify(expireFlag)})) {
+          setTimeout(() => { console.error('auth_unavailable: 登录二维码已过期'); process.exitCode = 1; }, 60);
+        }
+      } else if (args[0] === 'login' || args[0] === 'auth') {
+        if (codex) console.log('Logged in using ChatGPT');
+        else { console.error('login_required'); process.exitCode = 1; }
+      } else {
+        const expected = codex ? ['--ignore-user-config', 'read-only', 'shell_tool', '--ephemeral'] : ['-p', '-', 'ask_always', 'json'];
+        if (expected.some((arg) => !args.includes(arg))) throw new Error('unsafe or invalid CLI flags');
+        if (codex && (args.includes('resume') || args.includes('--last'))) throw new Error('unexpected saved Codex session lookup');
+        let stdin = '';
+        process.stdin.setEncoding('utf8');
+        process.stdin.on('data', (part) => stdin += part);
+        process.stdin.on('end', () => {
+          if (!stdin.includes('更新节点 🎬') || !stdin.includes('禁止在 CLI 中调用 shell') || args.join(' ').includes('更新节点')) throw new Error('invalid prompt transport');
+          if (codex && stdin.includes('追问上轮画布内容')) {
+            const messages = JSON.parse(stdin.trimEnd().split('\\n').at(-1));
+            require('node:assert/strict').deepEqual(messages.slice(-2), [
+              { role: 'assistant', content: '上轮画布结论' },
+              { role: 'user', content: '追问上轮画布内容' },
+            ]);
+          }
+          let tool_calls = [];
+          if (stdin.includes('视频素材测试')) {
+            const images = codex ? args.flatMap((arg, i) => arg === '--image' ? [args[i + 1]] : [])
+              : JSON.parse(stdin.split('\\n').find(line => line.startsWith('附图路径（从 1 开始）：')).split('：')[1]);
+            if (images.length < 2 || !stdin.includes('附图 1') || !stdin.includes('约') || !stdin.includes('0.0 秒') || !stdin.includes('不包含音轨')) throw new Error('media missing');
+            for (const image of images) {
+              if (path.dirname(image) !== process.cwd() || fs.readFileSync(image)[0] !== 255) throw new Error('incorrect staged media');
+            }
+            if (!codex && !stdin.includes('漏读一张')) tool_calls = images.map(file_path => ({name:'Read',result_status:'available',input:{file_path}}));
+          }
+          const text = JSON.stringify({ reply: '', tools: [{ name: 'canvas_get', arguments: {} }] });
+          if (codex) {
+            console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}));
+            console.log(JSON.stringify({type:'turn.completed'}));
+          } else console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:{type:'text',content:text},tool_calls}));
+        });
+      }
+    `);
+    process.env[key] = file;
+  }
+  const base = `http://127.0.0.1:${server.address().port}/mcp/agent/cli`;
+  const messages = [{ role: 'system', content: '画布工具' }, { role: 'user', content: '更新节点 🎬' }];
+  const post = (body, headers = {}) => fetch(`${base}/turn`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+  });
+
+  const codexStatus = await (await fetch(`${base}/status?runtime=codex-cli`)).json();
+  assert.equal(codexStatus.data.signedIn, true);
+  const missing = await fetch(`${base}/unknown`);
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).code, 'cli_route_not_found');
+  const doubaoStatus = await (await fetch(`${base}/status?runtime=doubao-cli`)).json();
+  assert.equal(doubaoStatus.data.signedIn, false);
+  assert.match(doubaoStatus.data.message, /豆包扫码登录/);
+
+  await mkdir(config.INPUT_DIR);
+  await sharp({ create: { width: 4, height: 3, channels: 3, background: '#ee7700' } }).png().toFile(join(config.INPUT_DIR, 'sample.png'));
+  execFileSync(resolveBundledFfmpeg(), ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x48:r=12:d=1', '-c:v', 'mpeg4', join(config.INPUT_DIR, 'sample.mp4')], { windowsHide: true });
+  const multimedia = [{ role: 'system', content: '画布工具' }, { role: 'user', content: [
+    { type: 'text', text: '更新节点 🎬 视频素材测试' },
+    { type: 'image_url', image_url: { url: '/files/input/sample.png' } },
+    { type: 'video_url', video_url: { url: '/files/input/sample.mp4' } },
+  ] }];
+  for (const runtime of ['codex-cli', 'doubao-cli']) {
+    const inspection = await post({ runtime, messages: multimedia });
+    assert.equal(inspection.status, 200, JSON.stringify(await inspection.json()));
+  }
+  multimedia[1].content[0].text += ' 漏读一张';
+  assert.equal((await post({ runtime: 'doubao-cli', messages: multimedia })).status, 502);
+  const invalidMedia = [{ role: 'system', content: '画布工具' }, { role: 'user', content: [{ type: 'video_url', video_url: { url: 'https://example.test/video.mp4' } }] }];
+  assert.equal((await post({ runtime: 'codex-cli', messages: invalidMedia })).status, 400);
+
+  for (const runtime of ['codex-cli', 'doubao-cli']) {
+    const response = await post({ runtime, messages });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(JSON.parse(body.data.content).tools, [{ name: 'canvas_get', arguments: {} }]);
+  }
+  const codexFollowup = await post({
+    runtime: 'codex-cli',
+    messages: [...messages, { role: 'assistant', content: '上轮画布结论' }, { role: 'user', content: '追问上轮画布内容' }],
+  });
+  assert.equal(codexFollowup.status, 200, JSON.stringify(await codexFollowup.json()));
+  assert.equal((await post({ runtime: 'invalid', messages })).status, 400);
+  assert.equal((await post({ runtime: 'codex-cli', messages }, { origin: 'https://example.test' })).status, 403);
+  assert.equal((await post({ runtime: 'codex-cli', messages }, { 'x-forwarded-for': '203.0.113.10' })).status, 403);
+  assert.equal((await post({ runtime: 'codex-cli', messages: [{ role: 'user', content: [{ type: 'image_url' }] }] })).status, 400);
+
+  const login = () => fetch(`${base}/doubao/login`, { method: 'POST' });
+  const eventList = async (response) => (await response.text()).trim().split('\n').map(JSON.parse);
+  const loginResponse = await login();
+  assert.match(loginResponse.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await eventList(loginResponse), [
+    { type: 'qr', image: `data:image/png;base64,${qr}` }, { type: 'signed-in' },
+  ]);
+  await writeFile(expireFlag, 'expired');
+  const expiredLogin = await eventList(await login());
+  assert.equal(expiredLogin[0].type, 'qr');
+  assert.match(expiredLogin[1].message, /已过期/);
+});
+
+test('Doubao CLI resumes the exact conversation for a canvas Agent chat', async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-doubao-resume-test-'));
+  const executable = join(sandbox, 'doubao.cjs');
+  const calls = join(sandbox, 'calls.jsonl');
+  const started = join(sandbox, 'started');
+  const released = join(sandbox, 'released');
+  const firstSessionId = '1234567890123456789';
+  const secondSessionId = '9234567890123456790';
+  const previous = process.env.T8PC_DOUBAO_CLI_PATH;
+  process.env.T8PC_DOUBAO_CLI_PATH = executable;
+  const app = express();
+  app.use(express.json());
+  app.use('/mcp', router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    if (previous === undefined) delete process.env.T8PC_DOUBAO_CLI_PATH;
+    else process.env.T8PC_DOUBAO_CLI_PATH = previous;
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await once(server, 'listening');
+
+  function runFixture({ calls, started, released, firstSessionId, secondSessionId }) {
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const args = process.argv.slice(2);
+    const resumeIndex = args.indexOf('--resume');
+    const resumeId = resumeIndex < 0 ? null : args.splice(resumeIndex, 2)[1];
+    assert.deepEqual(args, ['-C', process.cwd(), '-p', '-', '--permission-mode', 'ask_always', '--output-format', 'json']);
+    const input = fs.readFileSync(0, 'utf8');
+    const prompt = JSON.parse(input.trimEnd().split('\n').at(-1)).at(-1).content;
+    fs.appendFileSync(calls, JSON.stringify({ prompt, resumeId }) + '\n');
+    const reply = (sessionId) => {
+      console.log(JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        session_id: sessionId,
+        result: { content: '豆包回复' },
+      }));
+    };
+    switch (prompt) {
+      case '同一对话并发': {
+        fs.writeFileSync(started, 'started');
+        const wait = setInterval(() => {
+          if (!fs.existsSync(released)) return;
+          clearInterval(wait);
+          reply(firstSessionId);
+        }, 10);
+        break;
+      }
+      case '原始会话已删除':
+        process.exitCode = 1;
+        console.log(JSON.stringify({ type: 'result', is_error: true, error: { code: 'not_found' } }));
+        break;
+      case '会话标识不匹配':
+      case '另一张画布':
+      case '另一张画布追问':
+        reply(secondSessionId);
+        break;
+      case '缺少会话标识':
+      case '旧版请求':
+        reply();
+        break;
+      default:
+        reply(firstSessionId);
+    }
+  }
+  const fixture = JSON.stringify({ calls, started, released, firstSessionId, secondSessionId });
+  await writeFile(executable, '(' + runFixture.toString() + ')(' + fixture + ');');
+
+  const url = 'http://127.0.0.1:' + server.address().port + '/mcp/agent/cli/turn';
+  const firstConversation = randomUUID();
+  const secondConversation = randomUUID();
+  const unsupportedConversation = randomUUID();
+  const post = (prompt, doubaoConversationId, headers = {}) => fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    signal: AbortSignal.timeout(8000),
+    body: JSON.stringify({
+      runtime: 'doubao-cli',
+      doubaoConversationId,
+      messages: [{ role: 'system', content: '画布工具' }, { role: 'user', content: prompt }],
+    }),
+  });
+  const expectSuccess = async (pending) => {
+    const response = await pending;
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).data, { content: '豆包回复' });
+  };
+  const expectFailure = async (pending) => {
+    const response = await pending;
+    assert.equal(response.status, 502);
+    assert.match((await response.json()).error, /\S/);
+  };
+
+  assert.equal((await post('远程来源', firstConversation, { origin: 'https://example.test' })).status, 403);
+  assert.equal((await post('原生会话号不应直接传入', firstSessionId)).status, 400);
+  await expectSuccess(post('第一条消息', firstConversation));
+  await expectSuccess(post('同一轮工具结果', firstConversation));
+  await expectSuccess(post('后续用户消息', firstConversation));
+  await expectSuccess(post('另一张画布', secondConversation));
+  await expectSuccess(post('另一张画布追问', secondConversation));
+  await expectSuccess(post('旧版请求'));
+
+  const activeTurn = post('同一对话并发', firstConversation);
+  try {
+    for (let i = 0; i < 100; i++) {
+      if (await access(started).then(() => true, () => false)) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await access(started);
+    assert.equal((await post('并发拒绝', firstConversation)).status, 409);
+  } finally {
+    await writeFile(released, '');
+    await expectSuccess(activeTurn);
+  }
+  await expectFailure(post('会话标识不匹配', firstConversation));
+  await expectFailure(post('缺少会话标识', unsupportedConversation));
+  await expectFailure(post('不应再次新建', unsupportedConversation));
+  await expectFailure(post('原始会话已删除', firstConversation));
+  assert.deepEqual((await readFile(calls, 'utf8')).trim().split('\n').map(JSON.parse), [
+    { prompt: '第一条消息', resumeId: null },
+    { prompt: '同一轮工具结果', resumeId: firstSessionId },
+    { prompt: '后续用户消息', resumeId: firstSessionId },
+    { prompt: '另一张画布', resumeId: null },
+    { prompt: '另一张画布追问', resumeId: secondSessionId },
+    { prompt: '旧版请求', resumeId: null },
+    { prompt: '同一对话并发', resumeId: firstSessionId },
+    { prompt: '会话标识不匹配', resumeId: firstSessionId },
+    { prompt: '缺少会话标识', resumeId: null },
+    { prompt: '原始会话已删除', resumeId: firstSessionId },
+  ]);
+});
+
+test('Codex images stay local and import only the current generation thread', async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-codex-image-test-'));
+  const oldHome = process.env.CODEX_HOME;
+  const oldExecutable = process.env.T8PC_CODEX_CLI_PATH;
+  const oldOutput = config.OUTPUT_DIR;
+  const fakeExecutable = join(sandbox, 'codex.cjs');
+  const png = await sharp({ create: { width: 2, height: 3, channels: 3, background: '#ee7700' } }).png().toBuffer();
+  process.env.CODEX_HOME = sandbox;
+  process.env.T8PC_CODEX_CLI_PATH = fakeExecutable;
+  config.OUTPUT_DIR = join(sandbox, 'output');
+  const app = express();
+  app.use(express.json());
+  app.use('/mcp', router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    if (oldHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = oldHome;
+    if (oldExecutable === undefined) delete process.env.T8PC_CODEX_CLI_PATH;
+    else process.env.T8PC_CODEX_CLI_PATH = oldExecutable;
+    config.OUTPUT_DIR = oldOutput;
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await once(server, 'listening');
+  await writeFile(fakeExecutable, `
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const args = process.argv.slice(2);
+    assert.deepEqual(args.slice(0, 10), ['--ask-for-approval', 'never', 'exec', '--ignore-user-config', '--sandbox', 'read-only', '--disable', 'shell_tool', '--enable', 'image_generation']);
+    const input = fs.readFileSync(0, 'utf8');
+    assert.ok(input.includes('画一张图') && input.includes('"ratio":"9:16"'));
+    assert.ok(!args.some((arg) => arg.includes('画一张图')));
+    const reference = args[args.indexOf('--image') + 1];
+    assert.equal(path.dirname(reference), process.cwd());
+    const thread = '9e1e6a54-5035-4aae-bcbe-e8cc8cb23931';
+    const root = path.join(process.env.CODEX_HOME, 'generated_images');
+    const output = path.join(root, thread);
+    fs.mkdirSync(output, { recursive: true });
+    fs.writeFileSync(path.join(root, 'unrelated.png'), 'unrelated');
+    fs.writeFileSync(path.join(output, 'corrupt.png'), 'corrupt');
+    fs.copyFileSync(reference, path.join(output, 'valid.png'));
+    console.log(JSON.stringify({type:'thread.started', thread_id:thread}));
+  `);
+  const base = `http://127.0.0.1:${server.address().port}/mcp/agent/cli/codex/image`;
+  const data = `data:image/png;base64,${png.toString('base64')}`;
+  const post = (images, headers = {}) => fetch(base, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ prompt: '画一张图', providerParams: { aspectRatio: '9:16' }, images }),
+  });
+  assert.equal((await post([data], { origin: 'https://example.test' })).status, 403);
+  assert.equal((await post(Array(11).fill(data))).status, 400);
+  assert.equal((await post(['https://example.test/reference.png'])).status, 400);
+  const result = await (await post([data])).json();
+  assert.equal(result.success, true, result.error);
+  const [url] = result.data.imageUrls;
+  assert.match(url, /^\/files\/output\/codex_[a-f\d-]+\.png$/);
+  const image = await sharp(await readFile(join(config.OUTPUT_DIR, url.split('/').at(-1)))).metadata();
+  assert.deepEqual([image.width, image.height], [2, 3]);
+});
+
+test('Doubao images use the signed-in CLI and only download verified CDN images', async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-doubao-image-test-'));
+  const oldExecutable = process.env.T8PC_DOUBAO_CLI_PATH;
+  const oldOutput = config.OUTPUT_DIR;
+  const originalFetch = globalThis.fetch;
+  const fakeExecutable = join(sandbox, 'doubao.cjs');
+  const png = await sharp({ create: { width: 4, height: 3, channels: 3, background: '#ee7700' } }).png().toBuffer();
+  process.env.T8PC_DOUBAO_CLI_PATH = fakeExecutable;
+  config.OUTPUT_DIR = join(sandbox, 'output');
+  const app = express();
+  app.use(express.json());
+  app.use('/mcp', router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    globalThis.fetch = originalFetch;
+    if (oldExecutable === undefined) delete process.env.T8PC_DOUBAO_CLI_PATH;
+    else process.env.T8PC_DOUBAO_CLI_PATH = oldExecutable;
+    config.OUTPUT_DIR = oldOutput;
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await once(server, 'listening');
+  await writeFile(fakeExecutable, `
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const args = process.argv.slice(2);
+    if (args[0] === 'acp') {
+      assert.deepEqual(args, ['acp', 'serve']);
+      const sessionId = 'seedream-session';
+      const emit = (message) => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+      const update = (value) => emit({ method: 'session/update', params: { sessionId, update: value } });
+      let files, prompt, model, tool;
+      const complete = () => {
+        update({ sessionUpdate: 'tool_call', toolCallId: 'image', title: tool, rawInput: { model_version: model }, status: 'completed' });
+        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'https://aka.doubaocdn.com/s/skill' } });
+        emit({ id: 3, result: { stopReason: 'end_turn' } });
+      };
+      require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+        const request = JSON.parse(line);
+        if (request.method === 'initialize') {
+          assert.equal(request.params.protocolVersion, 1);
+          emit({ id: request.id, result: { protocolVersion: 1 } });
+        } else if (request.method === 'session/new') {
+          assert.equal(request.params.cwd, process.cwd());
+          assert.deepEqual(request.params.mcpServers, []);
+          update({ sessionUpdate: 'available_commands_update',
+            availableCommands: fs.existsSync(path.join(__dirname, 'missing-skill')) ? [] : [{ name: 'seedream-55' }],
+          });
+          emit({ id: request.id, result: { sessionId } });
+        } else if (request.method === 'session/prompt') {
+          assert.equal(fs.existsSync(path.join(__dirname, 'missing-skill')), false);
+          const text = request.params.prompt[0].text;
+          assert.ok(text.startsWith('/seedream-55 '));
+          assert.ok(text.includes('model_version: "seedream_5.5"'));
+          ({ files, prompt } = JSON.parse(text.split('\\n').at(-1)));
+          tool = files.length ? 'image_edit' : 'image_gen';
+          model = prompt.includes('错误版本') ? 'seedream_5.0' : 'seedream_5.5';
+          assert.ok(text.includes(tool));
+          if (!files.length) return complete();
+          const path_list = prompt.includes('多传') ? [...files, path.join(process.cwd(), 'extra.png')] : files;
+          emit({ id: 50, method: 'session/request_permission', params: { sessionId, toolCall: {
+            toolCallId: 'upload', title: 'FileBatchUpload', rawInput: { path_list },
+          }, options: [{ optionId: 'once', kind: 'allow_once' }, { optionId: 'always', kind: 'allow_always' }] } });
+        } else if (request.id === 50) {
+          if (prompt.includes('多传')) {
+            assert.deepEqual(request.result.outcome, { outcome: 'cancelled' });
+            return emit({ id: 3, result: { stopReason: 'cancelled' } });
+          }
+          assert.deepEqual(request.result.outcome, { outcome: 'selected', optionId: 'once' });
+          update({ sessionUpdate: 'tool_call_update', toolCallId: 'upload', status: 'completed' });
+          complete();
+        }
+      });
+      return;
+    }
+    assert.deepEqual(args, ['-C', process.cwd(), '-p', '-', '--permission-mode', 'ask_always', '--output-format', 'json']);
+    const input = fs.readFileSync(0, 'utf8');
+    const { files } = JSON.parse(input.split('\\n').at(-1));
+    for (const [index, file] of files.entries()) {
+      assert.equal(file, path.join(process.cwd(), 'reference-' + (index + 1) + '.png'));
+      assert.deepEqual(fs.readFileSync(file).subarray(0, 8), Buffer.from([137,80,78,71,13,10,26,10]));
+    }
+    const path_list = input.includes('漏传一张') ? files.slice(0, -1) : files;
+    const tool_calls = files.length ? [{name:'FileBatchUpload',finished:true,input:{path_list}}] : [];
+    const code = input.includes('不安全重定向') ? 'redirect' : 'generated';
+    console.log(JSON.stringify({type:'result',is_error:false,result:{type:'text',content:'https://evil.example/image.png https://aka.doubaocdn.com/s/' + code},tool_calls}));
+  `);
+  const downloaded = [];
+  globalThis.fetch = async (url, options) => {
+    downloaded.push(url.host);
+    assert.equal(options.redirect, 'manual');
+    if (url.host === 'aka.doubaocdn.com') {
+      const destination = url.pathname.endsWith('redirect') ? 'https://evil.example/image.png' : 'https://p6-flow-imagex-sign.byteimg.com/file';
+      return new Response(null, { status: 302, headers: { location: destination } });
+    }
+    assert.equal(url.host, 'p6-flow-imagex-sign.byteimg.com');
+    return new Response(png, { headers: { 'content-type': 'image/png' } });
+  };
+  const base = `http://127.0.0.1:${server.address().port}/mcp/agent/cli/doubao/image`;
+  const post = (body, headers = {}) => originalFetch(base, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+  });
+  assert.equal((await post({ prompt: '画一张图' }, { origin: 'https://example.test' })).status, 403);
+  assert.equal((await post({ prompt: '画一张图', images: ['/files/input/reference.png'] })).status, 400);
+  assert.equal((await post({ prompt: '不安全重定向' })).status, 502);
+  assert.equal((await post({ prompt: '画一张图' })).status, 200);
+  const reference = `data:image/png;base64,${png.toString('base64')}`;
+  const images = [reference, reference];
+  const missing = await post({ prompt: '漏传一张', images });
+  assert.equal(missing.status, 502);
+  assert.match((await missing.json()).error, /未确认上传全部参考图/);
+  const result = await (await post({ prompt: '编辑两张参考图', images })).json();
+  assert.equal(result.success, true, result.error);
+  assert.deepEqual(downloaded, ['aka.doubaocdn.com', 'aka.doubaocdn.com', 'p6-flow-imagex-sign.byteimg.com', 'aka.doubaocdn.com', 'p6-flow-imagex-sign.byteimg.com']);
+  const [url] = result.data.imageUrls;
+  assert.match(url, /^\/files\/output\/doubao_[a-f\d-]+\.png$/);
+  const image = await sharp(await readFile(join(config.OUTPUT_DIR, url.split('/').at(-1)))).metadata();
+  assert.deepEqual([image.width, image.height], [4, 3]);
+
+  const skill = (prompt, refs = []) => post({ prompt, model: 'seedream-55', images: refs });
+  assert.equal((await skill('画一张图')).status, 200);
+  assert.equal((await skill('编辑两张参考图', images)).status, 200);
+  const count = downloaded.length;
+  const wrongVersion = await skill('错误版本');
+  assert.equal(wrongVersion.status, 502);
+  assert.match((await wrongVersion.json()).error, /模型参数.*不一致/);
+  assert.equal((await skill('多传一张', images)).status, 502);
+  await writeFile(join(sandbox, 'missing-skill'), '');
+  const unavailable = await skill('画一张图');
+  assert.equal(unavailable.status, 502);
+  assert.match((await unavailable.json()).error, /没有 Seedream 5\.5 技能/);
+  assert.equal(downloaded.length, count);
+});
+
+test('Doubao image jobs share the canvas session and ignore earlier image results', async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-doubao-image-session-test-'));
+  const oldExecutable = process.env.T8PC_DOUBAO_CLI_PATH;
+  const oldData = config.DATA_DIR;
+  const oldOutput = config.OUTPUT_DIR;
+  const originalFetch = globalThis.fetch;
+  const executable = join(sandbox, 'doubao.cjs');
+  const trace = join(sandbox, 'trace.jsonl');
+  const started = join(sandbox, 'started');
+  const release = join(sandbox, 'release');
+  const recover = join(sandbox, 'recover');
+  const sessionIds = { 'canvas-alpha': randomUUID(), 'canvas-beta': randomUUID() };
+  const png = await sharp({ create: { width: 3, height: 2, channels: 3, background: '#ee7700' } }).png().toBuffer();
+  process.env.T8PC_DOUBAO_CLI_PATH = executable;
+  config.DATA_DIR = join(sandbox, 'data');
+  config.OUTPUT_DIR = join(sandbox, 'output');
+  const app = express();
+  app.use(express.json());
+  app.use('/mcp', router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    globalThis.fetch = originalFetch;
+    if (oldExecutable === undefined) delete process.env.T8PC_DOUBAO_CLI_PATH;
+    else process.env.T8PC_DOUBAO_CLI_PATH = oldExecutable;
+    config.DATA_DIR = oldData;
+    config.OUTPUT_DIR = oldOutput;
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await once(server, 'listening');
+  await mkdir(config.DATA_DIR);
+  for (const id of Object.keys(sessionIds)) {
+    await writeFile(join(config.DATA_DIR, 'canvas_' + id + '.json'), JSON.stringify({ id, nodes: [], edges: [] }));
+  }
+
+  function runFixture({ trace, started, release, recover, sessionIds }) {
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const readline = require('node:readline');
+    const cwd = process.cwd();
+    const scope = path.basename(cwd);
+    const sessionId = sessionIds[scope];
+    assert.ok(sessionId);
+    assert.deepEqual(process.argv.slice(2), ['acp', 'serve']);
+    const emit = (message) => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+    const update = (value) => emit({ method: 'session/update', params: { sessionId, update: value } });
+    const answer = (text) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+    const completedImage = (name, title, version, url) => update({
+      sessionUpdate: 'tool_call', toolCallId: name, title, status: 'completed',
+      rawInput: { model_version: version }, rawOutput: url ? { url } : undefined,
+    });
+    let completeSkill;
+    const approveUpload = (id, name, filename) => emit({
+      id, method: 'session/request_permission', params: {
+        sessionId,
+        toolCall: { toolCallId: name, title: 'FileBatchUpload', rawInput: { path_list: [filename] } },
+        options: [{ optionId: 'once', kind: 'allow_once' }, { optionId: 'always', kind: 'allow_always' }],
+      },
+    });
+    let freshReference;
+    readline.createInterface({ input: process.stdin }).on('line', (line) => {
+      const { id, method, params, result } = JSON.parse(line);
+      if (method) fs.appendFileSync(trace, JSON.stringify({ scope, method, sessionId: params?.sessionId, cursor: params?.cursor }) + '\n');
+      if (method === 'initialize') {
+        emit({ id, result: { protocolVersion: 1 } });
+      } else if (method === 'session/list') {
+        if (fs.existsSync(recover) && scope === 'canvas-alpha') {
+          if (params.cursor) {
+            assert.deepEqual(params, { cwd, cursor: 'next-page' });
+            emit({ id, result: { sessions: [{ sessionId, cwd }] } });
+          } else {
+            assert.deepEqual(params, { cwd });
+            emit({ id, result: { sessions: [], nextCursor: 'next-page' } });
+          }
+        } else {
+          assert.deepEqual(params, { cwd });
+          emit({ id, result: { sessions: [] } });
+        }
+      } else if (method === 'session/new' || method === 'session/load') {
+        const resuming = method === 'session/load';
+        assert.deepEqual(params, resuming ? { cwd, mcpServers: [], sessionId } : { cwd, mcpServers: [] });
+        if (resuming) {
+          completedImage('replayed', 'image_gen', 'seedream_5.0', 'https://aka.doubaocdn.com/s/obsolete');
+          answer('https://aka.doubaocdn.com/s/obsolete');
+        }
+        update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'seedream-55' }] });
+        emit({ id, result: resuming ? {} : { sessionId } });
+      } else if (method === 'session/prompt') {
+        assert.equal(params.sessionId, sessionId);
+        const text = params.prompt[0].text;
+        const { prompt, files } = JSON.parse(text.split('\n').at(-1));
+        const skill = prompt === '第二张';
+        assert.equal(text.startsWith('/seedream-55 '), skill);
+        if (skill) assert.ok(text.includes('model_version: "seedream_5.5"'));
+        const name = skill ? 'second' : prompt === '恢复后第三张' ? 'recovered' : scope === 'canvas-alpha' ? 'first' : 'separate';
+        const currentUrl = 'https://aka.doubaocdn.com/s/' + name;
+        const complete = () => {
+          completedImage('current', skill ? 'image_edit' : 'image_gen', skill ? 'seedream_5.5' : 'default', skill ? undefined : currentUrl);
+          if (skill) answer('https://aka.doubaocdn.com/s/first?alias=old\n');
+          answer(currentUrl);
+          emit({ id, result: { stopReason: 'end_turn' } });
+        };
+        if (skill) {
+          assert.equal(files.length, 1);
+          [freshReference] = files;
+          assert.equal(path.dirname(path.dirname(freshReference)), cwd);
+          assert.equal(path.basename(freshReference), 'reference-1.png');
+          assert.ok(fs.existsSync(freshReference));
+          completeSkill = complete;
+          return approveUpload(50, 'stale-upload', path.join(cwd, 'reference-1.png'));
+        }
+        if (prompt !== '第一张') return complete();
+        fs.writeFileSync(started, '');
+        const gate = setInterval(() => {
+          if (!fs.existsSync(release)) return;
+          clearInterval(gate);
+          complete();
+        }, 10);
+      } else if (id === 50) {
+        assert.deepEqual(result.outcome, { outcome: 'cancelled' });
+        approveUpload(51, 'current-upload', freshReference);
+      } else if (id === 51) {
+        assert.deepEqual(result.outcome, { outcome: 'selected', optionId: 'once' });
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'current-upload', status: 'completed' });
+        completeSkill();
+      }
+    });
+  }
+  const fixture = JSON.stringify({ trace, started, release, recover, sessionIds });
+  await writeFile(executable, '(' + runFixture.toString() + ')(' + fixture + ');');
+
+  const downloaded = [];
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url.host, 'aka.doubaocdn.com');
+    assert.equal(options.redirect, 'manual');
+    downloaded.push(url.pathname);
+    return new Response(png, { headers: { 'content-type': 'image/png' } });
+  };
+  const base = 'http://127.0.0.1:' + server.address().port + '/mcp/agent/cli/doubao/image';
+  const post = (body) => originalFetch(base, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+  });
+  const expectImage = async (request) => {
+    const response = await request;
+    const payload = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(payload));
+    assert.match(payload.data.imageUrls[0], /^\/files\/output\/doubao_[a-f\d-]+\.png$/);
+  };
+  const readTrace = async () => (await readFile(trace, 'utf8')).trim().split('\n').map(JSON.parse);
+
+  assert.equal((await post({ canvasId: 'canvas-missing', prompt: '找不到画布' })).status, 404);
+  const first = post({ canvasId: 'canvas-alpha', prompt: '第一张' });
+  let second;
+  try {
+    for (let i = 0; i < 250; i++) {
+      if (await access(started).then(() => true, () => false)) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await access(started);
+    const reference = 'data:image/png;base64,' + png.toString('base64');
+    second = post({ canvasId: 'canvas-alpha', prompt: '第二张', model: 'seedream-55', images: [reference] });
+    await expectImage(post({ canvasId: 'canvas-beta', prompt: '其他画布' }));
+    const alpha = (await readTrace()).filter(({ scope }) => scope === 'canvas-alpha');
+    assert.deepEqual(alpha.map(({ method }) => method), ['initialize', 'session/list', 'session/new', 'session/prompt']);
+  } finally {
+    await writeFile(release, '');
+    await Promise.allSettled([first, second]);
+  }
+  await expectImage(first);
+  await expectImage(second);
+  const events = await readTrace();
+  for (const [scope, sessionId] of Object.entries(sessionIds)) {
+    const scoped = events.filter((event) => event.scope === scope);
+    const expected = ['initialize', 'session/list', 'session/new', 'session/prompt'];
+    if (scope === 'canvas-alpha') expected.push('initialize', 'session/load', 'session/prompt');
+    assert.deepEqual(scoped.map(({ method }) => method), expected);
+    assert.ok(scoped.filter((event) => ['session/prompt', 'session/load'].includes(event.method))
+      .every((event) => event.sessionId === sessionId));
+  }
+  assert.deepEqual(downloaded, ['/s/separate', '/s/first', '/s/second']);
+
+  await rm(join(config.DATA_DIR, 'doubao-image-sessions', 'canvas-alpha.json'));
+  await writeFile(recover, '');
+  await expectImage(post({ canvasId: 'canvas-alpha', prompt: '恢复后第三张' }));
+  assert.deepEqual((await readTrace()).slice(events.length), [
+    { scope: 'canvas-alpha', method: 'initialize' },
+    { scope: 'canvas-alpha', method: 'session/list' },
+    { scope: 'canvas-alpha', method: 'session/list', cursor: 'next-page' },
+    { scope: 'canvas-alpha', method: 'session/load', sessionId: sessionIds['canvas-alpha'] },
+    { scope: 'canvas-alpha', method: 'session/prompt', sessionId: sessionIds['canvas-alpha'] },
+  ]);
+  assert.deepEqual(downloaded, ['/s/separate', '/s/first', '/s/second', '/s/recovered']);
+});

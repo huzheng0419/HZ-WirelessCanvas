@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const sharp = require('sharp');
 const config = require('../config');
 const { tryDecodeDuckPayload } = require('../utils/duckPayload');
+const { streamAssetResponse, withAssetDownload, writeAssetAtomically } = require('../utils/assetDownload');
 
 const router = express.Router();
 const THUMBNAIL_IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp|avif|tiff?)(?:$|\?)/i;
@@ -18,6 +19,7 @@ const MAX_THUMBNAIL_JOBS = Math.max(1, Math.min(4, Number.parseInt(process.env.T
 const thumbnailInflight = new Map();
 const thumbnailQueue = [];
 let activeThumbnailJobs = 0;
+const activeAssetSaves = new Map();
 
 // 配置 multer
 const storage = multer.diskStorage({
@@ -359,48 +361,49 @@ router.post('/save-to-disk', express.json({ limit: '2mb' }), async (req, res) =>
         return `out_${Date.now()}`;
       }
     };
-    const target = path.join(savePath, inferName());
+    const name = inferName();
+    if (name === '.' || name === '..') return res.status(400).json({ success: false, error: '文件名无效' });
+    const target = path.join(savePath, name);
 
-    // 已存在不覆盖 (防重复保存/面板多实例并发)
-    if (fs.existsSync(target)) {
-      return res.json({ success: true, data: { path: target, exist: true } });
-    }
+    const local = url.match(/^\/files\/(input|output)\//);
+    const remote = /^https?:\/\//i.test(url);
+    if (!local && !remote) return res.status(400).json({ success: false, error: '不支持的 url 协议' });
 
-    // 本地 /files/output/* 或 /files/input/* → 直接 copyFile
-    const localCopy = async (srcAbs) => {
-      if (!fs.existsSync(srcAbs)) {
-        return res.status(404).json({ success: false, error: `源文件不存在: ${srcAbs}` });
-      }
-      await fsp.copyFile(srcAbs, target);
-      return res.json({ success: true, data: { path: target, exist: false, source: 'copy' } });
-    };
-    if (url.startsWith('/files/output/')) {
-      const rel = decodeURIComponent(url.replace('/files/output/', ''));
-      return localCopy(path.join(config.OUTPUT_DIR, rel));
-    }
-    if (url.startsWith('/files/input/')) {
-      const rel = decodeURIComponent(url.replace('/files/input/', ''));
-      return localCopy(path.join(config.INPUT_DIR, rel));
-    }
+    const activeSave = activeAssetSaves.get(target);
+    if (activeSave) await activeSave;
+    if (fs.existsSync(target)) return res.json({ success: true, data: { path: target, exist: true } });
 
-    // 远端 http(s) → fetch 拉取
-    if (/^https?:\/\//i.test(url)) {
-      try {
-        const resp = await fetch(url);
-        if (!resp.ok) {
-          return res.status(502).json({ success: false, error: `拉取远端资源失败: HTTP ${resp.status}` });
+    const save = withAssetDownload(async () => {
+      if (local) {
+        const root = local[1] === 'input' ? config.INPUT_DIR : config.OUTPUT_DIR;
+        const source = path.resolve(root, decodeURIComponent(url.slice(local[0].length)));
+        const relative = path.relative(root, source);
+        if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+          throw Object.assign(new Error('源文件路径无效'), { status: 400 });
         }
-        const ab = await resp.arrayBuffer();
-        await fsp.writeFile(target, Buffer.from(ab));
-        return res.json({ success: true, data: { path: target, exist: false, source: 'fetch' } });
-      } catch (e) {
-        return res.status(502).json({ success: false, error: '拉取远端资源出错: ' + (e?.message || e) });
+        await writeAssetAtomically(target, (temp) => fsp.copyFile(source, temp));
+      } else {
+        try {
+          const resp = await fetch(url, { signal: AbortSignal.timeout(5 * 60 * 1000) });
+          if (!resp.ok) {
+            await resp.body?.cancel().catch(() => {});
+            throw new Error(`HTTP ${resp.status}`);
+          }
+          await streamAssetResponse(resp, target);
+        } catch (error) {
+          throw Object.assign(new Error(`拉取远端资源失败: ${error.message}`), { status: 502 });
+        }
       }
+    });
+    activeAssetSaves.set(target, save);
+    try {
+      await save;
+      return res.json({ success: true, data: { path: target, exist: false, source: local ? 'copy' : 'fetch' } });
+    } finally {
+      activeAssetSaves.delete(target);
     }
-
-    return res.status(400).json({ success: false, error: '不支持的 url 协议' });
   } catch (e) {
-    return res.status(500).json({ success: false, error: e?.message || String(e) });
+    return res.status(e.status || (e.code === 'ENOENT' ? 404 : 500)).json({ success: false, error: e?.message || String(e) });
   }
 });
 

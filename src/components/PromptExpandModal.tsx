@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, CheckCircle2, Copy, ListFilter, Minus, Plus, Wand2, X } from 'lucide-react';
+import { mapPromptBlankLineOffset, removePromptBlankLines } from '../utils/promptText';
+import { promptHistoryAction, usePromptEditHistory, type PromptTextSnapshot } from '../hooks/usePromptEditHistory';
 
 export type PromptExpandEditorKind = 'text' | 'json' | 'lines';
 
@@ -14,8 +16,9 @@ interface PromptExpandModalProps {
   title: string;
   value: string;
   onValueChange: (value: string) => void;
-  onApply: () => void;
+  onClose: () => void;
   onCancel: () => void;
+  onApply?: () => void;
   placeholder?: string;
   isDark: boolean;
   readOnly?: boolean;
@@ -82,8 +85,9 @@ export default function PromptExpandModal({
   title,
   value,
   onValueChange,
-  onApply,
+  onClose,
   onCancel,
+  onApply = onClose,
   placeholder,
   isDark,
   readOnly = false,
@@ -92,37 +96,58 @@ export default function PromptExpandModal({
   children,
 }: PromptExpandModalProps) {
   const stats = useMemo(() => promptStats(value), [value]);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
+  const draftValueRef = useRef(value);
+  const [compositionText, setCompositionText] = useState<string | null>(null);
   const [toolMessage, setToolMessage] = useState('');
   const [fontSize, setFontSize] = useState(readPromptExpandFontSize);
-  const draftStorageKey = useMemo(() => {
-    const normalizedTitle = String(title || '').trim();
-    return normalizedTitle ? `t8.promptExpandDraft.v1:${encodeURIComponent(normalizedTitle)}` : '';
-  }, [title]);
+  const editHistory = usePromptEditHistory<PromptTextSnapshot>();
+  const readSnapshot = (text: string): PromptTextSnapshot => {
+    const input = textareaRef.current;
+    return {
+      text,
+      start: Math.min(input?.selectionStart ?? text.length, text.length),
+      end: Math.min(input?.selectionEnd ?? text.length, text.length),
+    };
+  };
 
-  const persistDraft = useCallback((nextValue: string) => {
-    if (!draftStorageKey || typeof window === 'undefined') return;
-    try {
-      window.localStorage?.setItem(draftStorageKey, JSON.stringify({
-        value: nextValue,
-        updatedAt: Date.now(),
-      }));
-    } catch {
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    const pending = pendingSelectionRef.current;
+    if (!textarea || !pending || document.activeElement !== textarea) return;
+    pendingSelectionRef.current = null;
+    textarea.setSelectionRange(pending.start, pending.end);
+  }, [value]);
+
+  const handleValueChange = useCallback((nextValue: string, selection?: { start: number; end: number }) => {
+    const sanitizedValue = removePromptBlankLines(nextValue);
+    if (selection) {
+      pendingSelectionRef.current = {
+        start: mapPromptBlankLineOffset(nextValue, selection.start),
+        end: mapPromptBlankLineOffset(nextValue, selection.end),
+      };
     }
-  }, [draftStorageKey]);
+    if (draftValueRef.current !== sanitizedValue) editHistory.record(readSnapshot(draftValueRef.current));
+    draftValueRef.current = sanitizedValue;
+    onValueChange(sanitizedValue);
+  }, [editHistory, onValueChange]);
 
-  const handleValueChange = useCallback((nextValue: string) => {
-    persistDraft(nextValue);
-    onValueChange(nextValue);
-  }, [onValueChange, persistDraft]);
+  useLayoutEffect(() => {
+    draftValueRef.current = value;
+  }, [value]);
 
   useEffect(() => {
     if (open) setToolMessage('');
   }, [open]);
 
   useEffect(() => {
-    if (!open || readOnly) return;
-    persistDraft(value);
-  }, [open, persistDraft, readOnly, value]);
+    if (!open) {
+      editHistory.clear();
+      pendingSelectionRef.current = null;
+      setCompositionText(null);
+    }
+  }, [editHistory, open]);
 
   useEffect(() => {
     if (open) setFontSize(readPromptExpandFontSize());
@@ -140,10 +165,11 @@ export default function PromptExpandModal({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
         event.preventDefault();
         event.stopPropagation();
-        onCancel();
+        onClose();
         return;
       }
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
@@ -152,9 +178,9 @@ export default function PromptExpandModal({
         if (!readOnly) onApply();
       }
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onApply, onCancel, open, readOnly]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onApply, onClose, open, readOnly]);
 
   const shellClass = `rounded-lg border shadow-2xl ${
         isDark ? 'border-white/10 bg-zinc-950 text-zinc-100' : 'border-black/10 bg-white text-zinc-900'
@@ -214,11 +240,27 @@ export default function PromptExpandModal({
     <div
       data-canvas-floating-ui="prompt-expand-editor"
       className="fixed inset-0 z-[10080] flex items-center justify-center bg-black/45 p-3"
-      onMouseDown={onCancel}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
     >
       <section
         className={`${shellClass} flex h-[min(82vh,860px)] w-[min(1080px,calc(100vw-24px))] flex-col overflow-hidden`}
         onMouseDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (children || readOnly || compositionText !== null || event.nativeEvent.isComposing) return;
+          const historyAction = promptHistoryAction(event);
+          if (!historyAction) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const snapshot = editHistory.move(historyAction, readSnapshot(draftValueRef.current));
+          if (snapshot) {
+            textareaRef.current?.focus();
+            pendingSelectionRef.current = snapshot;
+            draftValueRef.current = snapshot.text;
+            onValueChange(snapshot.text);
+          }
+        }}
         role="dialog"
         aria-modal="true"
         aria-label={title || '放大编辑提示词'}
@@ -231,7 +273,7 @@ export default function PromptExpandModal({
           <div className="min-w-0">
             <div className="truncate text-sm font-bold">{title || '放大编辑提示词'}</div>
             <div className={`mt-0.5 text-[11px] ${isDark ? 'text-white/45' : 'text-zinc-500'}`}>
-              {stats.chars} 字 · {stats.lines} 行 · Ctrl+滚轮 调字号 · Ctrl+Enter 完成 · Esc 取消
+              {stats.chars} 字 · {stats.lines} 行 · Ctrl+滚轮 调字号 · Ctrl+Enter 完成 · Esc 关闭
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -264,7 +306,7 @@ export default function PromptExpandModal({
                 <Plus size={12} />
               </button>
             </div>
-            <button type="button" className={btnBase} onClick={onCancel} title="关闭">
+            <button type="button" className={btnBase} onClick={onClose} title="关闭">
               <X size={14} />
             </button>
           </div>
@@ -313,13 +355,35 @@ export default function PromptExpandModal({
             ) : (
               <textarea
                 autoFocus
+                ref={textareaRef}
                 readOnly={readOnly}
-                value={value}
-                onChange={(event) => handleValueChange(event.target.value)}
+                wrap="soft"
+                value={compositionText ?? value}
+                onCompositionStart={(event) => setCompositionText(event.currentTarget.value)}
+                onCompositionEnd={(event) => {
+                  setCompositionText(null);
+                  const input = event.currentTarget;
+                  handleValueChange(input.value, { start: input.selectionStart, end: input.selectionEnd });
+                }}
+                onChange={(event) => {
+                  const input = event.currentTarget;
+                  if (compositionText !== null || (event.nativeEvent as InputEvent).isComposing) {
+                    setCompositionText(input.value);
+                    return;
+                  }
+                  handleValueChange(input.value, { start: input.selectionStart, end: input.selectionEnd });
+                }}
                 onWheel={handleTextareaWheel}
                 placeholder={placeholder}
                 className={textareaCls}
-                style={{ fontSize: `${fontSize}px` }}
+                style={{
+                  fontSize: `${fontSize}px`,
+                  whiteSpace: 'pre-wrap',
+                  overflowWrap: 'break-word',
+                  wordBreak: 'normal',
+                  overflowX: 'hidden',
+                  overflowY: 'auto',
+                }}
                 data-prompt-expand-font-target
                 spellCheck={false}
               />
@@ -333,18 +397,26 @@ export default function PromptExpandModal({
           }`}
         >
           <div className={`text-[11px] ${isDark ? 'text-white/45' : 'text-zinc-500'}`}>
-            {readOnly ? '当前字段为只读，可查看或复制。' : '完成后会写回原节点字段。'}
+            {readOnly
+              ? '当前字段为只读，可查看或复制。'
+              : editorKind === 'text'
+                ? '编辑自动保存，点「取消」可恢复打开前的内容。'
+                : '点「完成」后应用修改。'}
           </div>
           <div className="flex items-center gap-2">
             <button type="button" className={btnBase} onClick={() => copyText(value)} title="复制当前文本">
               <Copy size={13} /> 复制
             </button>
-            <button type="button" className={btnBase} onClick={onCancel}>
-              取消
-            </button>
-            <button type="button" className={`${primaryBtn} ${readOnly ? 'opacity-45' : ''}`} disabled={readOnly} onClick={onApply}>
-              <Check size={13} /> 完成
-            </button>
+            {!readOnly && (
+              <>
+                <button type="button" className={btnBase} onClick={onCancel}>
+                  取消
+                </button>
+                <button type="button" className={primaryBtn} onClick={onApply}>
+                  <Check size={13} /> 完成
+                </button>
+              </>
+            )}
           </div>
         </footer>
       </section>

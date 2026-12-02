@@ -19,6 +19,11 @@ const DEFAULT_VIDEO_CRF = 32;
 const DEFAULT_FFMPEG_TIMEOUT_MS = 120 * 1000;
 const DEFAULT_VIDEO_FRAME_COUNT = 12;
 const MAX_VIDEO_FRAME_COUNT = 60;
+const CINEMATIC_LLM_REQUEST_MAX_BYTES = 256 * 1024;
+const CINEMATIC_IMAGE_JPEG = 'data:image/jpeg;base64,';
+const CINEMATIC_IMAGE_SIZES = [
+  [1440, 82], [1200, 78], [960, 74], [768, 70], [576, 65], [384, 60], [256, 55], [160, 50], [96, 45],
+];
 
 function isRemoteUrl(value) {
   return /^https?:\/\//i.test(String(value || '').trim());
@@ -104,11 +109,15 @@ function parseDurationSeconds(stderr) {
   return hours * 3600 + minutes * 60 + seconds;
 }
 
+function localVideoInputFlags(options) {
+  return options.localVideoOnly ? ['-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mov,matroska,webm,avi,m4v'] : [];
+}
+
 function probeVideoDurationSeconds(inputPath, options = {}) {
   const ffmpeg = options.ffmpegPath || resolveBundledFfmpeg();
   const timeoutMs = clampInt(options.ffmpegProbeTimeoutMs || options.ffmpegTimeoutMs, 5 * 1000, 60 * 1000, 15 * 1000);
   return new Promise((resolve) => {
-    const child = spawn(ffmpeg, ['-hide_banner', '-i', inputPath], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(ffmpeg, ['-hide_banner', ...localVideoInputFlags(options), '-i', inputPath], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], signal: options.signal });
     let stderr = '';
     let settled = false;
     const timer = setTimeout(() => {
@@ -210,22 +219,24 @@ async function runFfmpegExtractFrames(inputPath, outputDir, options = {}) {
   const timeoutMs = clampInt(options.ffmpegTimeoutMs, 10 * 1000, 20 * 60 * 1000, DEFAULT_FFMPEG_TIMEOUT_MS);
   const pattern = path.join(outputDir, 'frame_%03d.jpg');
   const durationSeconds = await probeVideoDurationSeconds(inputPath, options);
+  options.signal?.throwIfAborted();
   const fpsValue = formatFpsValue(durationSeconds, frameCount);
   const args = [
     '-y',
     '-hide_banner',
     '-loglevel',
     'error',
+    ...localVideoInputFlags(options),
     '-i',
     inputPath,
     '-vf',
-    `fps=${fpsValue},scale=${maxSize}:${maxSize}:force_original_aspect_ratio=decrease`,
+    `fps=${fpsValue}${options.localVideoOnly ? ':start_time=0' : ''},scale=${maxSize}:${maxSize}:force_original_aspect_ratio=decrease`,
     '-frames:v',
     String(frameCount),
     pattern,
   ];
   return new Promise((resolve, reject) => {
-    const child = spawn(ffmpeg, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(ffmpeg, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], signal: options.signal });
     let stderr = '';
     let settled = false;
     const timer = setTimeout(() => {
@@ -248,7 +259,7 @@ async function runFfmpegExtractFrames(inputPath, outputDir, options = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (code === 0) resolve(pattern);
+      if (code === 0) resolve(1 / Number(fpsValue));
       else reject(new Error(`ffmpeg 抽帧失败(${code}): ${stderr.trim().slice(0, 600)}`));
     });
   });
@@ -325,19 +336,20 @@ async function resolveVideoToLocalPath(value, options = {}) {
   return { path: '', cleanup: '' };
 }
 
-async function extractVideoFramesToDataUrls(value, options = {}) {
+async function extractVideoFrameSamples(value, options = {}) {
   const frameDir = fs.mkdtempSync(path.join(os.tmpdir(), 't8-llm-video-frames-'));
   let cleanupVideo = '';
   try {
     const resolved = await resolveVideoToLocalPath(value, options);
     cleanupVideo = resolved.cleanup || '';
     if (!resolved.path || !fs.existsSync(resolved.path)) return [];
-    await runFfmpegExtractFrames(resolved.path, frameDir, options);
+    const interval = await runFfmpegExtractFrames(resolved.path, frameDir, options);
     const files = fs.readdirSync(frameDir)
       .filter((name) => /\.(jpe?g|png)$/i.test(name))
       .sort();
-    return files.map((name) => fileDataUrl(path.join(frameDir, name), 'image/jpeg'));
+    return files.map((name, index) => ({ url: fileDataUrl(path.join(frameDir, name), 'image/jpeg'), seconds: index * interval }));
   } catch (e) {
+    options.signal?.throwIfAborted();
     if (options.logFrameErrors) console.warn('[llmMedia] video frame extraction failed:', e?.message || e);
     return [];
   } finally {
@@ -346,6 +358,10 @@ async function extractVideoFramesToDataUrls(value, options = {}) {
       try { fs.rmSync(cleanupVideo, { force: true }); } catch {}
     }
   }
+}
+
+async function extractVideoFramesToDataUrls(value, options = {}) {
+  return (await extractVideoFrameSamples(value, options)).map(({ url }) => url);
 }
 
 async function normalizeImageUrl(url, options = {}) {
@@ -490,9 +506,49 @@ async function normalizeLlmMessageMedia(messages, inputOrOptions = {}, maybeOpti
   return out;
 }
 
+async function fitCinematicImage(url, maxBytes, signal) {
+  const sharp = require('sharp');
+  const image = sharp(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'), { animated: false })
+    .rotate().flatten({ background: '#ffffff' });
+  for (const [size, quality] of CINEMATIC_IMAGE_SIZES) {
+    signal?.throwIfAborted();
+    const jpeg = await image.clone().resize(size, size, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality }).toBuffer();
+    if (CINEMATIC_IMAGE_JPEG.length + 4 * Math.ceil(jpeg.length / 3) <= maxBytes) {
+      return CINEMATIC_IMAGE_JPEG + jpeg.toString('base64');
+    }
+  }
+  throw new Error('电影感编导参考图超过传输大小，请减少参考图后重试。');
+}
+
+async function serializeCinematicLlmRequest(body, signal) {
+  const original = JSON.stringify(body);
+  const size = Buffer.byteLength(original);
+  if (size <= CINEMATIC_LLM_REQUEST_MAX_BYTES) return original;
+
+  // Multimedia normalization gives the request its own message copy. Public URLs stay as URLs.
+  const images = body.messages.flatMap((message) => Array.isArray(message?.content) ? message.content : [])
+    .map((part) => getMediaUrlPart(part, 'image')?.container)
+    .filter((image) => /^data:image\/[^;,]+;base64,[a-z0-9+/=]+$/i.test(image?.url || ''))
+    .map((image) => ({ image, size: Buffer.byteLength(image.url) }))
+    .sort((a, b) => a.size - b.size);
+  let remaining = CINEMATIC_LLM_REQUEST_MAX_BYTES - (size - images.reduce((sum, image) => sum + image.size, 0));
+  if (!images.length || remaining <= 0) throw new Error('电影感编导请求超过传输大小。');
+
+  for (const [index, { image, size: originalBytes }] of images.entries()) {
+    const limit = Math.floor(remaining / (images.length - index));
+    if (originalBytes > limit) image.url = await fitCinematicImage(image.url, limit, signal);
+    remaining -= Buffer.byteLength(image.url);
+  }
+  return JSON.stringify(body);
+}
+
 module.exports = {
+  CINEMATIC_LLM_REQUEST_MAX_BYTES,
   DEFAULT_VIDEO_MAX_BYTES,
   extractVideoFramesToDataUrls,
+  extractVideoFrameSamples,
   normalizeLlmMessageMedia,
   resolveBundledFfmpeg,
+  serializeCinematicLlmRequest,
 };

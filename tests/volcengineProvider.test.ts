@@ -48,6 +48,29 @@ test('Volcengine image generation posts Seedream-style payload to Ark images end
   assert.deepEqual(result.imageUrls, ['https://volc.example.com/out.png']);
 });
 
+test('Seedream 5.5 requests one image with ordered references using the Ark payload', async () => {
+  const model = 'doubao-seedream-5-5-261028';
+  const provider = {
+    id: 'volcengine', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', apiKey: 'ark-secret',
+    imageModels: ['doubao-seedream-4-0-250828', model],
+    defaults: { imageModel: model },
+  };
+  const images = ['data:image/png;base64,AAAA', 'data:image/png;base64,BBBB'];
+  const result = await volcengine.generateImage(provider, { prompt: 'court', size: '832x1472', n: 1, images }, {
+    fetchImpl: async (_url: string, { body }: { body: string }) => {
+      const payload = JSON.parse(body);
+      assert.equal(payload.model, model);
+      assert.equal(payload.size, '832x1472');
+      assert.deepEqual(payload.image, images);
+      assert.equal('n' in payload, false);
+      return jsonResponse({ data: [{ url: 'https://volc.example.com/out.png' }] });
+    },
+  });
+  assert.equal(result.ok, true, result.error);
+  const invalid = await volcengine.generateImage(provider, { model, prompt: 'court', images: Array(11).fill(images[0]) });
+  assert.equal(invalid.code, 'invalid_reference');
+});
+
 test('Volcengine video generation submits content array and polls returned task id', async () => {
   const calls: any[] = [];
   const provider = {

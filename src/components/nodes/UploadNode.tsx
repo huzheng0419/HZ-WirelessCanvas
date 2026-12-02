@@ -1,4 +1,4 @@
-﻿import { memo, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { memo, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Handle, Position, useReactFlow, type Node, type Edge, type NodeProps } from '@xyflow/react';
 import {
   AlertCircle,
@@ -37,6 +37,8 @@ import {
   type MediaKind,
 } from '../../utils/mediaCollection';
 import { placeSingleNode, placeBatchNodes, defaultSizeOf, type Rect as PlacementRect } from '../../utils/nodePlacement';
+import { isStandardizedCanvasNodeType } from '../../config/nodeSize';
+import { useMediaCardSize } from './useMediaCardSize';
 
 /**
  * UploadNode - 閫氱敤涓婁紶绱犳潗鑺傜偣
@@ -124,11 +126,14 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
   const [activeVideoUrl, setActiveVideoUrl] = useState('');
   // 鍥惧儚缂栬緫寮圭獥 src URL锛堜笌 OutputNode 鍙屽嚮閫昏緫淇濇寔涓€鑷达級
   const [editingUrl, setEditingUrl] = useState<string | null>(null);
+  const [titleEditing, setTitleEditing] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
 
   const d = data as any;
   const uploadType: UploadKind | null = d?.uploadType ?? null;
   const meta = uploadType ? KIND_META[uploadType] : null;
   const mediaItems = uploadType ? getMediaItemsFromData(d, uploadType) : [];
+  const hasMultipleItems = mediaItems.length > 1;
   const url: string | undefined = mediaItems[0]?.url;
   const rhDuckMode = Boolean(
     isRhVisual &&
@@ -465,10 +470,10 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
     const baseX = (me?.position?.x ?? 0) + myW + 80;
     const baseY = me?.position?.y ?? 0;
     const ts = Date.now();
-    const COLS = 3;
-    const COL_W = 300;
-    const ROW_H = Math.max(240, myH);
     const _sz = defaultSizeOf('upload');
+    const COLS = 3;
+    const COL_W = _sz.w + 40;
+    const ROW_H = Math.max(_sz.h, myH) + 40;
     const _desired: PlacementRect[] = mediaItems.map((_, i) => ({
       x: baseX + (i % COLS) * COL_W,
       y: baseY + Math.floor(i / COLS) * ROW_H,
@@ -492,8 +497,237 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
   // ==================== 娓叉煋 ====================
   const handleColor = meta?.color || PORT_COLOR.any;
   const effectiveHandleColor = rhDuckMode ? '#ff345f' : handleColor;
-  const headerLabel = meta ? `上传${meta.label}` : '上传素材';
+  const defaultTitle = meta ? `上传${meta.label}` : '上传素材';
+  const primaryFileName = mediaItems[0] && (
+    (typeof d.fileName === 'string' && d.fileName) || mediaItems[0].name
+  );
+  const automaticTitle = primaryFileName || defaultTitle;
+  const customTitle = typeof d.label === 'string' ? d.label.trim() : '';
+  const title = customTitle && customTitle !== '上传素材' && customTitle !== defaultTitle
+    ? customTitle
+    : automaticTitle;
   const totalSize = mediaItems.reduce((sum, item) => sum + (item.size || 0), 0);
+
+  const saveTitle = () => {
+    const nextTitle = titleDraft.trim();
+    if (nextTitle !== title) {
+      update({ label: nextTitle === automaticTitle ? '' : nextTitle });
+    }
+    setTitleEditing(false);
+  };
+
+  // 单张图像按原始比例决定节点尺寸；多图/视频/音频使用默认 16:9 卡片。
+  const cardSize = useMediaCardSize(d, uploadType === 'image' && mediaItems.length === 1 ? url : undefined, update);
+  // 卡片为横向 16:9，列数按宽高比加权，让每格尽量接近方形。
+  const imageGridColumns = Math.max(1, Math.min(mediaItems.length, Math.ceil(Math.sqrt((mediaItems.length * 16) / 9))));
+  const imageGridRows = Math.max(1, Math.ceil(mediaItems.length / imageGridColumns));
+
+  // LibTV media nodes use a fixed 16:9 card with the title floating above it.
+  // Keep the upload interactions, but render the same visual contract so an
+  // uploaded image does not switch back to the legacy tall canvas card.
+  if (isStandardizedCanvasNodeType('upload')) {
+    return (
+      <div
+        data-upload-node-id={id}
+        data-rh-duck-mode={rhDuckMode ? 'true' : undefined}
+        className="relative overflow-visible"
+        style={cardSize}
+      >
+        <div className="t8-libtv-node-title nodrag nopan">
+          {meta ? <meta.icon size={13} className="shrink-0" /> : <UploadIcon size={13} className="shrink-0" />}
+          {titleEditing ? (
+            <input autoFocus value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} onBlur={saveTitle} onKeyDown={(event) => { if (event.key === 'Enter') saveTitle(); if (event.key === 'Escape') setTitleEditing(false); }} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} className="h-[18px] w-[180px] rounded bg-black/70 px-1.5 text-[12px] text-white outline-none ring-1 ring-white/20" />
+          ) : (
+            <button
+              type="button"
+              className="truncate text-left"
+              title={title}
+              onDoubleClick={(event) => {
+                event.stopPropagation();
+                setTitleDraft(title);
+                setTitleEditing(true);
+              }}
+              onMouseDown={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              {title}
+            </button>
+          )}
+        </div>
+
+        <div
+          className="t8-libtv-node-card relative"
+          style={{ ...cardSize, background: 'var(--t8-bg-node, #000)' }}
+          onClick={() => {
+            if (!mediaItems.length) triggerPick();
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={handleDrop}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={meta ? meta.accept : 'image/*,video/*,audio/*'}
+            multiple
+            className="hidden"
+            onChange={handleFileChange}
+          />
+          <input ref={replaceImageInputRef} type="file" accept="image/*" className="hidden" onChange={handleReplaceImageChange} />
+
+          <Handle
+            type="source"
+            position={Position.Right}
+            className="!border-0"
+            style={{ background: effectiveHandleColor, width: 10, height: 10 }}
+            title={meta ? `输出 ${meta.label}` : '请先选择类型'}
+          />
+
+          {mediaItems.length === 0 ? (
+            <div
+              className="flex h-full w-full flex-col items-center justify-center gap-2 rounded-[inherit] px-4 text-center"
+              style={dragActive ? { boxShadow: `inset 0 0 0 2px ${effectiveHandleColor}` } : undefined}
+            >
+              <UploadIcon size={22} style={{ color: effectiveHandleColor }} />
+              <span className="text-[12px] font-semibold" style={{ color: 'var(--t8-text-main, #f7f7f7)' }}>
+                {uploading ? '上传中…' : dragActive ? '松开以上传' : '点击或拖拽上传'}
+              </span>
+              <span className="text-[10px]" style={{ color: 'var(--t8-text-muted, #919191)' }}>图像 / 视频 / 音频</span>
+            </div>
+          ) : (
+            <>
+              {uploadType === 'image' && (
+                <div
+                  className={`grid h-full w-full gap-1 overflow-hidden rounded-[inherit] ${mediaItems.length > 1 ? 'p-1' : ''}`}
+                  style={{
+                    gridTemplateColumns: `repeat(${imageGridColumns}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${imageGridRows}, minmax(0, 1fr))`,
+                    background: 'var(--t8-bg-node, #000)',
+                  }}
+                >
+                  {mediaItems.map((item, i) => (
+                    <div key={`${item.url}-${i}`} className="group/upload-image relative min-h-0 min-w-0 [container-type:size]">
+                      <SmartImage
+                        src={item.url}
+                        alt={item.name || `图像 ${i + 1}`}
+                        className="h-full w-full cursor-zoom-in object-contain"
+                        thumbSize={720}
+                        draggable={false}
+                        data-drag-source
+                        data-drag-kind="image"
+                        data-drag-url={item.url}
+                        data-drag-preview={item.url}
+                        data-drag-node-id={id}
+                        data-resource-title={item.name}
+                        onMouseDown={(e) => beginMaterialDrag(e, { kind: 'image', url: item.url, sourceNodeId: id, previewUrl: item.url })}
+                        onDoubleClick={(e) => { e.stopPropagation(); setEditingUrl(item.url); }}
+                        title={`${hasMultipleItems && item.name ? `${item.name}\n` : ''}双击编辑（裁剪 / 宫格切分），Ctrl+拖拽可发送到其他节点`}
+                        onLoad={(event) => {
+                          const { naturalWidth, naturalHeight, parentElement } = event.currentTarget;
+                          if (naturalWidth > 0 && naturalHeight > 0) {
+                            parentElement?.style.setProperty('--upload-image-ratio', String(naturalWidth / naturalHeight));
+                          }
+                        }}
+                      />
+                      {hasMultipleItems && (
+                        <span className="t8-upload-image-filename pointer-events-none absolute z-[1] truncate rounded bg-black/75 px-1.5 py-0.5 text-[11px] leading-tight text-white">
+                          {item.name}
+                        </span>
+                      )}
+                      <ImageHoverPreview
+                        src={item.url}
+                        alt={item.name || `图像 ${i + 1}`}
+                        buttonClassName="absolute right-1 top-1 z-10 h-6 w-6 p-0 opacity-0 shadow-md transition group-hover/upload-image:opacity-100 focus:opacity-100"
+                      />
+                      <button type="button" onClick={(e) => triggerReplaceImage(i, e)} onMouseDown={(e) => e.stopPropagation()} title="替换这张图像" className="nodrag nopan absolute right-1 top-8 z-10 h-6 w-6 rounded bg-black/65 p-0 text-white opacity-0 transition group-hover/upload-image:opacity-100 focus:opacity-100">
+                        <RotateCcw size={12} className="mx-auto" />
+                      </button>
+                      <button type="button" onClick={(e) => removeImageAtIndex(i, e)} onMouseDown={(e) => e.stopPropagation()} title="删除这张图像" className="nodrag nopan absolute right-1 top-[60px] z-10 h-6 w-6 rounded bg-black/65 p-0 text-white opacity-0 transition group-hover/upload-image:opacity-100 focus:opacity-100">
+                        <Trash2 size={12} className="mx-auto" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {uploadType === 'video' && (
+                <div className={hasMultipleItems ? 'nowheel grid h-full grid-cols-2 content-start gap-2 overflow-y-auto p-2 pb-10' : 'h-full'}>
+                  {mediaItems.map((item, i) => (
+                    <div key={`${item.url}-${i}`} className={hasMultipleItems ? 'min-w-0 overflow-hidden rounded bg-black/20' : 'h-full'}>
+                      {hasMultipleItems && (
+                        <div className="truncate px-2 py-1 text-[11px] text-[var(--t8-text-main)]" title={item.name}>
+                          {item.name}
+                        </div>
+                      )}
+                      <LoopingVideo
+                        ref={(el) => { videoRefs.current[item.url] = el; }}
+                        src={item.url}
+                        lazy={hasMultipleItems}
+                        crossOrigin="anonymous"
+                        controls
+                        className={`${hasMultipleItems ? 'aspect-video [&_.t8-looping-video-label]:hidden' : 'h-full rounded-[inherit]'} w-full object-contain`}
+                        data-drag-source
+                        data-drag-kind="video"
+                        data-drag-url={item.url}
+                        data-drag-preview={item.url}
+                        data-drag-node-id={id}
+                        data-resource-title={item.name}
+                        onMouseEnter={() => setActiveVideoUrl(item.url)}
+                        onPlay={() => setActiveVideoUrl(item.url)}
+                        onMouseDown={(e) => beginMaterialDrag(e, { kind: 'video', url: item.url, sourceNodeId: id, previewUrl: item.url })}
+                      />
+                    </div>
+                  ))}
+                  {!hasMultipleItems && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-auto absolute inset-x-0 top-0 bottom-20 z-[3] cursor-grab active:cursor-grabbing"
+                    />
+                  )}
+                </div>
+              )}
+              {uploadType === 'audio' && (
+                <div className="absolute inset-0 flex min-h-0 w-full flex-col gap-2 overflow-y-auto p-3 pb-12" style={{ color: 'var(--t8-text-main, #f7f7f7)' }}>
+                  {mediaItems.map((item, i) => (
+                    <div key={`${item.url}-${i}`} className="flex min-w-0 flex-col gap-1 rounded-lg bg-black/20 p-2">
+                      <div className="flex items-center gap-1.5 text-[10px] text-white/70">
+                        <Music size={13} style={{ color: effectiveHandleColor }} />
+                        <span className="min-w-0 flex-1 truncate" title={item.name}>{item.name || `音频 ${i + 1}`}</span>
+                      </div>
+                      <audio
+                        src={item.url}
+                        controls
+                        className="w-full"
+                        data-drag-source
+                        data-drag-kind="audio"
+                        data-drag-url={item.url}
+                        data-drag-node-id={id}
+                        data-resource-title={item.name}
+                        onMouseDown={(e) => beginMaterialDrag(e, { kind: 'audio', url: item.url, sourceNodeId: id })}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="nodrag nopan absolute bottom-1 right-1 z-20 flex items-center gap-0.5">
+                {uploadType === 'image' && <button type="button" onClick={(e) => triggerReplaceImage(0, e)} title="替换图像" className="rounded p-1 text-white/80 hover:bg-white/15"><RotateCcw size={11} /></button>}
+                {meta && <CollectionSplitButton count={mediaItems.length} kindLabel={meta.label} onSplit={splitUploadCollection} />}
+                <button type="button" onClick={(e) => { e.stopPropagation(); triggerPick(); }} title="继续添加同类型文件" className="rounded p-1 text-white/80 hover:bg-white/15"><UploadIcon size={11} /></button>
+                <button type="button" onClick={(e) => { e.stopPropagation(); handleReset(); }} title="清空文件" className="rounded p-1 text-white/80 hover:bg-red-500/25"><X size={11} /></button>
+              </div>
+            </>
+          )}
+
+          {error && <div className="pointer-events-none absolute inset-x-2 top-2 z-30 flex items-start gap-1 rounded bg-red-500/80 px-2 py-1 text-[10px] text-white"><AlertCircle size={11} className="mt-0.5 shrink-0" /><span className="min-w-0 break-all">{error}</span></div>}
+        </div>
+
+        {selected && canEditImage && <button type="button" className="nodrag nopan absolute -top-9 right-0 z-30 rounded border border-[var(--t8-border-strong)] bg-[var(--t8-bg-panel)] px-2 py-1 text-[11px] text-[var(--t8-text-main)] shadow-lg" onClick={openEdit} onMouseDown={(e) => e.stopPropagation()}><Edit3 size={11} className="mr-1 inline" />编辑</button>}
+        {editingUrl && <ImageEditModal srcUrl={editingUrl} onClose={() => setEditingUrl(null)} onProduce={handleProduce} />}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -578,8 +812,8 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
         >
           {meta ? <meta.icon size={13} /> : <UploadIcon size={13} />}
         </div>
-        <div className={`flex-1 text-sm font-semibold ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-          {headerLabel}
+        <div className={`min-w-0 flex-1 truncate text-sm font-semibold ${isDark ? 'text-white' : 'text-zinc-900'}`} title={title}>
+          {title}
         </div>
         {meta && (
           <button
@@ -740,7 +974,7 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
                       crossOrigin="anonymous"
                       controls
                       className="w-full h-auto rounded block"
-                      style={{ background: '#000', objectFit: 'contain', maxHeight: mediaItems.length >= 2 ? 180 : 480 }}
+                      style={{ objectFit: 'contain', maxHeight: mediaItems.length >= 2 ? 180 : 480 }}
                       data-drag-source
                       data-drag-kind="video"
                       data-drag-url={item.url}

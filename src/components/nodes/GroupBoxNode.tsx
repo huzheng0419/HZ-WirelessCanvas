@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { useReactFlow, useNodes, Handle, Position, type NodeProps, type Node } from '@xyflow/react';
-import { Play, X, Edit2 } from 'lucide-react';
+import { useReactFlow, useNodes, Handle, NodeToolbar, Position, type NodeProps, type Node } from '@xyflow/react';
+import { Play, Ungroup, ChevronDown, LayoutGrid } from 'lucide-react';
 import { useThemeStore } from '../../stores/theme';
 import { resolveThemeTemplate } from '../../theme/defaultTemplates';
 import { useGroupBusStore, GROUP_COLORS, DEFAULT_GROUP_NAME } from '../../stores/groupBus';
@@ -28,7 +28,7 @@ function isInternalCanvasNode(node: Node): boolean {
 
 /**
  * GroupBoxNode —— 节点组(打组容器)
- * - 半透明圆角矩形,头部带标题栏 + 双击改名 + 颜色指示点 + 右上角执行/删除按钮
+ * - 半透明圆角矩形,头部标题栏可拖动 + 双击改名; 选中时上方浮出工具栏(颜色/排版/整组执行/解组)
  * - 双主题适配: 科技风(深浅) / 像素糖果风
  * - zIndex 通过节点配置压在普通节点之下
  * - 拖动该节点时由 Canvas.onNodeDrag 联动 memberIds 节点位置
@@ -52,6 +52,7 @@ const GroupBoxNode = ({ id, data, selected }: NodeProps) => {
   const { setNodes, getNodes, getZoom } = useReactFlow();
   const requestExecute = useGroupBusStore((s) => s.requestExecute);
   const requestDelete = useGroupBusStore((s) => s.requestDelete);
+  const requestAlign = useGroupBusStore((s) => s.requestAlign);
 
   const allNodes = useNodes();
   // 实时几何成员计算 + 组内输出聚合。
@@ -130,6 +131,7 @@ const GroupBoxNode = ({ id, data, selected }: NodeProps) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(name);
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const [showLayoutMenu, setShowLayoutMenu] = useState(false);
   const [hoverCorner, setHoverCorner] = useState<
     'tl' | 'tr' | 'bl' | 'br' | null
   >(null);
@@ -184,6 +186,12 @@ const GroupBoxNode = ({ id, data, selected }: NodeProps) => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveMemberIds]);
+
+  useEffect(() => {
+    if (selected) return;
+    setShowColorPicker(false);
+    setShowLayoutMenu(false);
+  }, [selected]);
 
   useEffect(() => {
     if (isEditing && inputRef.current) {
@@ -297,28 +305,58 @@ const GroupBoxNode = ({ id, data, selected }: NodeProps) => {
 
   // 主题派生颜色
   const headerBg = isDark
-      ? 'rgba(28,28,32,0.92)'
-      : 'rgba(255,255,255,0.92)';
+      ? 'rgba(26,26,30,0.78)'
+      : 'rgba(246,246,248,0.82)';
   // 半透明底色: 15% alpha (科技风透明度正好)
   // (节点本身 zIndex 在 groupBox 之上，groupBox zIndex=-1000 + elevateNodesOnSelect=false 保证不被遮挡)
-  const bodyBg = `${color}26`; // 15% alpha
+  const bodyBg = `${color}4D`; // 30% alpha
   const borderColor = selected ? '#3B82F6' : color;
   const textColor = isDark ? '#fafafa' : '#18181b';
   const subTextColor = isDark
       ? 'rgba(255,255,255,0.5)'
       : 'rgba(0,0,0,0.5)';
-  const btnBg = isDark
-      ? 'rgba(255,255,255,0.08)'
-      : 'rgba(0,0,0,0.05)';
   const btnHoverBg = isDark
       ? 'rgba(255,255,255,0.16)'
       : 'rgba(0,0,0,0.1)';
 
-  const outerStyle: React.CSSProperties = {
+  const toolBtnStyle: React.CSSProperties = {
+    height: 28,
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: '0 10px',
+    background: 'transparent',
+    border: 'none',
+    borderRadius: 8,
+    cursor: 'pointer',
+    color: textColor,
+    fontSize: 12,
+    fontWeight: 600,
+    flexShrink: 0,
+    whiteSpace: 'nowrap',
+  };
+  const toolBtnHoverProps = {
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
+      e.currentTarget.style.background = btnHoverBg;
+    },
+    onMouseLeave: (e: React.MouseEvent<HTMLElement>) => {
+      e.currentTarget.style.background = 'transparent';
+    },
+  };
+  const toolDividerStyle: React.CSSProperties = {
+    width: 1,
+    height: 18,
+    flexShrink: 0,
+    margin: '0 2px',
+    background: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.1)',
+  };
+  const outerStyle = {
         width,
         height,
         boxSizing: 'border-box',
         background: bodyBg,
+        '--t8-group-bg': bodyBg,
+        '--t8-group-border': borderColor,
         border: `2px solid ${borderColor}`,
         borderRadius: 16,
         boxShadow: selected
@@ -326,9 +364,10 @@ const GroupBoxNode = ({ id, data, selected }: NodeProps) => {
           : `0 4px 18px rgba(0,0,0,0.14)`,
         position: 'relative',
         overflow: 'visible',
-        backdropFilter: 'blur(2px)',
+        backdropFilter: 'blur(12px) saturate(1.2)',
+        WebkitBackdropFilter: 'blur(12px) saturate(1.2)',
         pointerEvents: 'none',
-      };
+      } as React.CSSProperties;
 
   return (
     <div
@@ -364,7 +403,192 @@ const GroupBoxNode = ({ id, data, selected }: NodeProps) => {
         }}
         title={`组输出: ${collected.texts.length}文本 / ${collected.images.length}图 / ${collected.videos.length}视频 / ${collected.audios.length}音频`}
       />
-      {/* 顶部标题栏 */}
+      {/* 选中时浮出的组工具栏(仿 libtv): 颜色 / 排版 / 整组执行 / 解组 */}
+      <NodeToolbar
+        isVisible={selected && !isEditing}
+        position={Position.Top}
+        offset={HEADER_H + 10}
+        style={{ zIndex: 1000 }}
+      >
+        <div
+          className="nodrag nopan t8-group-box__toolbar"
+          data-canvas-floating-ui="group-toolbar"
+          onMouseDown={(e) => e.stopPropagation()}
+          onDoubleClickCapture={(e) => e.stopPropagation()}
+          onContextMenuCapture={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          style={{
+            position: 'relative',
+            height: 44,
+            boxSizing: 'border-box',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            padding: '0 8px',
+            background: isDark ? 'rgba(28,28,32,0.96)' : 'rgba(255,255,255,0.98)',
+            border: `1px solid ${isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)'}`,
+            borderRadius: 12,
+            boxShadow: '0 8px 28px rgba(0,0,0,0.32)',
+            color: textColor,
+            pointerEvents: 'all',
+          }}
+        >
+          <button
+            className="nodrag t8-group-box__button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowLayoutMenu(false);
+              setShowColorPicker((v) => !v);
+            }}
+            title="组颜色"
+            style={{ ...toolBtnStyle, padding: '0 6px' }}
+            {...toolBtnHoverProps}
+          >
+            <span
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: '50%',
+                background: color,
+                boxShadow: `0 0 0 2px ${color}40`,
+              }}
+            />
+          </button>
+          <button
+            className="nodrag t8-group-box__button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowColorPicker(false);
+              setShowLayoutMenu((v) => !v);
+            }}
+            title="排版"
+            style={{ ...toolBtnStyle, gap: 2, padding: '0 6px', color: subTextColor }}
+            {...toolBtnHoverProps}
+          >
+            <LayoutGrid size={15} />
+            <ChevronDown size={12} />
+          </button>
+          <span style={toolDividerStyle} />
+          <button
+            className="nodrag t8-group-box__button t8-group-box__button--run"
+            onClick={(e) => {
+              e.stopPropagation();
+              requestExecute(id, liveMemberIds);
+            }}
+            title="执行组内所有节点"
+            style={toolBtnStyle}
+            {...toolBtnHoverProps}
+          >
+            <Play size={14} />
+            整组执行
+          </button>
+          <button
+            className="nodrag t8-group-box__button"
+            onClick={(e) => {
+              e.stopPropagation();
+              requestDelete(id);
+            }}
+            title="解散组(成员节点保留)"
+            style={toolBtnStyle}
+            {...toolBtnHoverProps}
+          >
+            <Ungroup size={14} />
+            解组
+          </button>
+
+          {showColorPicker && (
+            <div
+              className="nodrag"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 'calc(100% + 6px)',
+                padding: 8,
+                background: isDark ? 'rgba(28,28,32,0.98)' : 'rgba(255,255,255,0.98)',
+                border: `1px solid ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)'}`,
+                borderRadius: 10,
+                boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(6, 1fr)',
+                gap: 6,
+              }}
+            >
+              {GROUP_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className="nodrag t8-group-box__swatch"
+                  title={`组背景颜色 ${c}`}
+                  aria-label={`组背景颜色 ${c}`}
+                  aria-pressed={c === color}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    updateData({ color: c });
+                    setShowColorPicker(false);
+                  }}
+                  style={{
+                    width: 22,
+                    height: 22,
+                    background: c,
+                    border: c === color ? '2.5px solid #fff' : '2px solid transparent',
+                    borderRadius: '50%',
+                    cursor: 'pointer',
+                    padding: 0,
+                    boxShadow: c === color ? `0 0 0 2px ${c}80` : 'none',
+                  }}
+                />
+              ))}
+            </div>
+          )}
+
+          {showLayoutMenu && (
+            <div
+              className="nodrag"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: 'absolute',
+                left: 36,
+                top: 'calc(100% + 6px)',
+                minWidth: 140,
+                padding: 4,
+                background: isDark ? 'rgba(28,28,32,0.98)' : 'rgba(255,255,255,0.98)',
+                border: `1px solid ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)'}`,
+                borderRadius: 10,
+                boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              {(
+                [
+                  ['arrange-grid', '网格排列'],
+                  ['align-top', '横向排列'],
+                  ['align-left', '纵向排列'],
+                ] as const
+              ).map(([action, label]) => (
+                <button
+                  key={action}
+                  className="nodrag"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    requestAlign(id, liveMemberIds, action);
+                    setShowLayoutMenu(false);
+                  }}
+                  style={{ ...toolBtnStyle, width: '100%', justifyContent: 'flex-start' }}
+                  {...toolBtnHoverProps}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </NodeToolbar>
+
+      {/* 顶部标题栏: 按住拖动组, 双击改名 */}
       <div
         className="t8-group-box__header"
         onContextMenuCapture={(e) => {
@@ -378,39 +602,25 @@ const GroupBoxNode = ({ id, data, selected }: NodeProps) => {
           top: -HEADER_H,
           height: HEADER_H,
           boxSizing: 'border-box',
-          background: headerBg,
-          border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'}`,
-          borderRadius: 10,
           display: 'flex',
           alignItems: 'center',
-          padding: '0 8px',
+          padding: '0 6px',
           gap: 8,
           color: textColor,
           fontWeight: 700,
           pointerEvents: 'all',
+          cursor: 'grab',
         }}
       >
-        {/* 颜色指示点(点击切色) */}
-        <button
-          className="nodrag t8-group-box__swatch"
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            setShowColorPicker((v) => !v);
-          }}
-          title="切换组颜色"
+        <span
           style={{
-            width: 18,
-            height: 18,
+            width: 10,
+            height: 10,
             borderRadius: '50%',
             background: color,
-            border: `2px solid ${isDark ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.15)'}`,
-            cursor: 'pointer',
             flexShrink: 0,
           }}
         />
-
-        {/* 名字: 单击 / 双击都可编辑 */}
         {isEditing ? (
           <input
             ref={inputRef}
@@ -436,7 +646,7 @@ const GroupBoxNode = ({ id, data, selected }: NodeProps) => {
               flex: 1,
               minWidth: 0,
               height: 26,
-              background: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)',
+              background: headerBg,
               border: `2px solid ${color}`,
               borderRadius: 6,
               padding: '0 8px',
@@ -449,8 +659,7 @@ const GroupBoxNode = ({ id, data, selected }: NodeProps) => {
         ) : (
           <div
             data-group-box-editor="true"
-            className="nodrag t8-group-box__title"
-            onMouseDown={(e) => e.stopPropagation()}
+            className="nodrag nopan t8-group-box__title"
             onDoubleClickCapture={(e) => e.stopPropagation()}
             onContextMenuCapture={(e) => {
               e.preventDefault();
@@ -463,198 +672,27 @@ const GroupBoxNode = ({ id, data, selected }: NodeProps) => {
             }}
             title="双击修改组名"
             style={{
-              flex: 1,
               minWidth: 0,
-              fontSize: 13,
+              fontSize: 14,
               fontWeight: 700,
               color: textColor,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
-              cursor: 'text',
               userSelect: 'none',
+              cursor: 'text',
             }}
           >
             {name}
           </div>
         )}
-
-        {/* 节点数 (实时计算: 当前几何上在组内的节点数) */}
         <span
           className="t8-group-box__count"
-          style={{
-            fontSize: 11,
-            fontWeight: 500,
-            color: subTextColor,
-            flexShrink: 0,
-          }}
+          style={{ fontSize: 11, fontWeight: 500, color: subTextColor, flexShrink: 0 }}
         >
           {liveMemberIds.length} 节点
         </span>
-
-        {/* 编辑按钮 */}
-        {!isEditing && (
-          <button
-            className="nodrag t8-group-box__button"
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              setEditValue(name);
-              setIsEditing(true);
-            }}
-            title="重命名"
-            style={{
-              width: 24,
-              height: 24,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: btnBg,
-              border: 'none',
-              borderRadius: 6,
-              cursor: 'pointer',
-              flexShrink: 0,
-              color: subTextColor,
-            }}
-            onMouseEnter={(e) => {
-              (e.currentTarget as HTMLElement).style.background = btnHoverBg;
-            }}
-            onMouseLeave={(e) => {
-              (e.currentTarget as HTMLElement).style.background = btnBg;
-            }}
-          >
-            <Edit2 size={12} />
-          </button>
-        )}
-
-        {/* 执行按钮(右上角) */}
-        <button
-          className="nodrag t8-group-box__button t8-group-box__button--run"
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            // 按“当前几何包含关系”重新计算成员 → 节点拖入/拖出后执行也以实际为准
-            requestExecute(id, liveMemberIds);
-          }}
-          title="执行组内所有节点"
-          style={{
-            width: 26,
-            height: 26,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: color,
-            border: 'none',
-            borderRadius: 7,
-            color: '#fff',
-            cursor: 'pointer',
-            flexShrink: 0,
-            boxShadow: 'none',
-          }}
-        >
-          <Play size={13} fill="currentColor" />
-        </button>
-
-        {/* 删除按钮(仅删除组本身,不删成员) */}
-        <button
-          className="nodrag t8-group-box__button"
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            requestDelete(id);
-          }}
-          title="解散组(成员节点保留)"
-          style={{
-            width: 24,
-            height: 24,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: btnBg,
-            border: 'none',
-            borderRadius: 6,
-            cursor: 'pointer',
-            flexShrink: 0,
-            color: subTextColor,
-          }}
-          onMouseEnter={(e) => {
-            (e.currentTarget as HTMLElement).style.background = btnHoverBg;
-          }}
-          onMouseLeave={(e) => {
-            (e.currentTarget as HTMLElement).style.background = btnBg;
-          }}
-        >
-          <X size={13} strokeWidth={2.5} />
-        </button>
       </div>
-
-      {/* 颜色选择器 */}
-      {showColorPicker && (
-        <>
-          <div
-            className="nodrag"
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowColorPicker(false);
-            }}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              zIndex: 9998,
-              background: 'transparent',
-            }}
-          />
-          <div
-            className="nodrag"
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              position: 'absolute',
-              left: 6,
-              top: 6,
-              zIndex: 9999,
-              padding: 8,
-              background: isDark
-                  ? 'rgba(28,28,32,0.98)'
-                  : 'rgba(255,255,255,0.98)',
-              border: `1px solid ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)'}`,
-              borderRadius: 8,
-              boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(6, 1fr)',
-              gap: 6,
-            }}
-          >
-            {GROUP_COLORS.map((c) => (
-              <button
-                key={c}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  updateData({ color: c });
-                  setShowColorPicker(false);
-                }}
-                style={{
-                  width: 22,
-                  height: 22,
-                  background: c,
-                  border:
-                    c === color
-                      ? `2.5px solid #fff`
-                      : '2px solid transparent',
-                  borderRadius: '50%',
-                  cursor: 'pointer',
-                  padding: 0,
-                  boxShadow:
-                    c === color
-                      ? `0 0 0 2px ${c}80`
-                      : 'none',
-                }}
-              />
-            ))}
-          </div>
-        </>
-      )}
 
       {/* 主体区(空,仅作视觉容器) */}
       <div

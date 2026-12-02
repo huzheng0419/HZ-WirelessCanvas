@@ -83,10 +83,11 @@ const TextNode = ({ id, data, selected }: NodeProps) => {
     <div
       ref={rootRef}
       className={`relative rounded-xl border-2 transition-all flex flex-col ${
-        selected ? 'border-sky-400 shadow-2xl shadow-sky-500/20' : 'border-white/15 hover:border-white/30'
+        selected ? 'border-sky-400 shadow-2xl shadow-sky-500/20' : 'border-[var(--t8-border)] hover:border-[var(--t8-border-strong)]'
       }`}
       style={{
-        background: 'rgba(20,20,22,.92)',
+        background: 'var(--t8-bg-node)',
+        color: 'var(--t8-text-main)',
         backdropFilter: 'blur(8px)',
         width: size.w,
         height: size.h, // undefined → auto, 跟随内容自然高; 拖角后变成具体 px
@@ -120,15 +121,15 @@ const TextNode = ({ id, data, selected }: NodeProps) => {
         }}
       />
 
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-white/10 shrink-0">
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--t8-border)] shrink-0">
         <div
           className="w-6 h-6 rounded flex items-center justify-center"
           style={{ background: 'rgba(14,165,233,.18)', color: '#7dd3fc', boxShadow: 'inset 0 0 0 1px rgba(14,165,233,.4)' }}
         >
           <Type size={13} />
         </div>
-        <div className="flex-1 text-sm font-semibold text-white">文本</div>
-        <span className="text-[10px] text-white/30">prompt</span>
+        <div className="flex-1 text-sm font-semibold">文本</div>
+        <span className="text-[10px] text-[var(--t8-text-dim)]">prompt</span>
       </div>
 
       <div className={`p-2.5 flex flex-col ${size.h ? 'flex-1 min-h-0' : ''}`}>
@@ -141,13 +142,13 @@ const TextNode = ({ id, data, selected }: NodeProps) => {
           autoCorrect="off"
           autoCapitalize="off"
           containerClassName={`relative ${size.h ? 'flex flex-col flex-1 min-h-0' : ''}`}
-          className={`w-full resize-none rounded-md bg-white/5 border border-white/10 px-2 py-1.5 text-xs text-white outline-none focus:border-white/30 placeholder:text-white/30 nodrag nowheel ${
+          className={`w-full resize-none rounded-md bg-[var(--t8-bg-panel-muted)] border border-[var(--t8-border)] px-2 py-1.5 text-xs text-[var(--t8-text-main)] outline-none focus:border-[var(--t8-border-strong)] placeholder:text-[var(--t8-text-dim)] nodrag nowheel ${
             size.h ? 'flex-1 min-h-[72px]' : 'h-24'
           }`}
           // 阻止 reactflow 拖拽冒泡
           onMouseDown={(e) => e.stopPropagation()}
         />
-        <div className="text-[10px] text-white/30 mt-1 flex items-center gap-2 shrink-0">
+        <div className="text-[10px] text-[var(--t8-text-dim)] mt-1 flex items-center gap-2 shrink-0">
           <span className="shrink-0" title="输出到下游节点">{text.length} 字符</span>
           <label
             className="ml-auto flex items-center gap-1 nodrag nowheel"
@@ -161,7 +162,7 @@ const TextNode = ({ id, data, selected }: NodeProps) => {
               placeholder="RH#"
               inputMode="numeric"
               aria-label="RH 节点序号"
-              className="h-5 w-12 rounded border border-white/10 bg-white/5 px-1 text-[10px] text-white outline-none placeholder:text-white/20 focus:border-sky-300/60"
+              className="h-5 w-12 rounded border border-[var(--t8-border)] bg-[var(--t8-bg-panel-muted)] px-1 text-[10px] text-[var(--t8-text-main)] outline-none placeholder:text-[var(--t8-text-dim)] focus:border-sky-300/60"
             />
             {rhNodeId && <span className="text-sky-200/70">#{rhNodeId}</span>}
           </label>

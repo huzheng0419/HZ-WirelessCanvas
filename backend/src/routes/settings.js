@@ -110,6 +110,11 @@ function migrateLegacyDefaultPaths(settings) {
 
 function maskKey(k) { return k ? "****" + String(k).slice(-4) : ""; }
 
+// 判断前端回传的 Key 是否为脱敏值（以 **** 开头），脱敏值不应覆盖真实 Key
+function isMaskedKey(v) {
+  return typeof v === "string" && v.startsWith("****");
+}
+
 function normalizeModelList(value) {
   const raw = Array.isArray(value)
     ? value
@@ -438,8 +443,12 @@ router.post("/", (req, res) => {
     const incoming = req.body || {};
     const merged = { ...current };
     const stringFields = ["zhenzhenApiKey", "rhApiKey", "llmApiKey", "agentApiKey", "fileSavePath", "canvasAutoSavePath", "resourceLibraryPath", "themeTemplatePath", "eagleApiBase"];
-    for (const f of stringFields) if (typeof incoming[f] === "string") merged[f] = incoming[f].trim();
-    for (const f of CLASSIFIED_KEY_FIELDS) if (typeof incoming[f] === "string") merged[f] = incoming[f].trim();
+    for (const f of stringFields) {
+      if (typeof incoming[f] === "string" && !isMaskedKey(incoming[f])) merged[f] = incoming[f].trim();
+    }
+    for (const f of CLASSIFIED_KEY_FIELDS) {
+      if (typeof incoming[f] === "string" && !isMaskedKey(incoming[f])) merged[f] = incoming[f].trim();
+    }
     mergeBaseUrlField(merged, incoming, "zhenzhenBaseUrl");
     mergeBaseUrlField(merged, incoming, "llmBaseUrl");
     mergeBaseUrlField(merged, incoming, "agentBaseUrl");

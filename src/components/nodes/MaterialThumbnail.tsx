@@ -1,7 +1,9 @@
-import { memo, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
+import { memo, useEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
 import {
   Video as VideoIcon,
   Music,
+  Pause,
+  Play,
   X,
   Link2,
   Pin,
@@ -35,6 +37,7 @@ import type { Material } from './useUpstreamMaterials';
 
 interface Props {
   material: Material;
+  displayName?: string;
   index: number;
   isDark: boolean;
   draggable?: boolean;
@@ -48,10 +51,15 @@ interface Props {
   isSorting?: boolean;
   isSortOver?: boolean;
   onSortPointerDown?: (event: PointerEvent<HTMLDivElement>) => void;
+  /** 视频节点紧凑参考图：仅展示素材与右下角序号 */
+  compactReference?: boolean;
+  /** 在素材缩略图上显示音频播放按钮 */
+  audioPlayable?: boolean;
 }
 
 const MaterialThumbnail = ({
   material,
+  displayName = material.label || material.url,
   index,
   isDark,
   draggable = true,
@@ -65,7 +73,11 @@ const MaterialThumbnail = ({
   isSorting = false,
   isSortOver = false,
   onSortPointerDown,
+  compactReference = false,
+  audioPlayable = false,
 }: Props) => {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [audioPlaying, setAudioPlaying] = useState(false);
   const stopFlowPointer = (event: PointerEvent<HTMLDivElement>) => {
     if (onSortPointerDown) {
       onSortPointerDown(event);
@@ -85,8 +97,30 @@ const MaterialThumbnail = ({
     WebkitUserDrag: 'none',
   } as unknown as React.CSSProperties;
   const title = material.rhNodeId
-    ? `${material.label || material.url}\nRH#${material.rhNodeId}`
-    : `${material.label || material.url}${material.xixiReferenceUrl ? '\nxixiapi 已绑定公网 URL' : ''}`;
+    ? `${displayName}\nRH#${material.rhNodeId}`
+    : `${displayName}${material.xixiReferenceUrl ? '\nxixiapi 已绑定公网 URL' : ''}`;
+
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+    };
+  }, []);
+
+  const toggleAudioPlayback = async () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) {
+      try {
+        await audio.play();
+        setAudioPlaying(true);
+      } catch {
+        setAudioPlaying(false);
+      }
+      return;
+    }
+    audio.pause();
+    setAudioPlaying(false);
+  };
 
   const wrapStyle: React.CSSProperties = {
     opacity: isSorting ? 0.58 : 1,
@@ -157,13 +191,55 @@ const MaterialThumbnail = ({
           <VideoIcon size={20} color="#cbd5e1" />
         </div>
       ) : material.kind === 'audio' ? (
-        <div style={{
-          width: '100%', height: '100%',
-          background: isDark ? 'rgba(20,184,166,.18)' : 'rgba(20,184,166,.12)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}>
-          <Music size={20} color={isDark ? '#5eead4' : '#0d9488'} />
-        </div>
+        <>
+          {audioPlayable && (
+            <audio
+              ref={audioRef}
+              src={material.url}
+              preload="metadata"
+              onPlay={() => setAudioPlaying(true)}
+              onPause={() => setAudioPlaying(false)}
+              onEnded={() => setAudioPlaying(false)}
+            />
+          )}
+          <div style={{
+            width: '100%', height: '100%',
+            background: isDark ? 'rgba(20,184,166,.18)' : 'rgba(20,184,166,.12)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}>
+            <Music size={20} color={isDark ? '#5eead4' : '#0d9488'} />
+          </div>
+          {audioPlayable && (
+            <button
+              type="button"
+              className="nodrag nopan"
+              onPointerDown={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+              }}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                void toggleAudioPlayback();
+              }}
+              title={audioPlaying ? '暂停音频' : '播放音频'}
+              aria-label={audioPlaying ? '暂停音频' : '播放音频'}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: 'none',
+                background: audioPlaying ? 'rgba(13,148,136,.32)' : 'rgba(15,23,42,.08)',
+                color: isDark ? '#f0fdfa' : '#0f766e',
+                cursor: 'pointer',
+              }}
+            >
+              {audioPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
+            </button>
+          )}
+        </>
       ) : (
         <div style={{
           width: '100%', height: '100%',
@@ -187,14 +263,14 @@ const MaterialThumbnail = ({
         </div>
       )}
 
-      {/* 序号角标 - 左上 */}
+      {/* 序号角标 */}
       <div
         style={{
           ...cornerCommon,
-          top: 0,
-          left: 0,
+          ...(compactReference ? { bottom: 2, right: 2 } : { top: 0, left: 0 }),
           padding: '0 3px',
-          background: 'rgba(0,0,0,.6)',
+          borderRadius: compactReference ? 999 : 0,
+          background: compactReference ? 'rgba(15,23,42,.88)' : 'rgba(0,0,0,.6)',
           color: '#fff',
         }}
       >
@@ -202,7 +278,7 @@ const MaterialThumbnail = ({
       </div>
 
       {/* 来源角标 - 右上 */}
-      <div
+      {!compactReference && <div
         style={{
           ...cornerCommon,
           top: 0,
@@ -215,9 +291,9 @@ const MaterialThumbnail = ({
         }}
       >
         {material.origin === 'local' ? <Pin size={8} /> : <Link2 size={8} />}
-      </div>
+      </div>}
 
-      {material.kind === 'text' && material.rhNodeId && (
+      {!compactReference && material.kind === 'text' && material.rhNodeId && (
         <div
           style={{
             ...cornerCommon,
@@ -235,7 +311,7 @@ const MaterialThumbnail = ({
         </div>
       )}
 
-      {material.kind !== 'text' && material.xixiReferenceUrl && (
+      {!compactReference && material.kind !== 'text' && material.xixiReferenceUrl && (
         <div
           style={{
             ...cornerCommon,
@@ -266,8 +342,7 @@ const MaterialThumbnail = ({
           }}
           style={{
             position: 'absolute',
-            bottom: 0,
-            right: 0,
+            ...(compactReference ? { top: 1, right: 1 } : { bottom: 0, right: 0 }),
             width: 14,
             height: 14,
             display: 'flex',
@@ -277,6 +352,9 @@ const MaterialThumbnail = ({
             color: '#fff',
             border: 'none',
             cursor: 'pointer',
+            borderRadius: compactReference ? 999 : 0,
+            opacity: 1,
+            transition: 'opacity 120ms ease',
           }}
           title={removable ? '移除本地素材' : '从本节点排除此上游素材'}
         >

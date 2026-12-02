@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { useNodeConnections, useNodesData } from '@xyflow/react';
 import { collectMaterialSetBucketsFromData, valueOfMaterialSetItem } from '../../utils/materialSet';
 import { normalizeRhNodeId } from '../../utils/rhTextBinding';
+import { dedupeImageResultUrls } from '../../utils/imageResultDedupe';
+import { fileNameFromUrl } from '../../utils/mediaCollection';
 
 /**
  * useUpstreamMaterials - 通用「上游素材聚合」hook
@@ -32,8 +34,10 @@ export interface Material {
   kind: MaterialKind;
   url: string;
   sourceNodeId: string;
+  sourceHandle?: string;
   origin: 'upstream' | 'local';
   label?: string;
+  nodeLabel?: string;
   rhNodeId?: string;
   sourceNodeSerialId?: number;
   sourceField?: string;
@@ -55,6 +59,7 @@ export interface UpstreamMaterials {
 
 const VIDEO_RE = /\.(mp4|webm|mov|m4v|mkv)(\?|$)/i;
 const AUDIO_RE = /\.(mp3|wav|ogg|m4a|flac)(\?|$)/i;
+const VIDEO_ONLY_OUTPUT_NODE_TYPES = new Set(['seedance', 'seedance-2-5', 'cd-video', 'video-gen']);
 
 export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
   const conns = useNodeConnections({ id: nodeId, handleType: 'target' });
@@ -154,7 +159,7 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
       arr: Material[],
       keyOverride?: string,
       labelOverride?: string,
-      meta?: { data?: any; sourceField?: string; sourceIndex?: number },
+      meta?: { data?: any; sourceField?: string; sourceIndex?: number; sourceHandle?: string },
     ) => {
       if (typeof v !== 'string') return;
       const s = v.trim();
@@ -162,13 +167,26 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
       const dedupeKey = keyOverride || `${kind}:${s}`;
       if (seen.has(dedupeKey)) return;
       seen.add(dedupeKey);
+      let label = labelOverride || (s.split('/').pop() || s).slice(0, 28);
+      if (kind === 'image' && !labelOverride) {
+        const fileNames = meta?.data?.fileNames;
+        const indexedName = Array.isArray(fileNames) ? fileNames[meta?.sourceIndex ?? 0] : undefined;
+        const storedName = meta?.sourceField === 'imageUrl'
+          ? indexedName || meta.data?.fileName
+          : meta?.sourceField === 'imageUrls' ? indexedName : undefined;
+        label = typeof storedName === 'string' && storedName.trim()
+          ? storedName.trim()
+          : s.startsWith('data:') ? '图片' : fileNameFromUrl(s);
+      }
       arr.push({
         id: `${sourceId}::${dedupeKey}`,
         kind,
         url: s,
         sourceNodeId: sourceId,
         origin: 'upstream',
-        label: labelOverride || (s.split('/').pop() || s).slice(0, 28),
+        label,
+        sourceHandle: meta?.sourceHandle,
+        nodeLabel: typeof meta?.data?.label === 'string' ? meta.data.label.trim() || undefined : undefined,
         sourceField: meta?.sourceField,
         sourceIndex: meta?.sourceIndex,
         sourceKey: meta?.sourceField ? `${sourceId}:${meta.sourceField}:${Number(meta.sourceIndex || 0)}` : undefined,
@@ -202,19 +220,22 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
         continue;
       }
 
-      // 文本: textSegments/texts 数组优先, 避免文本分割节点再把 joined prompt 当成第 N+1 项
-      const textArrayFields = ['textSegments', 'segments', 'texts'];
-      const textArrayField = textArrayFields.find((f) => Array.isArray(ud[f]) && ud[f].length > 0);
-      if (textArrayField) {
-        ud[textArrayField].forEach((item: any, index: number) => {
-          pushText(sid, item, `text-array:${sid}:${textArrayField}:${index}`, undefined, textMeta);
-        });
-      } else {
-        // 文本: outputText (用户编辑覆盖) > reply > prompt > text
-        pushText(sid, ud.outputText, `text-field:${sid}:outputText`, undefined, textMeta);
-        pushText(sid, ud.reply, `text-field:${sid}:reply`, undefined, textMeta);
-        pushText(sid, ud.prompt, `text-field:${sid}:prompt`, undefined, textMeta);
-        pushText(sid, ud.text, `text-field:${sid}:text`, undefined, textMeta);
+      // 图片V4作为上游时只提供图片参考，禁止把自身 prompt 文本灌给视频/图片下游。
+      if (n.type !== 'image-v4' && !VIDEO_ONLY_OUTPUT_NODE_TYPES.has(String(n.type || ''))) {
+        // 文本: textSegments/texts 数组优先, 避免文本分割节点再把 joined prompt 当成第 N+1 项
+        const textArrayFields = ['textSegments', 'segments', 'texts'];
+        const textArrayField = textArrayFields.find((f) => Array.isArray(ud[f]) && ud[f].length > 0);
+        if (textArrayField) {
+          ud[textArrayField].forEach((item: any, index: number) => {
+            pushText(sid, item, `text-array:${sid}:${textArrayField}:${index}`, undefined, textMeta);
+          });
+        } else {
+          // 文本: outputText (用户编辑覆盖) > reply > prompt > text
+          pushText(sid, ud.outputText, `text-field:${sid}:outputText`, undefined, textMeta);
+          pushText(sid, ud.reply, `text-field:${sid}:reply`, undefined, textMeta);
+          pushText(sid, ud.prompt, `text-field:${sid}:prompt`, undefined, textMeta);
+          pushText(sid, ud.text, `text-field:${sid}:text`, undefined, textMeta);
+        }
       }
 
       // === v1.2.8.3: FramePair 双端口语义 ===
@@ -230,12 +251,28 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
       if (isFramePair) {
         const wantFirst = handles.has('first') || (handles.has(null) && !handles.has('last'));
         const wantLast = handles.has('last') || (handles.has(null) && !handles.has('first'));
-        if (wantFirst) pushUrl(sid, 'image', ud.firstFrameUrl, images, undefined, undefined, { data: ud, sourceField: 'firstFrameUrl', sourceIndex: 0 });
-        if (wantLast) pushUrl(sid, 'image', ud.lastFrameUrl, images, undefined, undefined, { data: ud, sourceField: 'lastFrameUrl', sourceIndex: 0 });
+        if (wantFirst) pushUrl(sid, 'image', ud.firstFrameUrl, images, undefined, undefined, { data: ud, sourceField: 'firstFrameUrl', sourceIndex: 0, sourceHandle: 'first' });
+        if (wantLast) pushUrl(sid, 'image', ud.lastFrameUrl, images, undefined, undefined, { data: ud, sourceField: 'lastFrameUrl', sourceIndex: 0, sourceHandle: 'last' });
         continue;
       }
 
       // 图像: 单 + 多
+      if (n.type === 'image-v4') {
+        const imageUrls = dedupeImageResultUrls([
+          ud.imageUrl,
+          ...(Array.isArray(ud.imageUrls) ? ud.imageUrls : []),
+          ...(Array.isArray(ud.urls) ? ud.urls : []),
+          ...(Array.isArray(ud.generatedImages) ? ud.generatedImages : []),
+          ...(Array.isArray(ud.referenceImages) ? ud.referenceImages : []),
+        ]);
+        const primaryImageUrl = typeof ud.imageUrl === 'string' && ud.imageUrl.trim()
+          ? ud.imageUrl
+          : imageUrls[0];
+        if (primaryImageUrl) {
+          pushUrl(sid, 'image', primaryImageUrl, images, undefined, undefined, { data: ud, sourceField: 'imageUrl', sourceIndex: 0 });
+        }
+        continue;
+      }
       pushUrl(sid, 'image', ud.imageUrl, images, undefined, undefined, { data: ud, sourceField: 'imageUrl', sourceIndex: 0 });
       const arrFields = ['imageUrls', 'urls', 'generatedImages', 'referenceImages'];
       for (const f of arrFields) {
@@ -262,8 +299,8 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
       if (isSuno) {
         const wantA0 = handles.has('audio-0') || (handles.has(null) && !handles.has('audio-1'));
         const wantA1 = handles.has('audio-1') || (handles.has(null) && !handles.has('audio-0'));
-        if (wantA0) pushUrl(sid, 'audio', ud.audioUrl, audios, undefined, undefined, { data: ud, sourceField: 'audioUrl', sourceIndex: 0 });
-        if (wantA1) pushUrl(sid, 'audio', ud.audioUrl_1, audios, undefined, undefined, { data: ud, sourceField: 'audioUrl_1', sourceIndex: 0 });
+        if (wantA0) pushUrl(sid, 'audio', ud.audioUrl, audios, undefined, undefined, { data: ud, sourceField: 'audioUrl', sourceIndex: 0, sourceHandle: 'audio-0' });
+        if (wantA1) pushUrl(sid, 'audio', ud.audioUrl_1, audios, undefined, undefined, { data: ud, sourceField: 'audioUrl_1', sourceIndex: 0, sourceHandle: 'audio-1' });
         if (Array.isArray(ud.audioUrls)) {
           for (const [index, u] of ud.audioUrls.entries()) pushUrl(sid, 'audio', u, audios, undefined, undefined, { data: ud, sourceField: 'audioUrls', sourceIndex: index });
         }

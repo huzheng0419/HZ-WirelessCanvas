@@ -1,7 +1,7 @@
 {
   "name": "hz-wireless-canvas",
   "private": false,
-  "version": "2.1.14",
+  "version": "2.1.41",
   "type": "module",
   "main": "electron/main.cjs",
   "description": "HZ Wireless Canvas - AI node canvas workflow desktop app",
@@ -31,10 +31,12 @@
     "dev:backend": "cd backend && npm start",
     "start:web": "vite build --mode production && cross-env NODE_ENV=production node backend/src/server.js",
     "serve:web": "cross-env NODE_ENV=production node backend/src/server.js",
+    "mcp:canvas": "node tools/mcp-canvas/server.cjs",
     "figma:bridge": "node tools/figma-bridge/server.cjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
+    "lint": "eslint src backend/src electron tools/mcp-canvas --no-inline-config --max-warnings 0",
+    "test": "node --test \"tests/*.test.ts\" \"tests/*.test.js\"",
     "type-check": "tsc --noEmit",
     "electron:dev": "cross-env T8PC_PACKAGED=0 electron electron/main.cjs",
     "encrypt": "cross-env ELECTRON_RUN_AS_NODE=1 electron electron/encrypt.cjs",
@@ -65,8 +67,10 @@
     "electron-log": "^5.4.4",
     "electron-updater": "^6.8.3",
     "express": "^4.21.0",
+    "fflate": "^0.8.3",
     "lucide-react": "^0.468.0",
     "multer": "^2.0.2",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "sharp": "^0.34.5",
@@ -77,13 +81,15 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.184.1",
+    "@typescript-eslint/parser": "^8.74.0",
     "@vitejs/plugin-react": "^4.3.0",
+    "7zip-bin": "^5.2.0",
     "autoprefixer": "^10.4.0",
     "concurrently": "^9.0.0",
     "cross-env": "^7.0.3",
     "electron": "^33.4.11",
     "electron-builder": "^25.1.8",
-    "7zip-bin": "^5.2.0",
+    "eslint": "^10.16.0",
     "postcss": "^8.4.0",
     "tailwindcss": "^3.4.0",
     "typescript": "^5.7.0",
@@ -175,6 +181,15 @@
         "to": "tools/figma-bridge",
         "filter": [
           "**/*"
+        ]
+      },
+      {
+        "from": "tools/mcp-canvas",
+        "to": "tools/mcp-canvas",
+        "filter": [
+          "server.cjs",
+          "README.md",
+          "mcp-config.example.json"
         ]
       }
     ],

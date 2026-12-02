@@ -10,6 +10,7 @@ import { logBus } from '../../stores/logs';
 import { PORT_COLOR } from '../../config/portTypes';
 import { useThemeStore } from '../../stores/theme';
 import { useUpstreamMaterials, type Material } from './useUpstreamMaterials';
+import { useExcludeUpstreamMaterial } from './useExcludeUpstreamMaterial';
 import { useOrderedMaterials } from './useOrderedMaterials';
 import MaterialPreviewSection from './MaterialPreviewSection';
 import MentionPromptInput from './MentionPromptInput';
@@ -19,7 +20,6 @@ import { useMaterialDropTarget } from '../../hooks/useMaterialDropTarget';
 import { taskCompletionSound } from '../../stores/taskCompletionSound';
 import {
   countExcludedMaterials,
-  excludeMaterialId,
   filterExcludedMaterials,
   normalizeExcludedMaterialIds,
 } from '../../utils/materialExclusion';
@@ -90,6 +90,7 @@ const AudioNode = ({ id, data, selected }: NodeProps) => {
     () => filterExcludedMaterials(upstream.texts, excludedMaterialIds),
     [upstream.texts, excludedMaterialIds],
   );
+  const excludeUpstreamMaterial = useExcludeUpstreamMaterial(id, [...upstream.texts, ...upstream.audios], excludedMaterialIds);
   const visibleUpstreamAudios = useMemo(
     () => filterExcludedMaterials(upstream.audios, excludedMaterialIds),
     [upstream.audios, excludedMaterialIds],
@@ -105,7 +106,7 @@ const AudioNode = ({ id, data, selected }: NodeProps) => {
   const handleExcludeUpstreamMaterial = (m: Material) => {
     if (m.origin !== 'upstream') return;
     update({
-      excludedMaterialIds: excludeMaterialId(excludedMaterialIds, m.id),
+      excludedMaterialIds: excludeUpstreamMaterial(m),
       materialOrder: materialOrder.filter((itemId) => itemId !== m.id),
     });
   };

@@ -10,7 +10,9 @@ const path = require("path");
 const multer = require("multer");
 const config = require("../config");
 const { tryDecodeDuckPayload } = require("../utils/duckPayload");
-const { normalizeLlmMessageMedia } = require("../providers/llmMedia");
+const { normalizeLlmMessageMedia, serializeCinematicLlmRequest } = require("../providers/llmMedia");
+const { normalizeAgentMessageMedia } = require("../providers/agentMedia");
+const { resolveMediaRef } = require("../providers/mediaResolver");
 const { privatizeVolcengineMedia, shouldUseVolcenginePrivateMedia } = require("../providers/volcenginePrivateMedia");
 
 const router = express.Router();
@@ -99,6 +101,10 @@ const taskKeyMap = new Map();
 function rememberTaskKey(tid, key, meta) { if (!tid||!key) return; taskKeyMap.set(String(tid),{apiKey:key,...(meta||{})}); setTimeout(()=>taskKeyMap.delete(String(tid)),2*60*60*1000); }
 function recallTaskMeta(tid) { if (!tid) return null; const i = taskKeyMap.get(String(tid)); return i ? (typeof i==="string"?{apiKey:i}:i) : null; }
 function recallTaskKey(tid) { const m = recallTaskMeta(tid); return m?.apiKey||null; }
+function rememberCompletedVideoUrl(tid, url) {
+  const meta = recallTaskMeta(tid);
+  if (meta && url) meta.completedUrl = url;
+}
 
 async function saveRemoteImage(url) {
   try { const r = await fetch(url); if (!r.ok) throw new Error("DL fail "+r.status); const b = Buffer.from(await r.arrayBuffer()); const ext = (url.match(/\.(png|jpe?g|webp|gif)/i)?.[1]||"png").toLowerCase(); const fn = "img_"+Date.now()+"_"+Math.random().toString(36).slice(2,6)+"."+ext; const fp = path.join(config.OUTPUT_DIR,fn); await fsp.writeFile(fp,b); return "/files/output/"+fn; } catch(e) { console.error("saveRemoteImage:",e.message); return url; }
@@ -134,7 +140,13 @@ function aspectToGptSize(ar, lvl) {
   return GPT_SIZE_MAP[a+"_"+l]||"1024x1024";
 }
 
+function imageRefValue(ref) {
+  if (typeof ref === "string") return ref;
+  return ref?.source || ref?.xixiReferenceSource || ref?.url || ref?.imageUrl || ref?.value || "";
+}
+
 async function refToBuffer(ref) {
+  ref = imageRefValue(ref);
   if (typeof ref!=="string"||!ref) return null;
   if (ref.startsWith("data:")) { const m=ref.match(/^data:([^;,]+);base64,(.+)$/); if(!m) return null; const mime=m[1]||"image/png"; return {buf:Buffer.from(m[2],"base64"),mime,ext:(mime.split("/")[1]||"png").replace("jpeg","jpg")}; }
   if (ref.startsWith("http://")||ref.startsWith("https://")||ref.startsWith("/files/")) {
@@ -147,6 +159,7 @@ async function refToBuffer(ref) {
 }
 
 async function refToBananaImage(ref) {
+  ref = imageRefValue(ref);
   if (typeof ref!=="string"||!ref) return null;
   if (ref.startsWith("data:")) return ref;
   if (ref.startsWith("http://")||ref.startsWith("https://")) return ref;
@@ -155,6 +168,7 @@ async function refToBananaImage(ref) {
 }
 
 async function refToGrokImage(ref) {
+  ref = imageRefValue(ref);
   if (typeof ref!=="string"||!ref) return null;
   if (ref.startsWith("data:")) return ref.startsWith("data:image")?ref:null;
   if (ref.startsWith("http://")||ref.startsWith("https://")||ref.startsWith("/files/")) {
@@ -173,11 +187,37 @@ function imageError(r) {
   if (r?.data && typeof r.data === "object" && !Array.isArray(r.data)) return imageError(r.data);
   return null;
 }
+
+function imageUrlsFromText(text) {
+  const out = [];
+  const value = String(text || "");
+  if (!value) return out;
+  const dataUrlRe = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/ig;
+  for (const match of value.matchAll(dataUrlRe)) if (match[0]) out.push(match[0]);
+  const markdownRe = /!\[[^\]]*]\((https?:\/\/[^)\s]+)\)/ig;
+  for (const match of value.matchAll(markdownRe)) if (match[1]) out.push(match[1]);
+  return out;
+}
+
+function inlineImageDataUrl(it) {
+  const inline = it?.inlineData || it?.inline_data || null;
+  if (!inline?.data) return null;
+  const data = String(inline.data);
+  if (data.startsWith("data:image/")) return data;
+  const mime = inline.mimeType || inline.mime_type || "image/png";
+  return "data:" + mime + ";base64," + data;
+}
+
 function imageItems(r) {
   if (!r) return [];
+  if (Array.isArray(r)) return r.flatMap(imageItems);
   if (Array.isArray(r?.data)) return r.data;
   if (Array.isArray(r?.images)) return r.images;
   if (Array.isArray(r?.results)) return r.results;
+  if (Array.isArray(r?.candidates)) return imageItems(r.candidates);
+  if (Array.isArray(r?.content?.parts)) return imageItems(r.content.parts);
+  if (Array.isArray(r?.parts)) return imageItems(r.parts);
+  if (r?.url || r?.image_url || r?.imageUrl || r?.result_url || r?.resultUrl || r?.output_url || r?.outputUrl || r?.file_url || r?.fileUrl || r?.download_url || r?.downloadUrl || r?.b64_json || r?.base64 || r?.image_base64 || r?.inlineData || r?.inline_data || r?.text) return [r];
   if (r?.data && typeof r.data === "object") return imageItems(r.data);
   return [];
 }
@@ -205,13 +245,19 @@ function imageProgress(r) {
 }
 function normalizeImageItems(r) {
   const items = imageItems(r);
-  return items.map(function(it) {
-    if (typeof it==="string") return it;
-    const direct = it?.url||it?.image_url||it?.image||it?.src||it?.result||it?.output_url||null;
-    if (direct) return direct;
+  return items.flatMap(function(it) {
+    if (typeof it==="string") {
+      if (/^(https?:\/\/|data:image\/)/i.test(it.trim())) return [it.trim()];
+      return imageUrlsFromText(it);
+    }
+    const direct = it?.url||it?.image_url||it?.imageUrl||it?.image||it?.src||it?.result_url||it?.resultUrl||it?.result||it?.output_url||it?.outputUrl||it?.file_url||it?.fileUrl||it?.download_url||it?.downloadUrl||null;
+    if (direct) return [direct];
     const b64 = it?.b64_json||it?.base64||it?.image_base64||null;
-    if (typeof b64==="string"&&b64) return b64.startsWith("data:image/") ? b64 : "data:image/png;base64,"+b64;
-    return null;
+    if (typeof b64==="string"&&b64) return [b64.startsWith("data:image/") ? b64 : "data:image/png;base64,"+b64];
+    const inline = inlineImageDataUrl(it);
+    if (inline) return [inline];
+    if (typeof it?.text === "string") return imageUrlsFromText(it.text);
+    return [];
   }).filter(Boolean);
 }
 
@@ -302,16 +348,24 @@ async function normalizeImageResponse(data) {
 
 async function pollImageTask(taskId, apiKey, baseUrl, maxRetries, interval) {
   maxRetries = maxRetries||1800; interval = interval||2000;
+  const paths = ["/v1/images/tasks/", "/v1/images/generations/"];
   for (let i=0; i<maxRetries; i++) {
     await new Promise(function(r){setTimeout(r,interval)});
     try {
-      const r = await fetch(baseUrl+"/v1/images/tasks/"+taskId, { headers:{"Authorization":"Bearer "+apiKey} });
-      if (!r.ok) { if (i>5) return null; continue; }
-      const data = await r.json();
+      let data = null;
+      let ok = false;
+      for (const pathPrefix of paths) {
+        const r = await fetch(baseUrl+pathPrefix+taskId, { headers:{"Authorization":"Bearer "+apiKey} });
+        if (!r.ok) continue;
+        data = await r.json();
+        ok = true;
+        break;
+      }
+      if (!ok) { if (i>5) return null; continue; }
+      const urls = normalizeImageItems(data);
+      if (urls.length) return urls[0];
       const status = imageStatus(data);
       if (status==="succeeded"||status==="completed"||status==="success") {
-        const urls = normalizeImageItems(data);
-        if (urls.length) return urls[0];
         return null;
       }
       if (status==="failed"||status==="error"||status==="cancelled") return null;
@@ -450,7 +504,8 @@ router.post("/image/fal/query", async function(req, res) {
   try {
     const {taskId, requestId} = req.body||{};
     if (!taskId) return res.status(400).json({success:false,error:"taskId required"});
-    const apiKey = recallTaskKey(taskId)||settings.zhenzhenApiKey;
+    const taskMeta = recallTaskMeta(taskId);
+    const apiKey = taskMeta?.apiKey||settings.zhenzhenApiKey;
     const r = await fetch(bu.zhenzhen+"/v1/images/tasks/"+taskId, {headers:{"Authorization":"Bearer "+apiKey}});
     const data = await r.json();
     if (!r.ok) return res.status(r.status).json({success:false,error:data?.error?.message});
@@ -522,6 +577,31 @@ function hasLlmVideoParts(messages) {
   return messages.some(function(msg) { return Array.isArray(msg?.content) && msg.content.some(function(part) { return part?.type==="video_url"||part?.type==="input_video"||!!part?.video_url||!!part?.input_video; }); });
 }
 
+// 把浏览器端的「终止生成 / 关闭页面」联动到上游请求：
+// 客户端断开时（fetch abort / 关闭标签页），立即 abort 上游 fetch，让 LLM 真正停止生成，
+// 避免代理在客户端已离开后仍等待上游生成完毕、继续消耗额度/占住连接。
+function upstreamRequestAbort(res) {
+  const controller = new AbortController();
+  let finished = false;
+  const onClose = () => {
+    if (finished) return;
+    finished = true;
+    if (!controller.signal.aborted) controller.abort();
+  };
+  // res 'close' 在连接关闭（客户端断开）时触发；'finish' 在正常发送完响应时触发。
+  res.on("close", onClose);
+  res.on("finish", onClose);
+  return {
+    signal: controller.signal,
+    // 结束监听：请求正常/异常处理完毕后调用，避免后续误 abort。
+    done: () => {
+      finished = true;
+      res.off("close", onClose);
+      res.off("finish", onClose);
+    },
+  };
+}
+
 // POST /api/proxy/llm/test
 router.post("/llm/test", async function(req, res) {
   const settings = await loadRawSettings(); const bu = withBaseUrls(settings);
@@ -545,6 +625,7 @@ router.post("/llm/test", async function(req, res) {
 // POST /api/proxy/agent
 router.post("/agent", async function(req, res) {
   const settings = await loadRawSettings(); const bu = withBaseUrls(settings);
+  const upstreamReq = upstreamRequestAbort(res);
   try {
     let {model, messages, temperature, max_tokens, stream} = req.body||{};
     if (!Array.isArray(messages)||!messages.length) return res.status(400).json({success:false,error:"messages required"});
@@ -552,6 +633,14 @@ router.post("/agent", async function(req, res) {
     const upstreamBase = bu?.agent || '';
     const apiKey = pickKeyForBaseUrl(settings, "agentApiKey", upstreamBase, '');
     if (!apiKey) return res.status(400).json({success:false,error:"No Agent API Key configured"});
+    try {
+      messages = await normalizeAgentMessageMedia(messages, { signal: upstreamReq.signal });
+      upstreamReq.signal.throwIfAborted();
+    } catch (e) {
+      if (upstreamReq.signal.aborted) { upstreamReq.done(); return; }
+      upstreamReq.done();
+      return res.status(400).json({ success: false, error: e?.message || '智能体素材处理失败' });
+    }
     const isStream = stream===true;
     const upstream = upstreamBase+"/v1/chat/completions";
     const body = {model,messages,temperature:temperature||0.2};
@@ -560,8 +649,20 @@ router.post("/agent", async function(req, res) {
     const r = await fetch(upstream, {
       method:"POST",
       headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},
-      body:JSON.stringify(body)
+      body:JSON.stringify(body),
+      signal: upstreamReq.signal
     });
+    if (isStream && !r.ok) {
+      const text = await r.text();
+      let data;
+      try { data = JSON.parse(text); } catch { data = { _raw: text }; }
+      upstreamReq.done();
+      return res.status(r.status).json({
+        success: false,
+        error: data?.error?.message || data?.error || data?.message || `LLM upstream error HTTP ${r.status}`,
+        details: data,
+      });
+    }
     if (isStream) {
       res.setHeader("Content-Type","text/event-stream");
       res.setHeader("Cache-Control","no-cache");
@@ -575,18 +676,27 @@ router.post("/agent", async function(req, res) {
           res.write(decoder.decode(value,{stream:true}));
         }
       } finally { reader.releaseLock(); res.end(); }
+      upstreamReq.done();
       return;
     }
     const text = await r.text();
     let data; try { data=JSON.parse(text); } catch { data={_raw:text}; }
+    upstreamReq.done();
     if (!r.ok) return res.status(r.status).json({success:false,error:data?.error?.message||data?.message||"Agent upstream error",details:data});
     res.json(data);
-  } catch(e) { console.error("agent error:",e); res.status(500).json({success:false,error:e.message}); }
+  } catch(e) {
+    if (e?.name === "AbortError" || upstreamReq.signal.aborted) { upstreamReq.done(); return; } // 客户端已中止，静默退出
+    upstreamReq.done();
+    console.error("agent error:",e);
+    if (!res.headersSent) res.status(500).json({success:false,error:e.message});
+  }
 });
 
 // POST /api/proxy/llm
 router.post("/llm", async function(req, res) {
   const settings = await loadRawSettings(); const bu = withBaseUrls(settings);
+  const upstreamReq = upstreamRequestAbort(res);
+  const isCinematic = req.body?.llmImageProfile === 'cinematic-reference';
   try {
     let {model, messages, temperature, max_tokens, stream, llmVideoMode, top_p, presence_penalty, frequency_penalty, repetition_penalty, top_k} = req.body||{};
     if (!Array.isArray(messages)||!messages.length) return res.status(400).json({success:false,error:"messages required"});
@@ -595,6 +705,17 @@ router.post("/llm", async function(req, res) {
     const apiKey = pickKeyForBaseUrl(settings, "llmApiKey", upstreamBase, '');
     if (!apiKey) return res.status(400).json({success:false,error:"No LLM API Key configured"});
     if (!upstreamBase) return res.status(400).json({success:false,error:"请在 API 设置中配置 LLM Base URL"});
+    try {
+      messages = await normalizeLlmMessageMedia(messages, req.body || {}, {
+        baseUrl: `http://127.0.0.1:${config.PORT}`,
+      });
+    } catch (e) {
+      upstreamReq.done();
+      return res.status(400).json({
+        success: false,
+        error: e?.message || "LLM 多模态素材预处理失败。",
+      });
+    }
     const hasVideo = hasLlmVideoParts(messages);
     const isStream = stream===true && !hasVideo;
     const upstream = upstreamBase+"/v1/chat/completions";
@@ -606,10 +727,21 @@ router.post("/llm", async function(req, res) {
     if (repetition_penalty != null) body.repetition_penalty = Number(repetition_penalty);
     if (top_k != null && Number(top_k) > 0) body.top_k = Number(top_k);
     if (isStream) body.stream = true;
+    let requestBody;
+    try {
+      requestBody = isCinematic && /^https:\/\/api\.deepseek\.com(?::443)?(?:\/|$)/i.test(upstreamBase)
+        ? await serializeCinematicLlmRequest(body, upstreamReq.signal)
+        : JSON.stringify(body);
+    } catch (e) {
+      if (upstreamReq.signal.aborted) { upstreamReq.done(); return; }
+      upstreamReq.done();
+      return res.status(400).json({ success: false, error: `电影感参考图处理失败：${e.message}` });
+    }
     const r = await fetch(upstream, {
       method:"POST",
       headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},
-      body:JSON.stringify(body)
+      body:requestBody,
+      signal: upstreamReq.signal
     });
     if (isStream) {
       res.setHeader("Content-Type","text/event-stream");
@@ -624,12 +756,26 @@ router.post("/llm", async function(req, res) {
           res.write(decoder.decode(value,{stream:true}));
         }
       } finally { reader.releaseLock(); res.end(); }
+      upstreamReq.done();
       return;
     }
     const text = await r.text();
-    let data; try { data=JSON.parse(text); } catch { return res.status(500).json({success:false,error:"non-JSON: "+text.slice(0,200)}); }
+    let data; try { data=JSON.parse(text); } catch { upstreamReq.done(); return res.status(500).json({success:false,error:"non-JSON: "+text.slice(0,200)}); }
+    upstreamReq.done();
     res.status(r.status).json(data);
-  } catch(e) { console.error("proxy/llm error:",e); res.status(500).json({success:false,error:e.message}); }
+  } catch(e) {
+    if (e?.name === "AbortError" || upstreamReq.signal.aborted) { upstreamReq.done(); return; } // 客户端已中止，静默退出
+    upstreamReq.done();
+    console.error("proxy/llm error:",e);
+    if (!res.headersSent) {
+      const transportError = isCinematic && e?.message === 'fetch failed';
+      const code = e?.cause?.code;
+      const message = transportError
+        ? `电影感编导连接中断${code ? `（${code}）` : ''}，请检查 LLM 网关或网络代理。`
+        : e.message;
+      res.status(transportError ? 502 : 500).json({ success: false, error: message });
+    }
+  }
 });
 
 // ========== Video Routes ==========
@@ -740,6 +886,23 @@ async function mediaRefToDataUrl(ref, fallbackMime) {
   const ct = r.headers.get("content-type") || fallbackMime || "application/octet-stream";
   const b = Buffer.from(await r.arrayBuffer());
   return "data:" + ct + ";base64," + b.toString("base64");
+}
+
+async function prepareVideoImageRefs(refs) {
+  const images = [];
+  for (const ref of refs) {
+    if (typeof ref !== "string" || !ref.trim()) continue;
+    const image = ref.trim();
+    const isLibraryImage = /^\/api\/resources\/file\/[^/?#]+$/.test(image);
+    if (!isLibraryImage) {
+      images.push(image);
+      continue;
+    }
+    const { dataUrl } = await resolveMediaRef(image, { target: "data-url" });
+    if (!dataUrl?.startsWith("data:image/")) throw new Error("无法读取资源库参考图，请重新选择");
+    images.push(dataUrl);
+  }
+  return images;
 }
 
 async function mediaRefToFilePart(ref, fallbackMime) {
@@ -1084,6 +1247,9 @@ async function submitVolcengineSeedance(settings, payload) {
   if (/^doubao-seedance-2-5-/i.test(model) && ["mp4", "mov"].includes(outputFormat)) body.output_format = outputFormat;
   if (payload.seed != null && Number(payload.seed) >= 0) body.seed = Number(payload.seed);
   if (payload.web_search === true) body.tools = [{ type: "web_search" }];
+  if (["auto", "edit", "extend"].includes(String(payload.omni_reference_task_type || "").toLowerCase())) {
+    body.omni_reference_task_type = String(payload.omni_reference_task_type).toLowerCase();
+  }
   const contentSummary = summarizeVolcengineSeedanceContent(body.content);
   console.log("[seedance/ark] submit model=%s payloadAudios=%d audioPublicUrl=%d audioBase64=%d content=%s", model, seedanceAudioInputCount(payload), countVolcengineSeedanceAudioHttpUrls(body.content), countVolcengineSeedanceAudioDataUrls(body.content), contentSummary);
   const r = await fetch(volcengineEndpoint(provider, "/contents/generations/tasks"), {
@@ -1141,14 +1307,16 @@ async function queryVolcengineSeedance(meta, taskId) {
 router.post("/video/fal/submit", async function(req, res) {
   const settings = await loadRawSettings(); const bu = withBaseUrls(settings);
   try {
-    const {model, apiModel, prompt, aspect_ratio, duration, refImage, characterIds, referenceUrls, image_size} = req.body||{};
+    const {model, apiModel, prompt, aspect_ratio, duration, images} = req.body||{};
     if (!ensureKey(settings, res, apiModel||model||"","Video")) return;
     const finalModel = apiModel||model;
     if (!finalModel) return res.status(400).json({success:false,error:"model required"});
-    let body = {model:finalModel};
+    const body = {model:finalModel};
     if (prompt) body.prompt = prompt;
     if (aspect_ratio) body.aspect_ratio = aspect_ratio;
     if (duration) body.duration = duration;
+    const imageRefs = await prepareVideoImageRefs(Array.isArray(images) ? images.slice(0, 7) : []);
+    if (imageRefs.length) body.images = imageRefs;
     const r = await fetch(bu.zhenzhen+"/v1/videos/generations?async=true", {
       method:"POST", headers:{"Authorization":"Bearer "+settings.zhenzhenApiKey,"Content-Type":"application/json"},
       body:JSON.stringify(body)
@@ -1169,14 +1337,20 @@ router.post("/video/fal/query", async function(req, res) {
   try {
     const {taskId, requestId} = req.body||{};
     if (!taskId) return res.status(400).json({success:false,error:"taskId required"});
-    const apiKey = recallTaskKey(taskId)||settings.zhenzhenApiKey;
+    const taskMeta = recallTaskMeta(taskId);
+    const apiKey = taskMeta?.apiKey||settings.zhenzhenApiKey;
     const r = await fetch(bu.zhenzhen+"/v1/videos/tasks/"+taskId, {headers:{"Authorization":"Bearer "+apiKey}});
     const data = await r.json();
     if (!r.ok) return res.status(r.status).json({success:false,error:data?.error?.message});
     const status = normalizeVideoTaskStatus(imageStatus(data));
     if (status==="succeeded") {
       const videoUrl = getFalVideoUrl(data);
-      if (videoUrl) { const local = await saveRemoteVideo(videoUrl); return res.json({success:true,data:{status:"succeeded",url:local,raw:data}}); }
+      if (videoUrl) {
+        if (taskMeta?.completedUrl) return res.json({success:true,data:{status:"succeeded",url:taskMeta.completedUrl,raw:data}});
+        const local = await saveRemoteVideo(videoUrl);
+        rememberCompletedVideoUrl(taskId, local);
+        return res.json({success:true,data:{status:"succeeded",url:local,raw:data}});
+      }
     }
     return res.json({success:true,data:{status,raw:data}});
   } catch(e) { console.error("video/fal/query error:",e); res.status(500).json({success:false,error:e.message}); }
@@ -1186,7 +1360,7 @@ router.post("/video/fal/query", async function(req, res) {
 router.post("/video/submit", async function(req, res) {
   const settings = await loadRawSettings(); const bu = withBaseUrls(settings);
   try {
-    const {model, apiModel, prompt, aspect_ratio, duration, image_size, inputVideoUrl, inputVideoDuration, mode} = req.body||{};
+    const {model, apiModel, prompt, aspect_ratio, duration, images, inputVideoUrl, inputVideoDuration, mode} = req.body||{};
     if (!ensureKey(settings, res, apiModel||model||"","Video")) return;
     if (!bu.zhenzhen) return res.status(400).json({success:false,error:"请在 API 设置中配置贞贞工坊 Base URL"});
     const finalModel = apiModel||model;
@@ -1199,6 +1373,8 @@ router.post("/video/submit", async function(req, res) {
     if (inputVideoDuration) body.inputVideoDuration = inputVideoDuration;
     if (mode) body.mode = mode;
     if (isVeoOmniModel(finalModel)) body.size = veoOmniSizeFromAspect(aspect_ratio||"16:9");
+    const imageRefs = await prepareVideoImageRefs(Array.isArray(images) ? images.slice(0, 7) : []);
+    if (imageRefs.length) body.images = imageRefs;
     const r = await fetch(bu.zhenzhen+"/v1/videos/generations?async=true", {
       method:"POST", headers:{"Authorization":"Bearer "+settings.zhenzhenApiKey,"Content-Type":"application/json"},
       body:JSON.stringify(body)
@@ -1218,7 +1394,8 @@ router.get("/video/query", async function(req, res) {
   const settings = await loadRawSettings(); const bu = withBaseUrls(settings);
   const taskId = req.query.taskId;
   if (!taskId) return res.status(400).json({success:false,error:"taskId required"});
-  const apiKey = recallTaskKey(taskId)||settings.zhenzhenApiKey;
+  const taskMeta = recallTaskMeta(taskId);
+  const apiKey = taskMeta?.apiKey||settings.zhenzhenApiKey;
   try {
     const r = await fetch(bu.zhenzhen+"/v1/videos/tasks/"+taskId, {headers:{"Authorization":"Bearer "+apiKey}});
     const data = await r.json();
@@ -1226,7 +1403,12 @@ router.get("/video/query", async function(req, res) {
     const status = normalizeVideoTaskStatus(imageStatus(data));
     if (status==="succeeded") {
       const videoUrl = getFalVideoUrl(data);
-      if (videoUrl) { const local = await saveRemoteVideo(videoUrl); return res.json({success:true,data:{status:"SUCCESS",videoUrl:local,url:local,raw:data}}); }
+      if (videoUrl) {
+        if (taskMeta?.completedUrl) return res.json({success:true,data:{status:"SUCCESS",videoUrl:taskMeta.completedUrl,url:taskMeta.completedUrl,raw:data}});
+        const local = await saveRemoteVideo(videoUrl);
+        rememberCompletedVideoUrl(taskId, local);
+        return res.json({success:true,data:{status:"SUCCESS",videoUrl:local,url:local,raw:data}});
+      }
     }
     return res.json({success:true,data:{status:status==="failed"?"FAILURE":status==="processing"?"RUNNING":"PENDING",raw:data}});
   } catch(e) { console.error("video/query error:",e); res.status(500).json({success:false,error:e.message}); }
@@ -1259,6 +1441,7 @@ router.post("/seedance/submit", async function(req, res) {
       web_search,
       output_format,
       seed,
+      omni_reference_task_type,
     } = payload;
     if (!ensureKey(settings, res, apiModel||model||"jimeng","Seedance")) return;
     const finalModel = apiModel||model||"doubao-seedance-1.0-pro";
@@ -1273,13 +1456,16 @@ router.post("/seedance/submit", async function(req, res) {
     if (web_search === true) body.web_search = true;
     if (["mp4", "mov"].includes(String(output_format || "").toLowerCase())) body.output_format = String(output_format).toLowerCase();
     if (seed != null && Number(seed) !== -1) body.seed = Number(seed);
+    if (["auto", "edit", "extend"].includes(String(omni_reference_task_type || "").toLowerCase())) {
+      body.omni_reference_task_type = String(omni_reference_task_type).toLowerCase();
+    }
     const isSeedance25 = /^doubao-seedance-2-5-/i.test(String(finalModel));
-    const imageRefs = [
+    const imageRefs = await prepareVideoImageRefs([
       firstFrame,
       lastFrame,
       ...(Array.isArray(refImages) ? refImages : []),
       ...(Array.isArray(images) ? images : []),
-    ].filter(Boolean).slice(0, isSeedance25 ? 30 : 9);
+    ].filter(Boolean).slice(0, isSeedance25 ? 30 : 9));
     if (imageRefs.length) body.image = imageRefs;
     if (Array.isArray(videos) && videos.length) {
       const videoRefs = videos.filter(Boolean).slice(0, isSeedance25 ? 10 : 3);
@@ -1338,7 +1524,12 @@ router.get("/seedance/query", async function(req, res) {
     const status = normalizeVideoTaskStatus(imageStatus(data));
     if (status==="succeeded") {
       const videoUrl = getFalVideoUrl(data);
-      if (videoUrl) { const local = await saveRemoteVideo(videoUrl); return res.json({success:true,data:{status:"succeeded",url:local,raw:data}}); }
+      if (videoUrl) {
+        if (taskMeta?.completedUrl) return res.json({success:true,data:{status:"succeeded",url:taskMeta.completedUrl,raw:data}});
+        const local = await saveRemoteVideo(videoUrl);
+        rememberCompletedVideoUrl(taskId, local);
+        return res.json({success:true,data:{status:"succeeded",url:local,raw:data}});
+      }
     }
     return res.json({success:true,data:{status,raw:data}});
   } catch(e) { console.error("seedance/query error:",e); res.status(500).json({success:false,error:e.message}); }

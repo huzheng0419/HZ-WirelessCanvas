@@ -19,6 +19,7 @@ test('LLM node accepts video ports and builds video_url payloads', () => {
   const ports = read('src/config/portTypes.ts');
   const node = read('src/components/nodes/LLMNode.tsx');
   const generation = read('src/services/generation.ts');
+  const proxy = read('backend/src/routes/proxy.js');
 
   assert.match(ports, /llm:\s*\{\s*inputs:\s*\['text', 'image', 'video'\]/);
   assert.match(generation, /type:\s*'video_url'/);
@@ -29,6 +30,8 @@ test('LLM node accepts video ports and builds video_url payloads', () => {
   assert.match(node, /videoFrameCount/);
   assert.match(node, /userVideos\.length === 0/);
   assert.match(node, /llmVideoMode/);
+  assert.match(proxy, /messages\s*=\s*await normalizeLlmMessageMedia\(messages/);
+  assert.match(proxy, /const body = \{model,messages,temperature/);
 });
 
 test('LLM media normalizer converts local video references to absolute URLs in url mode', async () => {

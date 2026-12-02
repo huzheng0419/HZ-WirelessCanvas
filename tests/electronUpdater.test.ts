@@ -6,21 +6,16 @@ function read(path: string) {
   return readFileSync(new URL(path, import.meta.url), 'utf8');
 }
 
-function escapeRegExp(value: string) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 test('package config enables GitHub release updates and local release scripts', () => {
   const pkg = JSON.parse(read('../package.json'));
   const publish = pkg.build.publish?.[0];
 
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(pkg.version.split('.').every((part: string) => Number(part) >= 0 && Number(part) <= 9), true);
   assert.ok(pkg.dependencies['electron-updater']);
   assert.ok(pkg.dependencies['electron-log']);
   assert.equal(publish.provider, 'github');
-  assert.equal(publish.owner, 'T8mars');
-  assert.equal(publish.repo, 'T8-penguin-canvas');
+  assert.equal(publish.owner, 'huzheng0419');
+  assert.equal(publish.repo, 'HZ-WirelessCanvas');
   assert.match(pkg.scripts['dist:release'], /scripts\/dist-release\.cjs|scripts\\dist-release\.cjs/);
   assert.match(pkg.scripts['release:verify'], /verify-github-release\.cjs/);
 });
@@ -31,7 +26,7 @@ test('electron main process owns updater checks, downloads, and install IPC', ()
   const installerNsh = read('../electron/build-resources/installer.nsh');
   const nsis = pkg.build.nsis;
 
-  assert.match(main, new RegExp(`const APP_VERSION = '${escapeRegExp(pkg.version)}'`));
+  assert.match(main, /const APP_VERSION = require\('\.\.\/package\.json'\)\.version/);
   assert.equal(nsis.createDesktopShortcut, 'always');
   assert.equal(nsis.createStartMenuShortcut, true);
   assert.match(main, /require\('electron-updater'\)/);
@@ -62,15 +57,17 @@ test('preload and frontend expose a narrow updater surface', () => {
   assert.match(preload, /ipcRenderer\.on\('t8pc:updater-status'/);
   assert.match(types, /interface T8UpdaterStatus/);
   assert.match(types, /onStatus:\s*\(callback:/);
-  assert.match(app, /<AppUpdaterButton isPixel=\{isPixel\} isDark=\{isDark\} \/>/);
+  assert.match(app, /<AppUpdaterButton isDark=\{isDark\} \/>/);
   assert.match(button, /status\.status === 'available'/);
   assert.match(button, /status\.status === 'downloaded'/);
   assert.match(button, /desktopShellDetected/);
   assert.match(button, /isElectronUserAgent/);
   assert.match(button, /UPDATER_BRIDGE_MISSING_MESSAGE/);
-  assert.match(button, /if \(!desktopShellDetected\) return null/);
+  assert.match(button, /setStatus\(webPreviewStatus\(\)\)/);
   assert.doesNotMatch(button, /if \(!hasUpdater\) return null/);
   assert.match(button, /打开安装向导/);
+  assert.match(button, /const onToolbarAction = \(\) => \{[\s\S]*?setOpen\(true\);\s+void callUpdater\('check'\);/);
+  assert.match(button, /onClick=\{onToolbarAction\}/);
 });
 
 test('release scripts verify installer, blockmap, latest.yml, and GitHub assets', () => {

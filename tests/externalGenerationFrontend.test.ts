@@ -6,6 +6,7 @@ import {
   generateExternalVideo,
   generateExternalLlm,
 } from '../src/services/generation.ts';
+import { advancedProviderModelOptions, canvasImageProviders, imageProviderModelLabel, resolveAdvancedProviderSelection } from '../src/utils/advancedProviders.ts';
 
 function jsonResponse(body: any, status = 200) {
   return {
@@ -13,6 +14,9 @@ function jsonResponse(body: any, status = 200) {
     status,
     async json() {
       return body;
+    },
+    async text() {
+      return JSON.stringify(body);
     },
   } as any;
 }
@@ -45,6 +49,82 @@ test('generateExternalImage posts to external image route and returns normalized
     assert.equal(calls[0].body.model, 'flux-dev');
     assert.deepEqual(result.imageUrls, ['/files/output/external_1.png']);
     assert.deepEqual(result.remoteImageUrls, ['https://cdn.example.com/raw.png']);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test('saved CLI image selections route to the two native image endpoints', async () => {
+  const providers = canvasImageProviders([]);
+  const oldFetch = globalThis.fetch;
+  try {
+    for (const runtime of ['codex', 'doubao']) {
+      const providerId = `${runtime}-image-cli`;
+      const provider = providers.find((item) => item.id === providerId);
+      assert.ok(provider);
+      const saved = resolveAdvancedProviderSelection(providers, 'image', { providerId, providerSource: provider.protocol });
+      assert.equal(saved.available, true);
+      assert.equal(saved.providerModel, provider.imageModels?.[0]);
+      globalThis.fetch = async (url, init) => {
+        assert.equal(url, `/api/mcp/agent/cli/${runtime}/image`);
+        assert.equal(JSON.parse(String(init?.body)).canvasId, runtime === 'doubao' ? 'canvas-image-scope' : undefined);
+        return jsonResponse({ success: true, data: { imageUrls: [`/files/output/${runtime}.png`] } });
+      };
+      const result = await generateExternalImage({ providerId: saved.providerId, model: saved.providerModel, prompt: 'draw' }, 'canvas-image-scope');
+      assert.deepEqual(result.imageUrls, [`/files/output/${runtime}.png`]);
+    }
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test('Ark image selections expose both Seedream versions and retain a saved model', () => {
+  const oldModel = 'doubao-seedream-4-0-250828';
+  const model = 'doubao-seedream-5-5-261028';
+  const providers = canvasImageProviders([{ id: 'volcengine', protocol: 'volcengine', enabled: true, imageModels: [oldModel] }]);
+  const selection = { providerId: 'volcengine', providerSource: 'volcengine' } as const;
+  const active = resolveAdvancedProviderSelection(providers, 'image', selection);
+  assert.equal(active.providerModel, model);
+  assert.deepEqual(advancedProviderModelOptions(active.provider!, 'image').map(imageProviderModelLabel), ['Seedream 5.5', 'Seedream 4.0']);
+  assert.equal(resolveAdvancedProviderSelection(providers, 'image', { ...selection, providerModel: oldModel }).providerModel, oldModel);
+});
+
+test('Doubao CLI offers the skill on its existing signed-in image endpoint', async () => {
+  const providers = canvasImageProviders([]);
+  const provider = providers.find(({ id }) => id === 'doubao-image-cli')!;
+  assert.deepEqual(advancedProviderModelOptions(provider, 'image').map(imageProviderModelLabel), ['豆包内置生图', 'Seedream 5.5 技能']);
+  const saved = resolveAdvancedProviderSelection(providers, 'image', { providerId: provider.id, providerSource: 'doubao-cli', providerModel: 'seedream-55' });
+  assert.equal(saved.providerModel, 'seedream-55');
+  const oldFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => {
+      assert.equal(url, '/api/mcp/agent/cli/doubao/image');
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.model, 'seedream-55');
+      assert.equal(body.canvasId, 'canvas-skill-scope');
+      return jsonResponse({ success: true, data: { imageUrls: ['/files/output/skill.png'] } });
+    };
+    const result = await generateExternalImage({ providerId: saved.providerId, model: saved.providerModel, prompt: 'draw' }, 'canvas-skill-scope');
+    assert.deepEqual(result.imageUrls, ['/files/output/skill.png']);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test('CLI image requests explain a stale backend while preserving JSON generation errors', async () => {
+  const oldFetch = globalThis.fetch;
+  const request = () => generateExternalImage({ providerId: 'codex-image-cli', prompt: 'draw' });
+  try {
+    for (const status of [200, 404]) {
+      globalThis.fetch = async () => new Response('<!DOCTYPE html><title>Canvas</title>', { status });
+      await assert.rejects(request, /缺少Codex CLI 生图接口.*重启画布服务/);
+    }
+    globalThis.fetch = async () => jsonResponse({ success: false, code: 'cli_route_not_found' }, 404);
+    await assert.rejects(request, /重启画布服务/);
+    globalThis.fetch = async () => jsonResponse({ success: false, error: '请先在终端运行 codex login。' }, 401);
+    await assert.rejects(request, /codex login/);
+    globalThis.fetch = async () => new Response('<html>Gateway error</html>', { status: 502 });
+    await assert.rejects(request, /生图接口返回异常（HTTP 502）/);
   } finally {
     globalThis.fetch = oldFetch;
   }

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "hz-wireless-canvas": {
+      "command": "node",
+      "args": [
+        "D:\\软件更新版本\\tools\\mcp-canvas\\server.cjs"
+      ],
+      "env": {
+        "CANVAS_API_BASE_URL": "http://127.0.0.1:18766/api"
+      }
+    }
+  }
+}
+

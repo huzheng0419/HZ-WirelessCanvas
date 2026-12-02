@@ -6,6 +6,10 @@ import { isCanvasNodeDeleted } from '../../utils/deletedNodeRegistry';
 
 const offscreenPatchQueues = new Map<string, Promise<void>>();
 
+function patchHasChanges(currentData: Record<string, any>, patch: Record<string, any>) {
+  return Object.keys(patch).some((key) => !Object.is(currentData?.[key], patch[key]));
+}
+
 function enqueueOffscreenCanvasPatch(
   canvasId: string,
   nodeId: string,
@@ -16,33 +20,29 @@ function enqueueOffscreenCanvasPatch(
   const next = prev
     .catch(() => undefined)
     .then(async () => {
-      if (isCanvasNodeDeleted(canvasId, nodeId)) return;
-      const data = await api.getCanvasData(canvasId);
-      if (isCanvasNodeDeleted(canvasId, nodeId)) return;
-      let found = false;
-      const nodes = (Array.isArray(data.nodes) ? data.nodes : []).map((node: any) => {
-        if (node?.id !== nodeId) return node;
-        found = true;
-        return {
-          ...node,
-          data: {
-            ...(node.data || {}),
-            ...patch,
-          },
-        };
-      });
-      if (!found) return;
-      const payload = {
-        nodes,
-        edges: Array.isArray(data.edges) ? data.edges : [],
-        viewport: data.viewport || { x: 0, y: 0, zoom: 1 },
-      };
-      await api.saveCanvasData(canvasId, payload);
-      api.autoSaveCanvasData(canvasId, payload).catch((e) => {
-        console.warn('离屏画布自动保存到本地路径失败', e);
-      });
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (isCanvasNodeDeleted(canvasId, nodeId)) return;
+        const data = await api.getCanvasData(canvasId);
+        if (isCanvasNodeDeleted(canvasId, nodeId)) return;
+        const current = data.nodes.find((node) => node?.id === nodeId);
+        if (!current || !patchHasChanges(current.data || {}, patch)) return;
+        const nodes = data.nodes.map((node) => node === current
+          ? { ...node, data: { ...node.data, ...patch } }
+          : node);
+        try {
+          const saved = await api.saveCanvasData(canvasId, { ...data, nodes }, { revision: data.revision });
+          api.autoSaveCanvasData(canvasId, saved).catch((error) => {
+            console.warn('离屏画布自动保存到本地路径失败', error);
+          });
+          return;
+        } catch (error) {
+          if (!(error instanceof api.CanvasSaveConflictError) || attempt === 2) throw error;
+        }
+      }
     });
-  const queued = next.finally(() => {
+  const queued = next.catch((error) => {
+    console.error('离屏节点更新失败', error);
+  }).finally(() => {
     if (offscreenPatchQueues.get(key) === queued) {
       offscreenPatchQueues.delete(key);
     }
@@ -62,6 +62,7 @@ export function useUpdateNodeData(nodeId: string) {
 
   return useCallback(
     (patch: Record<string, any>) => {
+      if (!patch || typeof patch !== 'object' || Object.keys(patch).length === 0) return;
       const originCanvasId = originCanvasIdRef.current;
       const activeCanvasId = useCanvasStore.getState().activeId;
       const queueKey = originCanvasId ? `${originCanvasId}::${nodeId}` : '';
@@ -70,13 +71,17 @@ export function useUpdateNodeData(nodeId: string) {
         enqueueOffscreenCanvasPatch(originCanvasId, nodeId, patch);
         if (activeCanvasId !== originCanvasId) return;
       }
-      setNodes((nds) =>
-        nds.map((n) =>
-          n.id === nodeId
-            ? { ...n, data: { ...(n.data as any), ...patch } }
-            : n
-        )
-      );
+      setNodes((nds) => {
+        let changed = false;
+        const next = nds.map((n) => {
+          if (n.id !== nodeId) return n;
+          const currentData = ((n.data as any) || {}) as Record<string, any>;
+          if (!patchHasChanges(currentData, patch)) return n;
+          changed = true;
+          return { ...n, data: { ...currentData, ...patch } };
+        });
+        return changed ? next : nds;
+      });
     },
     [nodeId, setNodes]
   );

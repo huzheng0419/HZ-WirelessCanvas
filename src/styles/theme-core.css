@@ -128,6 +128,73 @@ html[data-theme-template] .t8-select option:disabled {
   color: var(--t8-text-main);
 }
 
+/* RH 节点内部的旧 Tailwind 色值统一映射到当前主题 token。 */
+.t8-runninghub-node {
+  --rh-node-accent: var(--t8-accent);
+  --rh-node-accent-hover: var(--t8-accent-hover);
+  --rh-node-accent-soft: color-mix(in srgb, var(--rh-node-accent) 14%, transparent);
+  --rh-node-accent-line: color-mix(in srgb, var(--rh-node-accent) 42%, transparent);
+}
+
+.t8-rh-node-border {
+  border-color: var(--t8-border) !important;
+}
+
+.t8-rh-accent-border {
+  border-color: var(--rh-node-accent) !important;
+}
+
+.t8-rh-accent-shadow {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--rh-node-accent) 18%, transparent) !important;
+}
+
+.t8-rh-accent-handle {
+  background: var(--rh-node-accent) !important;
+}
+
+.t8-rh-accent-subtle {
+  background: var(--rh-node-accent-soft) !important;
+  border-color: var(--rh-node-accent-line) !important;
+}
+
+.t8-rh-accent-text {
+  color: var(--rh-node-accent) !important;
+}
+
+.t8-rh-accent-button {
+  background: var(--rh-node-accent-soft) !important;
+  color: var(--rh-node-accent) !important;
+}
+
+.t8-runninghub-node [class~="text-white"],
+.t8-runninghub-node [class*="text-white/"],
+.t8-runninghub-node [class*="text-cyan"],
+.t8-runninghub-node [class*="text-violet"] {
+  color: var(--t8-text-main) !important;
+}
+
+.t8-runninghub-node [class*="text-cyan"],
+.t8-runninghub-node [class*="text-violet"] {
+  color: var(--rh-node-accent) !important;
+}
+
+.t8-runninghub-node [class*="border-white"],
+.t8-runninghub-node [class*="border-cyan"],
+.t8-runninghub-node [class*="border-violet"] {
+  border-color: var(--t8-border) !important;
+}
+
+.t8-runninghub-node [class*="border-cyan"],
+.t8-runninghub-node [class*="border-violet"] {
+  border-color: var(--rh-node-accent-line) !important;
+}
+
+.t8-runninghub-node [class*="bg-white/"],
+.t8-runninghub-node [class*="bg-cyan-"],
+.t8-runninghub-node [class*="bg-violet-"] {
+  background-color: var(--rh-node-accent-soft) !important;
+}
+
 html[data-theme-template] .react-flow__background {
   background-color: var(--t8-bg-canvas) !important;
 }

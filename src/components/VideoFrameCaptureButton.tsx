@@ -1,16 +1,25 @@
 import { useState, type MouseEvent } from 'react';
 import { Camera } from 'lucide-react';
 
-type CaptureMode = 'current' | 'first' | 'last';
+export type CaptureMode = 'current' | 'first' | 'last';
+
+export interface CapturedVideoFrame {
+  dataUrl: string;
+  filename: string;
+  mode: CaptureMode;
+}
 
 interface VideoFrameCaptureButtonProps {
   videoUrl: string;
   getCurrentVideo?: () => HTMLVideoElement | null;
+  fallbackToFirstFrame?: boolean;
   isDark: boolean;
   className?: string;
   buttonClassName?: string;
   menuAlign?: 'left' | 'right';
   onError?: (message: string) => void;
+  onCaptured?: (frame: CapturedVideoFrame) => void | Promise<void>;
+  showLabel?: boolean;
 }
 
 const LABEL_CAPTURE = '\u622a\u56fe';
@@ -50,7 +59,7 @@ function waitForEvent(target: EventTarget, eventName: string, timeoutMs = 12000)
   });
 }
 
-function drawVideoFrame(video: HTMLVideoElement, filename: string) {
+export function drawVideoFrame(video: HTMLVideoElement, filename: string) {
   const width = video.videoWidth;
   const height = video.videoHeight;
   if (!width || !height) throw new Error('Video frame is not ready');
@@ -67,9 +76,35 @@ function drawVideoFrame(video: HTMLVideoElement, filename: string) {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  return dataUrl;
 }
 
-async function captureSeekedFrame(videoUrl: string, mode: Exclude<CaptureMode, 'current'>) {
+export async function captureSeekedFrame(videoUrl: string, mode: Exclude<CaptureMode, 'current'>) {
+  const video = document.createElement('video');
+  video.crossOrigin = 'anonymous';
+  video.preload = 'auto';
+  video.muted = true;
+  video.playsInline = true;
+  video.src = videoUrl;
+  try {
+    await waitForEvent(video, 'loadedmetadata');
+    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const targetTime = mode === 'first' ? 0 : Math.max(0, duration - 0.08);
+    if (Math.abs(video.currentTime - targetTime) > 0.001) {
+      video.currentTime = targetTime;
+      await waitForEvent(video, 'seeked');
+    } else if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      await waitForEvent(video, 'loadeddata');
+    }
+    const filename = `${safeName(videoUrl)}-${mode === 'first' ? 'first-frame' : 'last-frame'}.png`;
+    return { dataUrl: drawVideoFrame(video, filename), filename };
+  } finally {
+    video.removeAttribute('src');
+    video.load();
+  }
+}
+
+export async function captureFrameAtTime(videoUrl: string, targetTime: number, label = 'frame') {
   const video = document.createElement('video');
   video.crossOrigin = 'anonymous';
   video.preload = 'auto';
@@ -78,26 +113,31 @@ async function captureSeekedFrame(videoUrl: string, mode: Exclude<CaptureMode, '
   video.src = videoUrl;
   await waitForEvent(video, 'loadedmetadata');
   const duration = Number.isFinite(video.duration) ? video.duration : 0;
-  const targetTime = mode === 'first' ? 0 : Math.max(0, duration - 0.08);
-  if (Math.abs(video.currentTime - targetTime) > 0.001) {
-    video.currentTime = targetTime;
+  const safeTime = Math.max(0, Math.min(targetTime, Math.max(0, duration - 0.01)));
+  if (Math.abs(video.currentTime - safeTime) > 0.001) {
+    video.currentTime = safeTime;
     await waitForEvent(video, 'seeked');
   } else if (!video.videoWidth) {
     await waitForEvent(video, 'loadeddata');
   }
-  drawVideoFrame(video, `${safeName(videoUrl)}-${mode === 'first' ? 'first-frame' : 'last-frame'}.png`);
+  const filename = `${safeName(videoUrl)}-${label}.png`;
+  const dataUrl = drawVideoFrame(video, filename);
   video.removeAttribute('src');
   video.load();
+  return { dataUrl, filename };
 }
 
 export default function VideoFrameCaptureButton({
   videoUrl,
   getCurrentVideo,
+  fallbackToFirstFrame = false,
   isDark,
   className = '',
   buttonClassName,
   menuAlign = 'right',
   onError,
+  onCaptured,
+  showLabel = true,
 }: VideoFrameCaptureButtonProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -113,10 +153,18 @@ export default function VideoFrameCaptureButton({
     try {
       if (mode === 'current') {
         const video = getCurrentVideo?.();
+        if (fallbackToFirstFrame && (!video?.videoWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA)) {
+          const frame = await captureSeekedFrame(videoUrl, 'first');
+          await onCaptured?.({ ...frame, mode: 'first' });
+          return;
+        }
         if (!video) throw new Error('Current video was not found');
-        drawVideoFrame(video, `${safeName(videoUrl)}-current-frame.png`);
+        const filename = `${safeName(videoUrl)}-current-frame.png`;
+        const dataUrl = drawVideoFrame(video, filename);
+        await onCaptured?.({ dataUrl, filename, mode });
       } else {
-        await captureSeekedFrame(videoUrl, mode);
+        const frame = await captureSeekedFrame(videoUrl, mode);
+        await onCaptured?.({ ...frame, mode });
       }
     } catch (error: any) {
       onError?.(error?.message || 'Screenshot failed');
@@ -143,7 +191,7 @@ export default function VideoFrameCaptureButton({
           setOpen((value) => !value);
         }}
       >
-        <Camera size={10} /> {LABEL_CAPTURE}
+        <Camera size={10} /> {showLabel ? LABEL_CAPTURE : null}
       </button>
       {open && (
         <div
@@ -168,6 +216,7 @@ export default function VideoFrameCaptureButton({
               key={mode}
               type="button"
               className="block w-full px-2 py-1 text-left hover:bg-cyan-400/12"
+              title={mode === 'current' && fallbackToFirstFrame ? '未播放时截取首帧' : undefined}
               onClick={(event) => {
                 stop(event);
                 void capture(mode);
@@ -176,6 +225,18 @@ export default function VideoFrameCaptureButton({
               {label}
             </button>
           ))}
+          {onCaptured && (
+            <button
+              type="button"
+              className="block w-full border-t border-white/10 px-2 py-1 text-left font-semibold text-cyan-300 hover:bg-cyan-400/12"
+              onClick={(event) => {
+                stop(event);
+                void capture('current');
+              }}
+            >
+              截帧到画布
+            </button>
+          )}
         </div>
       )}
     </div>

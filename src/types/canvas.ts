@@ -1,4 +1,4 @@
-﻿/**
+/**
  * T8-penguin-canvas 节点类型定义
  * 与 features.json 节点清单严格对齐(24 节点 + 4 已弃)
  */
@@ -9,7 +9,6 @@ export type NodeType =
   | 'text'
   | 'text-v2'
   | 'image'
-  | 'image-v3'
   | 'image-v4'
   | 'rh-angle-ctrl'
   | 'rh-angle-ctrl-v2'
@@ -17,6 +16,8 @@ export type NodeType =
   | 'video'
   | 'seedance'
   | 'seedance-2-5'
+  | 'cd-video'
+  | 'video-gen'
   | 'audio'
   | 'llm'
   | 'llm-script-breakdown'
@@ -62,6 +63,7 @@ export type NodeType =
   | 'relay'
   | 'remove-ai-watermark'
   | 'video-output'
+  | 'video-edit'
   // Toolbox (6)
   | 'cinematic'
   | 'video-motion'
@@ -111,9 +113,14 @@ export type AdvancedProviderProtocol =
   | 'openai-compatible'
   | 'modelscope'
   | 'volcengine'
+  | 'ctyun'
+  | 'ecloud'
   | 'xixiapi'
+  | 'aistarslab'
   | 'comfyui'
-  | 'jimeng-cli';
+  | 'jimeng-cli'
+  | 'codex-cli'
+  | 'doubao-cli';
 
 export interface AdvancedProviderConfig {
   id: string;
@@ -166,6 +173,16 @@ export interface AdvancedProviderConfig {
     useWsl?: boolean;
     wslDistro?: string;
     pollSeconds?: number;
+  };
+  ctyunOosConfig?: {
+    bucket?: string;
+    endpoint?: string;
+    region?: string;
+    accessKeyId?: string;
+    secretAccessKey?: string;
+    presign?: boolean;
+    hasAccessKeyId?: boolean;
+    hasSecretAccessKey?: boolean;
   };
 }
 

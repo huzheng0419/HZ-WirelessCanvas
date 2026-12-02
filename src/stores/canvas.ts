@@ -3,6 +3,7 @@ import type { CanvasListItem } from '../types/canvas';
 import * as api from '../services/api';
 import {
   readActiveCanvasId,
+  readCanvasIdFromUrl,
   resolveActiveCanvasId,
   writeActiveCanvasId,
 } from '../utils/activeCanvasStorage';
@@ -42,7 +43,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
         });
         return;
       }
-      const activeId = resolveActiveCanvasId(sorted, get().activeId, readActiveCanvasId());
+      const activeId = resolveActiveCanvasId(sorted, get().activeId, readActiveCanvasId(), readCanvasIdFromUrl());
       writeActiveCanvasId(activeId);
       set({
         canvases: sorted,

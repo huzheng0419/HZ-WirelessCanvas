@@ -13,10 +13,13 @@ import {
 } from 'lucide-react';
 import {
   BUILT_IN_THEME_TEMPLATES,
+  NEUMORPHISM_TEMPLATE_ID,
   getTemplateMode,
+  getVisibleBuiltInTemplates,
   resolveThemeTemplate,
 } from '../theme/defaultTemplates';
 import { getThemeContrastWarnings } from '../theme/validateTheme';
+import { useThemeUnlockStore } from '../stores/themeUnlock';
 import type {
   LegacyThemeStyle,
   ThemeMode,
@@ -76,6 +79,7 @@ const TEXT_FIELDS: Array<[keyof ThemeTokens, string]> = [
 const VISUAL_STYLE_OPTIONS = [
   { value: 'fluent', label: 'Fluent Glass' },
   { value: 'romantic-comic', label: '少女漫画风' },
+  { value: 'do-u-love-mi', label: 'DO U LOVE 咪' },
   { value: 'tech', label: '科技视觉' },
   { value: 'rh', label: 'RH 工作台' },
 ] as const;
@@ -142,6 +146,17 @@ function visualDefaultsFor(style: ThemeVisuals['style'], legacyStyle: LegacyThem
       headerMark: prev?.headerMark || '少女漫画',
     };
   }
+  if (style === 'do-u-love-mi') {
+    return {
+      ...fallbackVisuals(legacyStyle),
+      ...(prev || {}),
+      style,
+      iconPack: 'default',
+      canvasPattern: 'screentone',
+      nodeFrame: 'lace-panel',
+      headerMark: prev?.headerMark || 'DO U LOVE 咪',
+    };
+  }
   return {
     ...fallbackVisuals(legacyStyle),
     ...(prev || {}),
@@ -166,13 +181,13 @@ function fallbackMusic(legacyStyle: LegacyThemeStyle, visuals?: ThemeVisuals): T
       copyrightNote: 'Fluent style default synth loop; replace with licensed audio URL if needed.',
     };
   }
-  if (visualStyle === 'romantic-comic') {
+  if (visualStyle === 'romantic-comic' || visualStyle === 'do-u-love-mi') {
     return {
-      title: 'Petal Sparkle Loop',
+      title: visualStyle === 'do-u-love-mi' ? 'Orange Cat Pop' : 'Petal Sparkle Loop',
       preset: 'fluent-focus',
       source: 'synth',
       volume: 0.10,
-      bpm: 88,
+      bpm: visualStyle === 'do-u-love-mi' ? 92 : 88,
       copyrightNote: 'Soft built-in synth loop; replace with licensed audio URL if needed.',
     };
   }
@@ -293,7 +308,15 @@ export default function ThemeTemplateManager({ open, onClose }: ThemeTemplateMan
     saveCustomTemplate,
     deleteCustomTemplate,
   } = useThemeStore();
-  const allTemplates = useMemo(() => [...BUILT_IN_THEME_TEMPLATES, ...customTemplates], [customTemplates]);
+  const unlockStore = useThemeUnlockStore();
+  const visibleBuiltInTemplates = useMemo(
+    () => getVisibleBuiltInTemplates((id) => unlockStore.isUnlocked(id)),
+    [unlockStore],
+  );
+  const allTemplates = useMemo(
+    () => [...visibleBuiltInTemplates, ...customTemplates],
+    [visibleBuiltInTemplates, customTemplates],
+  );
   const activeTemplate = resolveThemeTemplate(templateId, customTemplates);
   const [mode, setMode] = useState<ThemeMode>(theme);
   const [selectedId, setSelectedId] = useState(activeTemplate.id);
@@ -406,7 +429,7 @@ export default function ThemeTemplateManager({ open, onClose }: ThemeTemplateMan
     setError('');
     try {
       await deleteCustomTemplate(editor.id);
-      setSelectedId(activeTemplate.id === editor.id ? BUILT_IN_THEME_TEMPLATES[1].id : activeTemplate.id);
+      setSelectedId(activeTemplate.id === editor.id ? (visibleBuiltInTemplates[0]?.id || NEUMORPHISM_TEMPLATE_ID) : activeTemplate.id);
       setMessage('主题已删除');
     } catch (e: any) {
       setError(e?.message || '删除失败');
@@ -466,8 +489,8 @@ export default function ThemeTemplateManager({ open, onClose }: ThemeTemplateMan
 
   return (
     <div
-      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 backdrop-blur-sm px-modal-mask"
-      style={{ zIndex: 10000 }}
+      className="fixed inset-0 z-[11000] flex items-center justify-center bg-black/60 backdrop-blur-sm px-modal-mask"
+      style={{ zIndex: 11000 }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -494,7 +517,7 @@ export default function ThemeTemplateManager({ open, onClose }: ThemeTemplateMan
         <div className="flex-1 min-h-0 grid grid-cols-[250px_1fr_310px]">
           <aside className="border-r p-3 overflow-y-auto" style={{ borderColor: 'var(--t8-border)' }}>
             <div className="text-[11px] font-bold mb-2" style={{ color: 'var(--t8-text-muted)' }}>内置模板</div>
-            {BUILT_IN_THEME_TEMPLATES.map((tpl) => (
+            {visibleBuiltInTemplates.map((tpl) => (
               <button
                 key={tpl.id}
                 className={`w-full text-left px-3 py-2 mb-2 t8-card ${selectedId === tpl.id ? 'ring-2' : ''}`}
@@ -568,7 +591,11 @@ export default function ThemeTemplateManager({ open, onClose }: ThemeTemplateMan
                     });
                   }}
                 >
-                  {VISUAL_STYLE_OPTIONS.map((item) => (
+                  {VISUAL_STYLE_OPTIONS.filter((item) => {
+                    // 门控主题未解锁时, 不暴露其视觉语言选项
+                    if (unlockStore.isGated(item.value)) return unlockStore.isUnlocked(item.value);
+                    return true;
+                  }).map((item) => (
                     <option key={item.value} value={item.value}>{item.label}</option>
                   ))}
                 </select>

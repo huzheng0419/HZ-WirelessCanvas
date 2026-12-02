@@ -4,6 +4,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('t8pc', {
   getInfo: () => ipcRenderer.invoke('t8pc:get-info'),
   openExternal: (url) => ipcRenderer.invoke('t8pc:open-external', url),
+  clipboard: {
+    readImage: () => ipcRenderer.invoke('t8pc:clipboard:read-image'),
+  },
   license: {
     getStatus: () => ipcRenderer.invoke('t8pc:license:status'),
     activate: (token) => ipcRenderer.invoke('t8pc:license:activate', token),

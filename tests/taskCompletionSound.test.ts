@@ -4,6 +4,7 @@ import {
   COMPLETION_SOUND_THROTTLE_MS,
   isCompletionSoundEligibleNodeType,
   nextCompletionSoundGateState,
+  primeTaskCompletionToneAudio,
   resolveCompletionSoundNodeType,
   shouldNotifyCompletionSoundForNodeType,
   shouldPlayCompletionSound,
@@ -50,4 +51,34 @@ test('task completion sound can resolve an eligible fallback node type for direc
   assert.equal(resolveCompletionSoundNodeType('video', 'image'), 'video');
   assert.equal(resolveCompletionSoundNodeType('runninghub', 'llm'), 'llm');
   assert.equal(resolveCompletionSoundNodeType(undefined, 'upload'), undefined);
+});
+
+test('idle audio warmup creates one shared device without resuming playback until submission', async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const devices: FakeAudioContext[] = [];
+  let resumes = 0;
+  class FakeAudioContext {
+    state = 'suspended';
+    constructor() { devices.push(this); }
+    async resume() { resumes += 1; this.state = 'running'; }
+  }
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { AudioContext: FakeAudioContext } });
+  try {
+    await primeTaskCompletionToneAudio({ resume: false });
+    await primeTaskCompletionToneAudio({ resume: false });
+    assert.equal(devices.length, 1);
+    assert.equal(resumes, 0);
+    await primeTaskCompletionToneAudio();
+    await primeTaskCompletionToneAudio();
+    assert.equal(devices.length, 1);
+    assert.equal(resumes, 1);
+    devices[0].state = 'closed';
+    await primeTaskCompletionToneAudio({ resume: false });
+    assert.equal(devices.length, 2);
+    assert.equal(resumes, 1);
+  } finally {
+    devices.forEach((device) => { device.state = 'closed'; });
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
 });

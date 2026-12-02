@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Handle, Position, useNodeConnections, useNodesData, type NodeProps } from '@xyflow/react';
 import { AlertCircle, Loader2, Workflow, Wallet, Sparkles, Square, Search, RefreshCw } from 'lucide-react';
 import { submitRh, queryRh, fetchRhAppInfo, uploadRhAsset } from '../../services/generation';
@@ -6,6 +6,7 @@ import { useUpdateNodeData } from './useUpdateNodeData';
 import { useHasAutoOutput } from './useHasAutoOutput';
 import { useRunTrigger } from '../../hooks/useRunTrigger';
 import { useUpstreamMaterials, type Material } from './useUpstreamMaterials';
+import { useExcludeUpstreamMaterial } from './useExcludeUpstreamMaterial';
 import { useOrderedMaterials } from './useOrderedMaterials';
 import MaterialPreviewSection from './MaterialPreviewSection';
 import MentionPromptInput from './MentionPromptInput';
@@ -17,7 +18,6 @@ import { useThemeStore } from '../../stores/theme';
 import { logBus } from '../../stores/logs';
 import {
   countExcludedMaterials,
-  excludeMaterialId,
   filterExcludedMaterials,
   normalizeExcludedMaterialIds,
 } from '../../utils/materialExclusion';
@@ -142,10 +142,25 @@ const RunningHubNode = ({ id, data, selected, type }: NodeProps) => {
   const useWallet = type === 'runninghub-wallet';
   const titleText = useWallet ? 'RH钱包应用' : 'RunningHub';
   const TitleIcon = useWallet ? Wallet : Workflow;
-  // 主调色：默认套 cyan 主调；wallet 套 violet（与节点表主色一致）
-  const accent = useWallet
-    ? { ring: 'border-violet-400', shadow: 'shadow-violet-500/20', dot: 'rgba(139,92,246,.2)', dotInk: '#c4b5fd', dotEdge: 'rgba(139,92,246,.45)', handle: '!bg-violet-400', subBg: 'border-violet-500/20 bg-violet-500/5', sub: 'text-violet-200/80', tag: 'text-violet-300/60 bg-violet-500/10', primary: 'bg-violet-500/20 hover:bg-violet-500/30 text-violet-200', spin: 'text-violet-200/80' }
-    : { ring: 'border-cyan-400', shadow: 'shadow-cyan-500/20', dot: 'rgba(6,182,212,.2)', dotInk: '#67e8f9', dotEdge: 'rgba(6,182,212,.45)', handle: '!bg-cyan-400', subBg: 'border-cyan-500/20 bg-cyan-500/5', sub: 'text-cyan-200/80', tag: 'text-cyan-300/60 bg-cyan-500/10', primary: 'bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200', spin: 'text-cyan-200/80' };
+  // 普通节点使用主题主色，钱包应用使用主题辅助色，避免固定 cyan / violet 脱离主题。
+  const accent = {
+    ring: 't8-rh-accent-border',
+    shadow: 't8-rh-accent-shadow',
+    dot: 'var(--rh-node-accent-soft)',
+    dotInk: 'var(--rh-node-accent)',
+    dotEdge: 'var(--rh-node-accent-line)',
+    handle: 't8-rh-accent-handle',
+    subBg: 't8-rh-accent-subtle',
+    sub: 't8-rh-accent-text',
+    primary: 't8-rh-accent-button',
+    spin: 't8-rh-accent-text',
+  };
+  const nodeThemeStyle = {
+    '--rh-node-accent': useWallet ? 'var(--t8-secondary)' : 'var(--t8-accent)',
+    '--rh-node-accent-hover': useWallet ? 'color-mix(in srgb, var(--t8-secondary) 82%, white 18%)' : 'var(--t8-accent-hover)',
+    '--rh-node-accent-soft': useWallet ? 'color-mix(in srgb, var(--t8-secondary) 14%, transparent)' : 'color-mix(in srgb, var(--t8-accent) 14%, transparent)',
+    '--rh-node-accent-line': useWallet ? 'color-mix(in srgb, var(--t8-secondary) 42%, transparent)' : 'color-mix(in srgb, var(--t8-accent) 42%, transparent)',
+  } as CSSProperties;
 
   const d = data as any;
   const webappId: string = d?.webappId || '';
@@ -196,6 +211,7 @@ const RunningHubNode = ({ id, data, selected, type }: NodeProps) => {
     () => filterExcludedMaterials(upstream.images, excludedMaterialIds),
     [upstream.images, excludedMaterialIds],
   );
+  const excludeUpstreamMaterial = useExcludeUpstreamMaterial(id, [...upstream.texts, ...upstream.images, ...upstream.videos, ...upstream.audios], excludedMaterialIds);
   const visibleUpstreamVideos = useMemo(
     () => filterExcludedMaterials(upstream.videos, excludedMaterialIds),
     [upstream.videos, excludedMaterialIds],
@@ -228,7 +244,7 @@ const RunningHubNode = ({ id, data, selected, type }: NodeProps) => {
   const handleExcludeUpstreamMaterial = (m: Material) => {
     if (m.origin !== 'upstream') return;
     update({
-      excludedMaterialIds: excludeMaterialId(excludedMaterialIds, m.id),
+      excludedMaterialIds: excludeUpstreamMaterial(m),
       materialOrder: materialOrder.filter((itemId) => itemId !== m.id),
     });
   };
@@ -640,7 +656,6 @@ const RunningHubNode = ({ id, data, selected, type }: NodeProps) => {
       const rawList = buildRawNodeInfoList(effectiveList, effectiveValues);
       // 提交前：把媒体类 url 转成 RH 内部 fileName
       const nodeInfoList = await resolveNodeInfoList(rawList);
-      console.log('[RH/submit] webappId=', webappId, 'nodeInfoList=', JSON.parse(JSON.stringify(nodeInfoList)));
       logBus.info(`提交任务 · webappId=${webappId} · ${nodeInfoList.length} 个字段${useWallet ? ' · 钱包模式' : ''}`, src);
       const r = await submitRh({
         webappId,
@@ -677,16 +692,18 @@ const RunningHubNode = ({ id, data, selected, type }: NodeProps) => {
 
   return (
     <div
-      className={`relative rounded-xl border-2 transition-all w-[340px] ${
-        selected ? `${accent.ring} shadow-2xl ${accent.shadow}` : 'border-white/15 hover:border-white/30'
+      className={`t8-runninghub-node relative rounded-xl border-2 transition-all w-[340px] ${
+        selected ? `${accent.ring} shadow-2xl ${accent.shadow}` : 't8-rh-node-border'
       }`}
       style={{
-        background: 'rgba(20,20,22,.92)',
+        ...nodeThemeStyle,
+        background: 'var(--t8-bg-node)',
+        color: 'var(--t8-text-main)',
         backdropFilter: 'blur(8px)',
       }}
     >
-      <Handle type="target" position={Position.Left} className={`${accent.handle} !border-0`} />
-      <Handle type="source" position={Position.Right} className={`${accent.handle} !border-0`} />
+      <Handle type="target" position={Position.Left} className="t8-rh-accent-handle !border-0" />
+      <Handle type="source" position={Position.Right} className="t8-rh-accent-handle !border-0" />
 
       <div className="flex items-center gap-2 px-3 py-2 border-b border-white/10">
         <div
@@ -780,7 +797,7 @@ const RunningHubNode = ({ id, data, selected, type }: NodeProps) => {
                             type="checkbox"
                             checked={!!cur.sourceFromUpstream}
                             onChange={(e) => setParam(k, { sourceFromUpstream: e.target.checked })}
-                            className="accent-cyan-400"
+                            style={{ accentColor: 'var(--rh-node-accent)' }}
                           />
                           从上游自动获取
                         </label>
@@ -875,7 +892,7 @@ const RunningHubNode = ({ id, data, selected, type }: NodeProps) => {
                                         setParam(k, { sourceFromUpstream: true });
                                       }
                                     }}
-                                    className="accent-cyan-400"
+                                    style={{ accentColor: 'var(--rh-node-accent)' }}
                                   />
                                   从上游文本获取
                                 </label>

@@ -417,7 +417,7 @@ const TextNodeV2 = ({ id, data, selected }: NodeProps) => {
           style={{
             width: CARD_W,
             height: CARD_H,
-            background: '#1f1f20',
+            background: 'var(--t8-bg-node)',
             boxShadow: '0 18px 48px rgba(0,0,0,.28)',
           }}
         >
@@ -430,13 +430,13 @@ const TextNodeV2 = ({ id, data, selected }: NodeProps) => {
                 placeholder="自己编写内容"
                 promptTemplateKind="image"
                 containerClassName="relative h-[180px]"
-                className="nodrag nopan nowheel h-full w-full resize-none bg-transparent text-[13px] leading-6 text-white outline-none placeholder:text-white/32"
+                className="nodrag nopan nowheel h-full w-full resize-none bg-transparent text-[13px] leading-6 text-[var(--t8-text-main)] outline-none placeholder:text-[var(--t8-text-dim)]"
                 onPointerDown={stopCanvasEvent}
                 onMouseDown={stopCanvasEvent}
               />
             ) : (
               <div className="pt-2">
-                <div className="mb-6 text-[12px] text-white/32">尝试：</div>
+                <div className="mb-6 text-[12px] text-[var(--t8-text-dim)]">尝试：</div>
                 <div className="space-y-5">
                   {quickActions.map((action) => {
                     const Icon = action.icon;
@@ -447,7 +447,7 @@ const TextNodeV2 = ({ id, data, selected }: NodeProps) => {
                         onClick={() => onQuickAction(action.key)}
                         onPointerDown={stopCanvasEvent}
                         onMouseDown={stopCanvasEvent}
-                        className="nodrag nopan flex w-full items-center gap-4 text-left text-[13px] font-semibold text-white/52 transition hover:text-white"
+                        className="nodrag nopan flex w-full items-center gap-4 text-left text-[13px] font-semibold text-[var(--t8-text-muted)] transition hover:text-[var(--t8-text-main)]"
                       >
                         <Icon size={14} />
                         <span>{action.label}</span>

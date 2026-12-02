@@ -1,6 +1,6 @@
 export type ThemeMode = 'dark' | 'light';
 export type LegacyThemeStyle = 'tech';
-export type ThemeVisualStyle = 'tech' | 'rh' | 'fluent' | 'romantic-comic' | 'neumorphism';
+export type ThemeVisualStyle = 'tech' | 'rh' | 'fluent' | 'romantic-comic' | 'do-u-love-mi' | 'neumorphism';
 export type ThemeIntensity = 'subtle' | 'medium' | 'strong';
 export type ThemeMusicPreset = 'tech-pulse' | 'rh-pulse' | 'fluent-focus' | 'soft-drift';
 export type ThemeMusicSource = 'synth' | 'url' | 'upload';

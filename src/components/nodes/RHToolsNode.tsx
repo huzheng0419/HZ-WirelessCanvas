@@ -32,6 +32,7 @@ import { useUpdateNodeData } from './useUpdateNodeData';
 import { useHasAutoOutput } from './useHasAutoOutput';
 import { useRunTrigger } from '../../hooks/useRunTrigger';
 import { useUpstreamMaterials, type Material } from './useUpstreamMaterials';
+import { useExcludeUpstreamMaterial } from './useExcludeUpstreamMaterial';
 import { useOrderedMaterials } from './useOrderedMaterials';
 import MaterialPreviewSection from './MaterialPreviewSection';
 import MentionPromptInput from './MentionPromptInput';
@@ -45,7 +46,6 @@ import { logBus } from '../../stores/logs';
 import { fuzzyMatch } from '../../utils/pinyinMatch';
 import {
   countExcludedMaterials,
-  excludeMaterialId,
   filterExcludedMaterials,
   normalizeExcludedMaterialIds,
 } from '../../utils/materialExclusion';
@@ -164,16 +164,17 @@ const RHToolsNode = ({ id, data, selected }: NodeProps) => {
   const paramMentions: Record<string, MediaMention[]> =
     d?.paramMentions && typeof d.paramMentions === 'object' ? d.paramMentions : {};
 
-  // 主题色（青调 cyan，与 RunningHubNode 一致）—— v1.2.10.2 修复某些主题下紫色面板过于伤眼问题
-  const accent = (isLight ? 'rgb(8, 145, 178)' : 'rgb(34, 211, 238)'); // cyan-600 / cyan-400
-  const accentSoft = (isLight ? 'rgba(8, 145, 178, 0.10)' : 'rgba(34, 211, 238, 0.12)');
-  const ringColor = (isLight ? 'rgba(8,145,178,0.30)' : 'rgba(34,211,238,0.45)');
-  const bg = isLight ? '#ffffff' : '#1c1c1e';
-  const surface = isLight ? '#f3f4f6' : '#2c2c2e';
-  const surfaceHover = isLight ? '#e5e7eb' : '#3a3a3c';
-  const text = isLight ? '#1c1c1e' : '#e5e5e7';
-  const subText = isLight ? '#6b7280' : '#9ca3af';
-  const border = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)';
+  // 使用当前主题 token，避免 RH 超市在不同主题下仍固定为 cyan / 黑白配色。
+  const accent = 'var(--t8-accent)';
+  const accentHover = 'var(--t8-accent-hover)';
+  const accentSoft = 'color-mix(in srgb, var(--t8-accent) 14%, transparent)';
+  const ringColor = 'color-mix(in srgb, var(--t8-accent) 42%, transparent)';
+  const bg = 'var(--t8-bg-node)';
+  const surface = 'var(--t8-bg-panel-elevated)';
+  const surfaceHover = 'var(--t8-bg-panel-muted)';
+  const text = 'var(--t8-text-main)';
+  const subText = 'var(--t8-text-muted)';
+  const border = 'var(--t8-border)';
 
   // 节点尺寸（持久化到 data.size，避免每次渲染重置）
   const initialSize = (d?.size && typeof d.size.w === 'number') ? d.size : { w: 320, h: 440 };
@@ -239,6 +240,7 @@ const RHToolsNode = ({ id, data, selected }: NodeProps) => {
     () => filterExcludedMaterials(upstream.images, excludedMaterialIds),
     [upstream.images, excludedMaterialIds],
   );
+  const excludeUpstreamMaterial = useExcludeUpstreamMaterial(id, [...upstream.texts, ...upstream.images, ...upstream.videos, ...upstream.audios], excludedMaterialIds);
   const visibleUpstreamVideos = useMemo(
     () => filterExcludedMaterials(upstream.videos, excludedMaterialIds),
     [upstream.videos, excludedMaterialIds],
@@ -268,7 +270,7 @@ const RHToolsNode = ({ id, data, selected }: NodeProps) => {
   const handleExcludeUpstreamMaterial = (m: Material) => {
     if (m.origin !== 'upstream') return;
     update({
-      excludedMaterialIds: excludeMaterialId(excludedMaterialIds, m.id),
+      excludedMaterialIds: excludeUpstreamMaterial(m),
       materialOrder: materialOrder.filter((itemId) => itemId !== m.id),
     });
   };
@@ -776,8 +778,8 @@ const RHToolsNode = ({ id, data, selected }: NodeProps) => {
         }}
       >
         {/* Handle 必须在最外层、最先渲染，加 zIndex 保证悬浮在最上层 */}
-        <Handle type="target" position={Position.Left} className="!bg-cyan-400 !border-0" style={handleStyle} />
-        <Handle type="source" position={Position.Right} className="!bg-cyan-400 !border-0" style={handleStyle} />
+        <Handle type="target" position={Position.Left} className="!border-0" style={{ ...handleStyle, background: 'var(--t8-secondary)' }} />
+        <Handle type="source" position={Position.Right} className="!border-0" style={{ ...handleStyle, background: accent }} />
 
         <ResizableCorners
           selected={selected}
@@ -1121,7 +1123,7 @@ const RHToolsNode = ({ id, data, selected }: NodeProps) => {
               onMouseDown={(e) => e.stopPropagation()}
               className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded text-xs font-medium nodrag"
               style={{ background: accentSoft, color: accent, border: `1px solid ${ringColor}` }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = (isLight ? 'rgba(8,145,178,0.20)' : 'rgba(34,211,238,0.25)'))}
+              onMouseEnter={(e) => (e.currentTarget.style.background = accentHover)}
               onMouseLeave={(e) => (e.currentTarget.style.background = accentSoft)}
             >
               <Sparkles size={12} /> 运行应用
@@ -1189,8 +1191,8 @@ const RHToolsNode = ({ id, data, selected }: NodeProps) => {
       }}
     >
       {/* Handle 在最外层最前面，提供高 z-index */}
-      <Handle type="target" position={Position.Left} className="!bg-cyan-400 !border-0" style={handleStyle} />
-      <Handle type="source" position={Position.Right} className="!bg-cyan-400 !border-0" style={handleStyle} />
+      <Handle type="target" position={Position.Left} className="!border-0" style={{ ...handleStyle, background: 'var(--t8-secondary)' }} />
+      <Handle type="source" position={Position.Right} className="!border-0" style={{ ...handleStyle, background: accent }} />
 
       <ResizableCorners
         selected={selected}
@@ -1294,7 +1296,7 @@ const RHToolsNode = ({ id, data, selected }: NodeProps) => {
             onClick={() => importInputRef.current?.click()}
             onMouseDown={(e) => e.stopPropagation()}
             className="flex-1 py-1.5 rounded text-xs nodrag flex items-center justify-center gap-1"
-            style={{ background: accent, color: '#fff', border: `1px solid ${accent}` }}
+            style={{ background: accent, color: 'var(--t8-accent-text)', border: `1px solid ${accent}` }}
             title="导入 RH 超市 JSON，会先提示确认"
           >
             <Upload size={11} /> 导入
@@ -1315,7 +1317,7 @@ const RHToolsNode = ({ id, data, selected }: NodeProps) => {
               title={transferMsg}
               style={{
                 background: surface,
-                color: transferMsg.includes('失败') ? '#ef4444' : accent,
+                color: transferMsg.includes('失败') ? 'var(--t8-danger)' : accent,
                 border: `1px solid ${border}`,
               }}
             >
@@ -1339,7 +1341,7 @@ const RHToolsNode = ({ id, data, selected }: NodeProps) => {
                   className="px-2 py-0.5 rounded-full text-[11px] whitespace-nowrap nodrag"
                   style={{
                     background: active ? accent : surface,
-                    color: active ? '#fff' : subText,
+                    color: active ? 'var(--t8-accent-text)' : subText,
                     border: `1px solid ${active ? accent : border}`,
                   }}
                 >
@@ -1396,7 +1398,7 @@ const RHToolsNode = ({ id, data, selected }: NodeProps) => {
                     className="rounded text-xs px-2 py-1.5 text-center truncate nodrag"
                     style={{
                       background: isHover ? accent : surface,
-                      color: isHover ? '#fff' : text,
+                      color: isHover ? 'var(--t8-accent-text)' : text,
                       border: `1px solid ${isHover ? accent : border}`,
                       transition: 'background 0.15s',
                     }}

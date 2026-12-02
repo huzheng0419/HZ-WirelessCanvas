@@ -18,6 +18,26 @@ function jsonResponse(body: any, status = 200) {
   };
 }
 
+test('OpenAI compatible chat extracts newer response text shapes', () => {
+  assert.equal(
+    openaiCompatible.extractChatText({
+      output: [
+        { type: 'reasoning', content: [] },
+        { type: 'message', content: [{ type: 'output_text', text: 'responses text' }] },
+      ],
+    }),
+    'responses text',
+  );
+  assert.equal(
+    openaiCompatible.extractChatText({ candidates: [{ content: { parts: [{ text: 'gemini text' }] } }] }),
+    'gemini text',
+  );
+  assert.equal(
+    openaiCompatible.extractChatText({ choices: [{ message: { reasoning_content: 'reasoning fallback' } }] }),
+    'reasoning fallback',
+  );
+});
+
 test('OpenAI compatible chat posts to chat/completions and normalizes assistant text', async () => {
   const calls: any[] = [];
   const provider = {
@@ -144,6 +164,10 @@ test('OpenAI compatible video generation posts to video endpoint and normalizes 
     images: ['data:image/png;base64,AAA'],
   }, {
     fetchImpl: async (url: string, init: any) => {
+      // 模拟仅支持复数路径的旧供应商，验证候选地址回退仍然有效。
+      if (url === 'https://api.example.com/v1/video/generations') {
+        return jsonResponse({ message: 'not found' }, 404);
+      }
       calls.push({ url, init, body: JSON.parse(init.body) });
       return jsonResponse({
         data: {

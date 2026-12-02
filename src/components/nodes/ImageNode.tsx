@@ -2,10 +2,13 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react';
 import { AlertCircle, Image as ImageIcon, Loader2, Plus, Sparkles, X } from 'lucide-react';
 import { useUpstreamMaterials, type Material } from './useUpstreamMaterials';
+import { useExcludeUpstreamMaterial } from './useExcludeUpstreamMaterial';
 import { useOrderedMaterials } from './useOrderedMaterials';
+import { mergeImageReferences } from '../../utils/mergeImageReferences';
 import MaterialPreviewSection from './MaterialPreviewSection';
 import MentionPromptInput from './MentionPromptInput';
 import SmartImage from '../SmartImage';
+import ImageHoverPreview from '../ImageHoverPreview';
 import PromptTextarea from '../PromptTextarea';
 import { resolveMediaMentions, selectMentionedMaterials, type MediaMention } from './mediaMentions';
 import {
@@ -37,8 +40,10 @@ import {
   type MjSpeed,
 } from '../../services/generation';
 import { useUpdateNodeData } from './useUpdateNodeData';
+import { rememberNodeRatio } from '../../utils/nodeSourceMemory';
 import { useHasAutoOutput } from './useHasAutoOutput';
 import { useRunTrigger } from '../../hooks/useRunTrigger';
+import { useCaptureImageGenerationCanvasId } from '../../hooks/useImageGenerationCanvas';
 import { useThemeStore } from '../../stores/theme';
 import { logBus } from '../../stores/logs';
 import { useDragMaterialStore, type MaterialPayload } from '../../stores/dragMaterial';
@@ -47,9 +52,10 @@ import { taskCompletionSound } from '../../stores/taskCompletionSound';
 import { useApiKeysStore } from '../../stores/apiKeys';
 import {
   advancedProviderModelOptions,
-  advancedProvidersForNode,
+  canvasImageProviders,
   distributeModelscopeLoraWeights,
   externalImageSizeFor,
+  imageProviderModelLabel,
   MAX_MODELSCOPE_NODE_LORAS,
   MODELSCOPE_LORA_TOTAL_WEIGHT,
   modelscopeLoraWeightTotal,
@@ -58,11 +64,11 @@ import {
   normalizeModelscopeLoraWeightsTotal,
   normalizeModelscopeSelectedLoras,
   resolveAdvancedProviderSelection,
+  SEEDREAM_55_MODEL,
   type ModelscopeSelectedLora,
 } from '../../utils/advancedProviders';
 import {
   countExcludedMaterials,
-  excludeMaterialId,
   filterExcludedMaterials,
   normalizeExcludedMaterialIds,
 } from '../../utils/materialExclusion';
@@ -124,6 +130,7 @@ const comfyImageSourceIndex = (source: string) => {
 
 const ImageNode = ({ id, data, selected }: NodeProps) => {
   const update = useUpdateNodeData(id);
+  const captureImageGenerationCanvasId = useCaptureImageGenerationCanvasId();
   const hasAutoOutput = useHasAutoOutput(id);
   const { getEdges, getNodes } = useReactFlow();
   const { style, theme } = useThemeStore();
@@ -142,16 +149,16 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
   const modelDef = useMemo(() => IMAGE_MODELS.find((m) => m.id === model) || IMAGE_MODELS[0], [model]);
   const advancedProviders = useApiKeysStore((s) => s.settings.advancedProviders);
   const imageAdvancedProviders = useMemo(
-    () => advancedProvidersForNode(advancedProviders, 'image'),
+    () => canvasImageProviders(advancedProviders),
     [advancedProviders],
   );
   const providerSelection = useMemo(
-    () => resolveAdvancedProviderSelection(advancedProviders, 'image', {
+    () => resolveAdvancedProviderSelection(imageAdvancedProviders, 'image', {
       providerSource: d?.providerSource,
       providerId: d?.providerId,
       providerModel: d?.providerModel,
     }),
-    [advancedProviders, d?.providerSource, d?.providerId, d?.providerModel],
+    [imageAdvancedProviders, d?.providerSource, d?.providerId, d?.providerModel],
   );
   const isExternalSelected = providerSelection.available && providerSelection.providerSource !== 'zhenzhen';
   const savedExternalMissing = !!d?.providerSource && d.providerSource !== 'zhenzhen' && !providerSelection.available;
@@ -390,6 +397,7 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
     () => filterExcludedMaterials(upstream.images, excludedMaterialIds),
     [upstream.images, excludedMaterialIds],
   );
+  const excludeUpstreamMaterial = useExcludeUpstreamMaterial(id, [...upstream.images, ...upstream.texts], excludedMaterialIds);
   const visibleUpstreamTexts = useMemo(
     () => filterExcludedMaterials(upstream.texts, excludedMaterialIds),
     [upstream.texts, excludedMaterialIds],
@@ -398,6 +406,7 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
     () => countExcludedMaterials(excludedMaterialIds, [...upstream.images, ...upstream.texts]),
     [excludedMaterialIds, upstream.images, upstream.texts],
   );
+
   const localImageMaterials: Material[] = useMemo(
     () =>
       refImages.map((url, i) => ({
@@ -411,7 +420,7 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
     [refImages, id],
   );
   const allImagesUnordered = useMemo(
-    () => [...localImageMaterials, ...visibleUpstreamImages],
+    () => mergeImageReferences(localImageMaterials, visibleUpstreamImages),
     [localImageMaterials, visibleUpstreamImages],
   );
   const materialOrder: string[] = Array.isArray(d?.materialOrder) ? d.materialOrder : [];
@@ -429,7 +438,8 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
   const handleExcludeUpstreamMaterial = (m: Material) => {
     if (m.origin !== 'upstream') return;
     update({
-      excludedMaterialIds: excludeMaterialId(excludedMaterialIds, m.id),
+      referenceImages: refImages.filter((u) => u !== m.url),
+      excludedMaterialIds: excludeUpstreamMaterial(m),
       materialOrder: materialOrder.filter((itemId) => itemId !== m.id),
     });
   };
@@ -522,6 +532,11 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
   };
 
   const handleGenerate = async () => {
+    const canvasId = captureImageGenerationCanvasId();
+    if (isExternalSelected && providerSelection.provider?.protocol === 'doubao-cli' && !canvasId) {
+      setError('当前画布尚未加载，加载完成后再提交豆包 CLI 生图。');
+      return;
+    }
     setError(null);
     const { prompt: upstreamPrompt, images: upstreamImages } = collectUpstream();
     const selectedMentionMaterials = selectMentionedMaterials(mentionMaterials, promptMentions, maxRefs, ['image']);
@@ -553,13 +568,19 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
       if (isExternalSelected && providerSelection.provider) {
         const providerModel = externalProviderModel;
         if (!providerModel) throw new Error('扩展平台未配置可用图像模型');
-        let size = externalImageSizeFor(aspectRatio, sizeLevel);
+        const isImageCli = providerSelection.provider.protocol === 'codex-cli' || providerSelection.provider.protocol === 'doubao-cli';
+        const isSeedream55 = providerSelection.provider.protocol === 'volcengine' && providerModel === SEEDREAM_55_MODEL;
+        let size = externalImageSizeFor(aspectRatio, isSeedream55 && sizeLevel === '4K' ? '2K' : sizeLevel);
         if (isComfyExternal && comfyWorkflow) {
           const width = comfyNumberForSource('width', 1024);
           const height = comfyNumberForSource('height', 1024);
           if (width > 0 && height > 0) size = `${Math.round(width)}x${Math.round(height)}`;
         }
         const externalProviderParams = { ...(d?.providerParams || {}) };
+        if (providerSelection.provider.protocol === 'aistarslab' || isImageCli) {
+          externalProviderParams.sizeLevel = sizeLevel;
+          externalProviderParams.aspectRatio = aspectRatio;
+        }
         let loraLog = '';
         if (isModelScopeExternal && modelscopeLoraEnabled) {
           if (!selectedModelscopeLoras.length) throw new Error('当前 ModelScope 模型没有可用 LoRA，请先在 API 设置中绑定。');
@@ -599,9 +620,9 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
           images: allRefs,
           negativePrompt: externalNegativePrompt || undefined,
           negative: externalNegativePrompt || undefined,
-          n: Math.max(1, Math.min(4, Number(d?.providerParams?.n || 1))),
+          n: isImageCli || isSeedream55 ? 1 : Math.max(1, Math.min(4, Number(d?.providerParams?.n || 1))),
           providerParams: externalProviderParams,
-        });
+        }, canvasId);
         const urls = res.imageUrls || [];
         if (!urls.length) throw new Error('扩展平台完成但未返回图片');
         update({
@@ -1058,11 +1079,13 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
                     <select
                       value={externalProviderModel}
                       onChange={(e) => update({ providerModel: e.target.value, ...clearModelscopeLoraParams() })}
+                      disabled={externalModelOptions.length < 2}
+                      title={externalProviderModel ? imageProviderModelLabel(externalProviderModel) : '无可用模型'}
                       style={{ background: '#18181b', color: '#ffffff' }}
                       className="w-full rounded border border-white/10 px-2 py-1 text-xs outline-none focus:border-white/30"
                     >
                       {externalModelOptions.map((m) => (
-                        <option key={m} value={m} style={{ background: '#18181b', color: '#ffffff' }}>{m}</option>
+                        <option key={m} value={m} style={{ background: '#18181b', color: '#ffffff' }}>{imageProviderModelLabel(m)}</option>
                       ))}
                     </select>
                   </div>
@@ -1365,6 +1388,7 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
                         isDark={isDark}
                         isPixel={isPixel}
                         groups={comfyImageInputFields.length > 0 ? ['text', 'image'] : ['text']}
+                        showImageNames
                         title="ComfyUI 输入素材 · 上游+本地"
                         imageUploadAction={
                           comfyImageInputFields.length > 0 && refImages.length < maxRefs
@@ -1443,7 +1467,11 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
               <label className="text-[10px] text-white/50 block mb-1">比例</label>
               <select
                 value={aspectRatio}
-                onChange={(e) => update({ aspectRatio: e.target.value })}
+                onChange={(e) => {
+                  const aspectRatio = e.target.value;
+                  update({ aspectRatio });
+                  rememberNodeRatio('image', aspectRatio);
+                }}
                 style={{ background: '#18181b', color: '#ffffff' }}
                 className="w-full rounded border border-white/10 px-2 py-1 text-xs outline-none focus:border-white/30"
               >
@@ -1723,7 +1751,11 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
                 <label className="text-[10px] text-white/50 block mb-1">比例</label>
                 <select
                   value={mjAr}
-                  onChange={(e) => update({ mjAr: e.target.value })}
+                  onChange={(e) => {
+                    const mjAr = e.target.value;
+                    update({ mjAr });
+                    rememberNodeRatio('image', mjAr);
+                  }}
                   style={{ background: '#18181b', color: '#ffffff' }}
                   className="w-full rounded border border-white/10 px-2 py-1 text-xs outline-none focus:border-white/30"
                 >
@@ -1851,8 +1883,10 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
               <label className="text-[10px] text-white/50 block mb-1">--sref 风格参考 · {mjSrefImages.length}/{MJ_REF_MAX}</label>
               <div className="flex flex-wrap gap-1.5">
                 {mjSrefImages.map((url, i) => (
-                  <div key={i} className="relative w-12 h-12 rounded overflow-hidden border border-purple-300/30">
+                  <div key={i} className="group/mj-reference relative w-12 h-12 rounded overflow-hidden border border-purple-300/30">
                     <SmartImage src={url} alt={`sref-${i}`} className="w-full h-full object-cover" thumbSize={160} />
+                    <ImageHoverPreview src={url} alt={`风格参考图 ${i + 1}`} iconSize={10}
+                      buttonClassName="absolute left-0.5 bottom-0.5 z-10 h-4 w-4 min-w-4 rounded-sm p-0 opacity-0 transition group-hover/mj-reference:opacity-100 focus:opacity-100" />
                     <button
                       onClick={() => removeMjRef('sref', i)}
                       className="absolute top-0 right-0 w-4 h-4 bg-red-500/80 hover:bg-red-500 flex items-center justify-center rounded-bl"
@@ -1878,8 +1912,10 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
               <label className="text-[10px] text-white/50 block mb-1">--oref 角色参考 · {mjOrefImages.length}/{MJ_REF_MAX}</label>
               <div className="flex flex-wrap gap-1.5">
                 {mjOrefImages.map((url, i) => (
-                  <div key={i} className="relative w-12 h-12 rounded overflow-hidden border border-purple-300/30">
+                  <div key={i} className="group/mj-reference relative w-12 h-12 rounded overflow-hidden border border-purple-300/30">
                     <SmartImage src={url} alt={`oref-${i}`} className="w-full h-full object-cover" thumbSize={160} />
+                    <ImageHoverPreview src={url} alt={`角色参考图 ${i + 1}`} iconSize={10}
+                      buttonClassName="absolute left-0.5 bottom-0.5 z-10 h-4 w-4 min-w-4 rounded-sm p-0 opacity-0 transition group-hover/mj-reference:opacity-100 focus:opacity-100" />
                     <button
                       onClick={() => removeMjRef('oref', i)}
                       className="absolute top-0 right-0 w-4 h-4 bg-red-500/80 hover:bg-red-500 flex items-center justify-center rounded-bl"
@@ -1918,6 +1954,7 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
             isDark={isDark}
             isPixel={isPixel}
             groups={['text', 'image']}
+            showImageNames
             title={isMj ? '主参考图 · 上游+本地' : '参考图 · 上游+本地'}
             imageUploadAction={
               refImages.length < maxRefs

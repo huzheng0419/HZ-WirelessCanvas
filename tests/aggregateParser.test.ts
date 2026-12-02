@@ -18,7 +18,6 @@ test('aggregate parser node is registered in toolbox with media ports', () => {
   const types = read('src/types/canvas.ts');
   const canvas = read('src/components/Canvas.tsx');
   const placement = read('src/utils/nodePlacement.ts');
-  const actionBar = read('src/components/NodeActionBar.tsx');
   const loop = read('src/components/nodes/LoopNode.tsx');
 
   assert.match(registry, /type:\s*'aggregate-parser'[\s\S]*label:\s*'聚合解析'[\s\S]*category:\s*'toolbox'/);
@@ -30,7 +29,6 @@ test('aggregate parser node is registered in toolbox with media ports', () => {
   assert.match(canvas, /'aggregate-parser':\s*\{[\s\S]*aggregateParserModeUserSet:\s*false/);
   assert.match(canvas, /'aggregate-parser':\s*\{[\s\S]*aggregateParserAcceptedCompliance:\s*false/);
   assert.match(canvas, /'cinematic',\s*'video-motion',\s*'multi-angle-visual',\s*'pose-master',\s*'aggregate-parser'/);
-  assert.match(actionBar, /'pose-master',\s*'aggregate-parser'/);
   assert.match(loop, /'aggregate-parser'/);
   assert.match(placement, /'aggregate-parser':\s*\{\s*w:\s*620,\s*h:\s*680\s*\}/);
 });

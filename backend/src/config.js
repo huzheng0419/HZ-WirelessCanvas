@@ -26,7 +26,7 @@ const config = {
   // 服务器
 HOST: process.env.HOST || '0.0.0.0',
   PORT: process.env.PORT || 18766, // 注意:与主项目 18765 错开
-  APP_VERSION: '2.1.4',
+  APP_VERSION: '2.1.41',
   NODE_ENV: process.env.NODE_ENV || (IS_PACKAGED ? 'production' : 'development'),
   IS_PACKAGED,
 
@@ -47,6 +47,8 @@ HOST: process.env.HOST || '0.0.0.0',
   // v1.2.10+ RH 工具节点专用数据（与 rh_apps.json 完全分开）
   RH_TOOL_CATEGORIES_FILE: path.join(DATA_ROOT, 'data', 'rh_tool_categories.json'),
   RH_TOOL_APPS_FILE: path.join(DATA_ROOT, 'data', 'rh_tool_apps.json'),
+  // 导演台正式项目：剧本、资产、Prompt 对话、分镜版本与画布映射均保存于此。
+  DIRECTOR_PROJECTS_DIR: path.join(DATA_ROOT, 'data', 'director-projects'),
   // 前端静态产物目录(打包后由 Express 同进程托管)
   FRONTEND_DIST: process.env.T8PC_FRONTEND_DIST || (IS_PACKAGED ? '' : path.join(PROJECT_DIR, 'dist')),
 
@@ -72,16 +74,21 @@ HOST: process.env.HOST || '0.0.0.0',
   // v1.3.4: 资源库默认路径。资源文件与 resource_library.json 元数据均保存在此路径,
   //   用户更换版本后只要设置同一路径即可继续读取资源库。
   DEFAULT_RESOURCE_LIBRARY_DIR,
-  // v1.3.6: 主题模板目录。自定义模板 JSON 保存在这里，内置模板仍打包在前端代码里。
+  // 主题模板目录。自定义模板 JSON 保存在这里，内置模板仍打包在前端代码里。
   DEFAULT_THEME_TEMPLATE_DIR,
+  // 内置主题解锁状态持久化文件（与 settings.json 分开，避免被设置逻辑覆盖）。
+  THEME_UNLOCK_FILE: path.join(DATA_ROOT, 'data', 'theme_unlock.json'),
   // 本地 Eagle API 默认地址。仅允许本机地址，避免桌面端变成远端请求代理。
   DEFAULT_EAGLE_API_BASE: 'http://127.0.0.1:41595',
+  // 内置主题定时解锁：应用运行累计达到阈值后永久解锁该内置主题（默认 10 分钟）。
+  THEME_UNLOCK_THRESHOLD_SECONDS: 10 * 60,
+  GATED_THEME_IDS: ['do-u-love-mi'],
   // 用于旧版本配置迁移：Windows 继续沿用 D:\zhenzhen，非 Windows 遇到旧硬编码默认值时迁移到用户目录。
   LEGACY_WINDOWS_DEFAULT_ROOT,
 };
 
 // 提前创建打包后的数据目录(避免首次启动报错)
-for (const dir of [config.DATA_DIR, config.INPUT_DIR, config.OUTPUT_DIR, config.THUMBNAILS_DIR]) {
+for (const dir of [config.DATA_DIR, config.INPUT_DIR, config.OUTPUT_DIR, config.THUMBNAILS_DIR, config.DIRECTOR_PROJECTS_DIR]) {
   try { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
 }
 

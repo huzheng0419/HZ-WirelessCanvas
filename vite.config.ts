@@ -6,6 +6,8 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const packageJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'));
+const appVersion = String(packageJson.version || '0.0.0');
 
 const LOCAL_EXTENSIONS_MODULE = 'virtual:t8-local-extensions';
 const LOCAL_EXTENSIONS_ENTRY = path.resolve(__dirname, 'local-private', 'extensions', 'frontend', 'index.tsx');
@@ -49,6 +51,24 @@ export default defineConfig({
     port: 11422,
     strictPort: true,
     host: '0.0.0.0',
+    // 避免 vite 监听临时目录导致 EBUSY 崩溃（见 vite-dev.err.log）：
+    // 编辑器/工具在做“原子写入”时，会在源码旁生成 *.tmpdir 临时目录并加锁，vite 监听这些
+    // 临时文件会抛 `Error: EBUSY: resource busy or locked, watch '...\*.tmpdir\...'`。
+    // 这里屏蔽所有 *.tmpdir 及后端任务临时目录，只监听真实源码；修改源码时 vite 不受影响。
+    watch: {
+      ignored: [
+        '**/*.tmpdir/**',
+        '**/*.tmp',
+        '**/backend/**/*.tmpdir/**',
+        '**/backend/**/.tmpdir/**',
+        '**/backend/**/tmp/**',
+        '**/backend/**/node_modules/**',
+        '**/tmp/**',
+        '**/dist/**',
+        '**/dist_electron/**',
+        '**/node_modules/**',
+      ],
+    },
     warmup: {
       clientFiles: [
         './src/main.tsx',
@@ -63,6 +83,7 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:18766',
         changeOrigin: true,
+        xfwd: true,
       },
       '/files': {
         target: 'http://127.0.0.1:18766',
@@ -99,7 +120,7 @@ export default defineConfig({
     },
   },
   define: {
-    __APP_VERSION__: JSON.stringify('2.1.4'),
+    __APP_VERSION__: JSON.stringify(appVersion),
     __APP_NAME__: JSON.stringify('HZ Wireless Canvas'),
   },
 });

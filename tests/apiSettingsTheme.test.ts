@@ -1,12 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 const apiSettingsSource = readFileSync(new URL('../src/components/ApiSettings.tsx', import.meta.url), 'utf8');
 const indexCss = readFileSync(new URL('../src/styles/index.css', import.meta.url), 'utf8');
-const defaultTemplatesSource = readFileSync(new URL('../src/theme/defaultTemplates.ts', import.meta.url), 'utf8');
-const themeTemplateManagerSource = readFileSync(new URL('../src/components/ThemeTemplateManager.tsx', import.meta.url), 'utf8');
-const featuresSource = readFileSync(new URL('../features.json', import.meta.url), 'utf8');
+const themeStoreSource = readFileSync(new URL('../src/stores/theme.ts', import.meta.url), 'utf8');
 
 test('ApiSettings uses semantic theme classes for cross-theme readability', () => {
   const requiredClasses = [
@@ -87,25 +85,17 @@ test('ApiSettings Volcengine panel separates Ark API Key from AK/SK credentials'
   assert.match(apiSettingsSource, /ModelNotOpen \/ HTTP 404/);
 });
 
-test('Dragon Ball theme defaults to bundled mp3 music and packaging validates the asset', () => {
-  const postBuild = readFileSync(new URL('../electron/_post_build.cjs', import.meta.url), 'utf8');
-  const musicAsset = new URL('../src/assets/theme-music/dragonball-makafushigi-adventure.mp3', import.meta.url);
-  const hiddenMusicAsset = new URL('../src/assets/theme-music/dragonball-shenron-cha-la-head-cha-la.mp3', import.meta.url);
+test('ApiSettings Ctyun OOS saved credentials become editable when typing replacements', () => {
+  assert.match(apiSettingsSource, /if \(key === 'ctyunOosConfig'\)/);
+  assert.match(apiSettingsSource, /hasAccessKeyId = false/);
+  assert.match(apiSettingsSource, /hasSecretAccessKey = false/);
+  assert.match(apiSettingsSource, /value=\{provider\.ctyunOosConfig\?\.hasAccessKeyId \? '' : provider\.ctyunOosConfig\?\.accessKeyId \|\| ''\}/);
+  assert.match(apiSettingsSource, /value=\{provider\.ctyunOosConfig\?\.hasSecretAccessKey \? '' : provider\.ctyunOosConfig\?\.secretAccessKey \|\| ''\}/);
+});
 
-  assert.equal(existsSync(musicAsset), true);
-  assert.equal(existsSync(hiddenMusicAsset), true);
-  assert.match(defaultTemplatesSource, /dragonBallThemeMusicUrl = new URL\('\.\.\/assets\/theme-music\/dragonball-makafushigi-adventure\.mp3'/);
-  assert.match(defaultTemplatesSource, /dragonBallShenronHiddenMusicUrl = new URL\('\.\.\/assets\/theme-music\/dragonball-shenron-cha-la-head-cha-la\.mp3'/);
-  assert.match(defaultTemplatesSource, /id: DRAGON_BALL_TEMPLATE_ID[\s\S]*source: 'url'[\s\S]*url: dragonBallThemeMusicUrl/);
-  assert.match(defaultTemplatesSource, /title: '摩诃不思议 Adventure'/);
-  assert.match(defaultTemplatesSource, /hiddenTitle: 'CHA-LA HEAD-CHA-LA'/);
-  assert.match(defaultTemplatesSource, /hiddenUrl: dragonBallShenronHiddenMusicUrl/);
-  assert.match(themeTemplateManagerSource, /dragonBallThemeMusicUrl/);
-  assert.match(themeTemplateManagerSource, /dragonBallShenronHiddenMusicUrl/);
-  assert.match(themeTemplateManagerSource, /visualStyle === 'dragon-ball'[\s\S]*source: 'url'[\s\S]*url: dragonBallThemeMusicUrl/);
-  assert.match(themeTemplateManagerSource, /visualStyle === 'dragon-ball'[\s\S]*hiddenUrl: dragonBallShenronHiddenMusicUrl/);
-  assert.match(postBuild, /checkFrontendAsset\('dragonball-makafushigi-adventure-', '\.mp3'\)/);
-  assert.match(postBuild, /checkFrontendAsset\('dragonball-shenron-cha-la-head-cha-la-', '\.mp3'\)/);
-  assert.match(featuresSource, /"dragon-ball-style": "dragonball-makafushigi-adventure\.mp3"/);
-  assert.match(featuresSource, /"dragon-ball-shenron-hidden": "dragonball-shenron-cha-la-head-cha-la\.mp3"/);
+test('Gated theme persistence waits for unlock state before falling back', () => {
+  assert.match(themeStoreSource, /const unlockState = useThemeUnlockStore\.getState\(\)/);
+  assert.match(themeStoreSource, /!unlockState\.loaded/);
+  assert.match(themeStoreSource, /unlockState\.isUnlocked\(candidate\)/);
+  assert.match(themeStoreSource, /templateId: state\.templateId/);
 });

@@ -1,5 +1,6 @@
+import { createPortal } from 'react-dom';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
-import { Handle, Position, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
+import { Handle, Position, useNodes, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
 import {
   AlertCircle,
   Brain,
@@ -14,7 +15,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { DEFAULT_LLM_MODEL } from '../../providers/models';
 import { hasPresetSystem, getPresetSystem } from '../../config/nodeRegistry';
 import {
   fileToDataUrl,
@@ -31,6 +31,7 @@ import { PORT_COLOR } from '../../config/portTypes';
 import { useDragMaterialStore, type MaterialPayload } from '../../stores/dragMaterial';
 import { useMaterialDropTarget } from '../../hooks/useMaterialDropTarget';
 import { useUpstreamMaterials, type Material } from './useUpstreamMaterials';
+import { useExcludeUpstreamMaterial } from './useExcludeUpstreamMaterial';
 import { useOrderedMaterials } from './useOrderedMaterials';
 import MaterialPreviewSection from './MaterialPreviewSection';
 import { useThemeStore } from '../../stores/theme';
@@ -49,11 +50,11 @@ import {
 } from '../../utils/advancedProviders';
 import {
   countExcludedMaterials,
-  excludeMaterialId,
   filterExcludedMaterials,
   normalizeExcludedMaterialIds,
 } from '../../utils/materialExclusion';
 import { buildLlmModelOptions, hasImageOutputLlm } from '../../utils/llmModels';
+import { clearBoxSelectionEditorSuppression, shouldSuppressEditorForBoxSelection } from '../../utils/selectionIntent';
 
 /**
  * LLM / Vision 节点 —— 完全对齐 gpt-image-2-web Chat (index.html L1600 / L8128~L8400)
@@ -300,12 +301,16 @@ function splitScriptBreakdownItems(kind: ScriptBreakdownKind, section: string): 
 const LLMNode = ({ id, data, selected }: NodeProps) => {
   const update = useUpdateNodeData(id);
   const { getEdges, getNodes, getNode, addNodes, setNodes } = useReactFlow();
+  const canvasNodes = useNodes();
   const [error, setError] = useState<string | null>(null);
   const [streamingText, setStreamingText] = useState('');
   const [presetMap, setPresetMap] = useState<Record<string, string>>(() => loadPresets());
   const [pickedFiles, setPickedFiles] = useState<{ name: string; dataUrl: string }[]>([]);
   const [pickedVideos, setPickedVideos] = useState<{ name: string; url: string }[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [editorPosition, setEditorPosition] = useState<{ left: number; top: number } | null>(null);
+  const [editorActivationTick, setEditorActivationTick] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editText, setEditText] = useState('');
@@ -315,7 +320,10 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
   const chatRef = useCallback((el: HTMLDivElement | null) => attachWheelBlock(el), []);
 
   const d = data as any;
-  const model: string = d?.model || DEFAULT_LLM_MODEL;
+  const hasMultipleSelection = useMemo(
+    () => canvasNodes.filter((node) => node.selected).length > 1,
+    [canvasNodes],
+  );
   // 获取当前节点类型（用于预设 system 提示词判断）
   const currentNode = getNode(id);
   const nodeType: string = (currentNode?.type as string) || 'llm';
@@ -325,11 +333,12 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
   const apiSettings = useApiKeysStore((s) => s.settings);
   const advancedProviders = apiSettings.advancedProviders;
   const llmModelOptions = useMemo(() => {
-    const options = buildLlmModelOptions(apiSettings, 'llm', { includeImageOutput: true, includeAdvanced: false });
-    return options.some((item) => item.id === model)
-      ? options
-      : [{ id: model, label: model, source: 'settings' as const }, ...options];
-  }, [apiSettings, model]);
+    const options = buildLlmModelOptions(apiSettings, 'llm', { includeImageOutput: true, includeAdvanced: false, includeBuiltins: false });
+    return options;
+  }, [apiSettings]);
+  const model: string = llmModelOptions.some((item) => item.id === d?.model)
+    ? d.model
+    : llmModelOptions[0]?.id || '';
   const llmAdvancedProviders = useMemo(
     () => advancedProvidersForNode(advancedProviders, 'llm'),
     [advancedProviders],
@@ -415,6 +424,7 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
     () => filterExcludedMaterials(upstreamMats.images, excludedMaterialIds),
     [upstreamMats.images, excludedMaterialIds],
   );
+  const excludeUpstreamMaterial = useExcludeUpstreamMaterial(id, [...upstreamMats.images, ...upstreamMats.texts, ...upstreamMats.videos], excludedMaterialIds);
   const visibleUpstreamTexts = useMemo(
     () => filterExcludedMaterials(upstreamMats.texts, excludedMaterialIds),
     [upstreamMats.texts, excludedMaterialIds],
@@ -478,7 +488,7 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
   const handleExcludeUpstreamMaterial = (m: Material) => {
     if (m.origin !== 'upstream') return;
     update({
-      excludedMaterialIds: excludeMaterialId(excludedMaterialIds, m.id),
+      excludedMaterialIds: excludeUpstreamMaterial(m),
       materialOrder: materialOrder.filter((itemId) => itemId !== m.id),
     });
   };
@@ -709,6 +719,11 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
     if (!userText && userImages.length === 0 && userVideos.length === 0) {
       setError('未提供用户输入(无上游 prompt / 本地输入 / 图片 / 视频)');
       logBus.error('缺少用户输入', src);
+      return;
+    }
+    if (!isExternalSelected && !model) {
+      setError('请先在 API 设置中填写 LLM 模型');
+      logBus.error('未配置 LLM 模型', src);
       return;
     }
     const llmVideoOptions = { llmVideoMode, videoMaxWidth, videoMaxHeight, videoMaxBase64Mb, videoCrf, videoFrameCount };
@@ -983,8 +998,45 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
     }
   });
 
+  useEffect(() => {
+    if (!selected || hasMultipleSelection || typeof window === 'undefined') {
+      setEditorPosition(null);
+      return undefined;
+    }
+    if (shouldSuppressEditorForBoxSelection()) {
+      setEditorPosition(null);
+      return undefined;
+    }
+    let frame = 0;
+    const updatePosition = () => {
+      const rect = rootRef.current?.getBoundingClientRect();
+      if (rect) {
+        const panelWidth = Math.min(760, window.innerWidth - 16);
+        const left = Math.max(8, Math.min(rect.left + rect.width / 2 - panelWidth / 2, window.innerWidth - panelWidth - 8));
+        const top = rect.bottom + 12;
+        setEditorPosition((current) => (
+          current && Math.abs(current.left - left) < 0.5 && Math.abs(current.top - top) < 0.5
+            ? current
+            : { left, top }
+        ));
+      }
+      frame = window.requestAnimationFrame(updatePosition);
+    };
+    updatePosition();
+    return () => window.cancelAnimationFrame(frame);
+  }, [selected, hasMultipleSelection, editorActivationTick]);
+
   return (
-    <div className={`relative flex items-start gap-0 t8-llm-node-shell t8-llm-node-${nodeType} ${isShortfilmPresetNode ? 't8-llm-shortfilm-node' : ''}`} {...dropProps}>
+    <div
+      ref={rootRef}
+      onClickCapture={() => {
+        if (hasMultipleSelection) return;
+        clearBoxSelectionEditorSuppression();
+        setEditorActivationTick((value) => value + 1);
+      }}
+      className={`relative flex h-full w-full min-w-0 items-start gap-0 t8-llm-node-shell t8-llm-node-${nodeType} ${isShortfilmPresetNode ? 't8-llm-shortfilm-node' : ''}`}
+      {...dropProps}
+    >
       {/* 输入 Handle — 固定在整体左侧 */}
       <Handle
         type="target"
@@ -1000,7 +1052,7 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
     {/* 主体 */}
     <div
       ref={mainRef}
-      className={`t8-llm-main relative rounded-xl border-2 transition-all w-[320px] ${
+      className={`t8-llm-main relative flex h-full w-full min-w-0 flex-none flex-col overflow-hidden rounded-xl border-2 transition-all ${
         selected ? 'border-emerald-400 shadow-2xl shadow-emerald-500/20' : isAccepting ? 'border-emerald-400' : 'border-white/15 hover:border-white/30'
       }`}
       style={{
@@ -1036,7 +1088,8 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
         )}
       </div>
 
-      <div className="p-2.5 space-y-2" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="min-h-0 flex-1 overflow-y-auto p-2.5 space-y-2" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="hidden">
         {llmAdvancedProviders.length > 0 && (
           <div className="rounded border border-white/10 bg-white/[0.03] p-2 space-y-2">
             <button
@@ -1104,6 +1157,7 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
             )}
           </div>
         )}
+        </div>
 
         {/* 模型 */}
         {!isExternalSelected && <div>
@@ -1113,6 +1167,7 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
             onChange={(e) => update({ model: e.target.value })}
             className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30"
           >
+            {llmModelOptions.length === 0 && <option value="">请先在 API 设置中填写 LLM 模型</option>}
             {llmModelOptions.map((m) => (
               <option key={m.id} value={m.id} className="bg-zinc-900">
                 {m.label}
@@ -1168,80 +1223,67 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
           </div>
         </div>
 
-        {/* 系统提示词 + 预设（仅普通 LLM 节点显示，预设节点隐藏不可见） */}
+        {/* 智能体预设与系统提示词独立显示，不影响用户 Prompt 输入 */}
         {!isPresetNode && (
-          <div>
-          <div className="flex items-center justify-between mb-1">
-            <label className="text-[10px] text-white/50">系统提示词</label>
-            <div className="flex items-center gap-1">
-              <select
-                value=""
-                onChange={(e) => {
-                  if (e.target.value) update({ system: presetMap[e.target.value] || '' });
-                }}
-                title="加载预设"
-                className="rounded bg-white/5 border border-white/10 px-1 py-0.5 text-[10px] text-white/70 outline-none"
-              >
-                <option value="" className="bg-zinc-900">
-                  — 预设 —
-                </option>
-                {Object.keys(presetMap).map((name) => (
-                  <option key={name} value={name} className="bg-zinc-900">
-                    {name}
-                  </option>
-                ))}
-              </select>
-              <button
-                onClick={handleSavePreset}
-                title="保存当前为预设"
-                className="text-emerald-300 hover:text-emerald-200"
-              >
-                <Save size={11} />
-              </button>
-              {Object.keys(presetMap).length > 0 && (
-                <button
-                  onClick={() => {
-                    const name = window.prompt('删除预设(输入名字):', '');
-                    if (name && presetMap[name]) handleDeletePreset(name);
+          <div className="rounded-xl border border-[var(--t8-border)] bg-[var(--t8-bg-panel-muted)]/45 p-2">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-semibold text-[var(--t8-text-muted)]">智能体预设</div>
+                <div className="mt-0.5 text-[10px] text-[var(--t8-text-dim)]">保存或加载系统提示词，不会覆盖用户 Prompt</div>
+              </div>
+              <div className="flex items-center gap-1">
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) update({ system: presetMap[e.target.value] || '' });
                   }}
-                  title="删除预设"
-                  className="text-rose-300 hover:text-rose-200"
+                  title="加载预设"
+                  className="rounded bg-white/5 border border-white/10 px-1 py-0.5 text-[10px] text-white/70 outline-none"
                 >
-                  <Trash2 size={11} />
+                  <option value="" className="bg-zinc-900">
+                    — 预设 —
+                  </option>
+                  {Object.keys(presetMap).map((name) => (
+                    <option key={name} value={name} className="bg-zinc-900">
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={handleSavePreset}
+                  title="保存当前为预设"
+                  className="text-emerald-300 hover:text-emerald-200"
+                >
+                  <Save size={11} />
                 </button>
-              )}
+                {Object.keys(presetMap).length > 0 && (
+                  <button
+                    onClick={() => {
+                      const name = window.prompt('删除预设(输入名字):', '');
+                      if (name && presetMap[name]) handleDeletePreset(name);
+                    }}
+                    title="删除预设"
+                    className="text-rose-300 hover:text-rose-200"
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                )}
+              </div>
             </div>
+            <PromptTextarea
+              ref={sysRef}
+              title="LLM 系统提示词"
+              value={systemPrompt}
+              onValueChange={(value) => update({ system: value })}
+              placeholder="设定AI角色和行为..."
+              className="w-full h-24 resize-none rounded-xl border border-[var(--t8-border)] bg-[var(--t8-bg-panel-muted)] px-3 py-2 text-xs text-[var(--t8-text-main)] outline-none placeholder:text-[var(--t8-text-dim)] focus:border-[var(--t8-border-strong)] overflow-y-auto"
+              isDark={isDark}
+              promptTemplateKind="image"
+            />
           </div>
-          <PromptTextarea
-            ref={sysRef}
-            title="LLM 系统提示词"
-            value={systemPrompt}
-            onValueChange={(value) => update({ system: value })}
-            placeholder="设定AI角色和行为..."
-            className="w-full h-36 resize-none rounded bg-white/5 border border-white/10 px-2 py-1 text-[11px] text-white outline-none focus:border-white/30 placeholder:text-white/30 overflow-y-auto"
-            isDark={isDark}
-            promptTemplateKind="image"
-          />
-        </div>
         )}
 
-        {/* 用户输入 */}
-        <div>
-          <label className="text-[10px] text-white/50 block mb-1">用户输入(优先取上游)</label>
-          <MentionPromptInput
-            editorRef={userRef}
-            title="LLM 用户输入"
-            value={localPrompt}
-            mentions={userPromptMentions}
-            materials={orderedImages}
-            onChange={(value, mentions) => update({ userPrompt: value, userPromptMentions: mentions })}
-            placeholder="备用:无上游连接时使用"
-            isDark={isDark}
-            promptTemplateKind="image"
-            className="w-full h-60 resize-none rounded bg-white/5 border border-white/10 px-2 py-1 text-[11px] text-white outline-none focus:border-white/30 placeholder:text-white/30 overflow-y-auto"
-          />
-        </div>
-
+        <div className="hidden">
         {orderedVideos.length > 0 && (
           <div className="rounded border border-sky-400/20 bg-sky-500/[0.06] p-2 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
@@ -1365,6 +1407,7 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
           isDark={isDark}
           groups={['text', 'image', 'video']}
           title="上游素材 + 本地图片/视频"
+          showHeader={false}
           imageUploadAction={{
             onClick: () => fileInputRef.current?.click(),
             title: '上传本地图片(多模态)',
@@ -1381,8 +1424,30 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
             if (fileInputRef.current) fileInputRef.current.value = '';
           }}
         />
+        </div>
 
-        {/* 按钮 */}
+      </div>
+
+      {/* 用户 Prompt 独立于上方模型参数和智能体预设 */}
+      <div className="hidden">
+      <div className="shrink-0 border-t border-[var(--t8-border)] bg-[var(--t8-bg-node)]/95 p-2.5 backdrop-blur" onMouseDown={(e) => e.stopPropagation()}>
+        <MentionPromptInput
+          editorRef={userRef}
+          title="LLM 用户输入"
+          value={localPrompt}
+          mentions={userPromptMentions}
+          materials={[...orderedImages, ...orderedVideos]}
+          onChange={(value, mentions) => update({ userPrompt: value, userPromptMentions: mentions })}
+          placeholder="描述你希望 LLM 完成的任务；输入 @ 可引用图片或视频"
+          isDark={isDark}
+          autoLink
+          promptTemplateKind="image"
+          className="t8-image-v4-prompt h-[82px] w-full overflow-y-auto rounded-xl border border-[var(--t8-border)] bg-[var(--t8-bg-panel-muted)] px-4 py-3 text-sm text-[var(--t8-text-main)] outline-none placeholder:text-[var(--t8-text-dim)] focus:border-[var(--t8-border-strong)]"
+        />
+      </div>
+
+      {/* 操作区固定在底部 */}
+      <div className="shrink-0 space-y-1.5 border-t border-[var(--t8-border)] bg-[var(--t8-bg-node)]/95 px-2.5 pb-1.5 pt-2 backdrop-blur">
         <div className="flex gap-1.5">
           <button
             onClick={handleSend}
@@ -1428,14 +1493,124 @@ const LLMNode = ({ id, data, selected }: NodeProps) => {
           </div>
         )}
       </div>
+      </div>
 
     </div>
+
+    {selected && !hasMultipleSelection && editorPosition && typeof document !== 'undefined' && createPortal(
+      <div
+        data-canvas-floating-ui="llm-prompt-editor"
+        className="t8-llm-prompt-editor-pop nodrag nopan nowheel fixed z-40 w-[760px] max-w-[calc(100vw-16px)] rounded-2xl border border-[var(--t8-border)] bg-[var(--t8-bg-node)] p-4 text-[var(--t8-text-main)] shadow-[var(--t8-node-shadow)]"
+        style={{ left: editorPosition.left, top: editorPosition.top }}
+        onMouseDown={(event) => event.stopPropagation()}
+        onPointerDown={(event) => event.stopPropagation()}
+        onWheel={(event) => event.stopPropagation()}
+      >
+        <div className="min-w-0">
+
+        <MaterialPreviewSection
+          texts={orderedTexts}
+          images={orderedImages}
+          videos={orderedVideos}
+          order={materialOrder}
+          onReorder={setMaterialOrder}
+          onRemoveLocal={handleRemoveLocalMaterial}
+          onExcludeUpstream={handleExcludeUpstreamMaterial}
+          excludedCount={excludedUpstreamCount}
+          onRestoreExcluded={handleRestoreExcludedMaterials}
+          selected={!!selected}
+          isDark={isDark}
+          groups={['text', 'image', 'video']}
+          title="上游素材 + 本地图片/视频"
+          showHeader={false}
+          imageUploadAction={{ onClick: () => fileInputRef.current?.click(), title: '上传本地图片(多模态)' }}
+        />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(event) => {
+            handlePickImages(event.target.files);
+            if (fileInputRef.current) fileInputRef.current.value = '';
+          }}
+        />
+
+        {orderedVideos.length > 0 && (
+          <div className="mt-3 rounded-xl border border-sky-400/20 bg-sky-500/[0.06] p-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[10px] text-sky-200/80">视频传入</label>
+              <select
+                value={llmVideoMode}
+                onChange={(event) => update({ llmVideoMode: event.target.value === 'url' ? 'url' : event.target.value === 'native-base64' ? 'native-base64' : 'frames' })}
+                className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-white outline-none"
+              >
+                <option value="frames">关键帧优先</option>
+                <option value="native-base64">原视频 Base64</option>
+                <option value="url">URL</option>
+              </select>
+            </div>
+            {llmVideoMode === 'frames' && (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <label className="text-[9px] text-white/50">关键帧数量<input type="number" min={1} max={60} value={videoFrameCount} onChange={(event) => update({ videoFrameCount: Math.max(1, Math.min(60, Number(event.target.value) || 12)) })} className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-white" /></label>
+                <label className="text-[9px] text-white/50">关键帧边长<input type="number" min={256} max={1600} value={videoMaxWidth} onChange={(event) => { const next = Math.max(256, Math.min(1600, Number(event.target.value) || 720)); update({ videoMaxWidth: next, videoMaxHeight: next }); }} className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-white" /></label>
+              </div>
+            )}
+          </div>
+        )}
+
+        <MentionPromptInput
+          editorRef={userRef}
+          title="LLM 用户输入"
+          value={localPrompt}
+          mentions={userPromptMentions}
+          materials={[...orderedImages, ...orderedVideos]}
+          onChange={(value, mentions) => update({ userPrompt: value, userPromptMentions: mentions })}
+          placeholder="描述你希望 LLM 完成的任务；输入 @ 可引用图片或视频"
+          isDark={isDark}
+          autoLink
+          promptTemplateKind="image"
+          className="mt-2 t8-image-v4-prompt h-[82px] w-full overflow-y-auto rounded-xl border border-[var(--t8-border)] bg-[var(--t8-bg-panel-muted)] px-4 py-3 text-sm text-[var(--t8-text-main)] outline-none placeholder:text-[var(--t8-text-dim)] focus:border-[var(--t8-border-strong)]"
+        />
+
+        <div className="mt-3 flex min-w-0 items-center gap-1.5 border-t border-[var(--t8-border)] pt-3">
+            <select
+              value={isExternalSelected ? providerSelection.providerId : 'zhenzhen'}
+              onChange={(event) => {
+                const nextId = event.target.value;
+                if (nextId === 'zhenzhen') { update({ providerSource: 'zhenzhen', providerId: '', providerModel: '' }); return; }
+                const provider = llmAdvancedProviders.find((item) => item.id === nextId);
+                if (!provider) return;
+                const nextModels = advancedProviderModelOptions(provider, 'llm');
+                update({ providerSource: provider.protocol, providerId: provider.id, providerModel: nextModels[0] || '', stream: false });
+              }}
+              className="h-8 w-[118px] shrink-0 rounded-full border border-[var(--t8-border)] bg-[var(--t8-bg-panel)] px-3 text-xs font-semibold outline-none"
+            >
+              <option value="zhenzhen">通用 API</option>
+              {llmAdvancedProviders.map((provider) => <option key={provider.id} value={provider.id}>{provider.label || provider.id}</option>)}
+            </select>
+            {isExternalSelected && providerSelection.provider && (
+                <select value={externalProviderModel} onChange={(event) => update({ providerModel: event.target.value })} className="h-8 min-w-0 flex-1 rounded-full border border-[var(--t8-border)] bg-[var(--t8-bg-panel)] px-3 text-xs outline-none">
+                  {externalModelOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+                </select>
+            )}
+            <button onClick={handleSend} disabled={status === 'generating'} className="ml-auto flex h-8 min-w-[88px] items-center justify-center gap-1 rounded-full bg-emerald-500/20 px-3 text-xs font-medium text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50">
+              {status === 'generating' ? <><Loader2 size={12} className="animate-spin" /> 思考中</> : <><Send size={12} /> 发送</>}
+            </button>
+            {status === 'generating' && useStream && !isImgOut && !isExternalSelected && <button onClick={handleStop} className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-500/20 text-rose-300" title="中止"><Square size={11} /></button>}
+        </div>
+        {error && <div className="mt-2 flex items-start gap-1 rounded-lg border border-red-500/20 bg-red-500/10 px-2 py-1 text-[10px] text-red-300"><AlertCircle size={11} className="mt-0.5 shrink-0" /><span className="break-all">{error}</span></div>}
+          </div>
+      </div>,
+      document.body,
+    )}
 
     {/* 右侧会话面板 */}
     {hasChat && (
       <div
         ref={chatRef}
-        className={`t8-llm-chat-panel llm-chat-panel w-[260px] rounded-xl border-2 pl-2.5 pt-2.5 pb-2.5 pr-0 ${
+        className={`t8-llm-chat-panel llm-chat-panel w-[260px] flex-none rounded-xl border-2 pl-2.5 pt-2.5 pb-2.5 pr-0 ${
           editingIdx !== null ? 'flex flex-col' : 'overflow-y-auto space-y-1.5'
         } ${
           selected ? 'border-emerald-400/60' : 'border-white/10'

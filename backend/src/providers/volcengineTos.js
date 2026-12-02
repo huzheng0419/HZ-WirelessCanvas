@@ -16,12 +16,6 @@ function cleanSecret(value) {
   return String(value || '').trim().replace(/\s+/g, '');
 }
 
-function secretHint(value) {
-  const text = cleanSecret(value);
-  if (!text) return 'empty';
-  return `${text.slice(0, 4)}...${text.slice(-4)}(${text.length})`;
-}
-
 function normalizeRegion(value, fallback = DEFAULT_REGION) {
   const text = cleanText(value, fallback)
     .replace(/\s+/g, '')
@@ -103,10 +97,14 @@ function providerTosConfig(provider) {
     throw new Error('请先在火山高级项填写 Access Key ID 和 Secret Access Key。');
   }
   const region = normalizeRegion(cfg.region, DEFAULT_REGION);
-  const bucket = cleanText(
+  const rawBucket = cleanText(
     cfg.tosBucket || cfg.assetBucket || cfg.volcTosBucket || cfg.project || cfg.projectName,
-    DEFAULT_TOS_BUCKET,
-  ) || DEFAULT_TOS_BUCKET;
+    '',
+  );
+  if (!rawBucket || rawBucket.toLowerCase() === 'default') {
+    throw new Error('请先在 API 设置 → 火山引擎高级项里填写真实的 TOS 桶名称，不要使用 default。');
+  }
+  const bucket = rawBucket;
   return {
     accessKeyId,
     accessKeySecret,
@@ -114,6 +112,41 @@ function providerTosConfig(provider) {
     bucket,
     endpoint: normalizeEndpoint(cfg.tosEndpoint || cfg.assetTosEndpoint || '', region),
   };
+}
+
+function extractTosError(detail) {
+  const text = String(detail || '').trim();
+  if (!text) return {};
+  try {
+    const raw = JSON.parse(text);
+    return {
+      code: String(raw.Code || raw.code || '').trim(),
+      message: String(raw.Message || raw.message || '').trim(),
+      requestId: String(raw.RequestId || raw.requestId || '').trim(),
+    };
+  } catch {
+    const code = /"Code"\s*:\s*"([^"]+)"/i.exec(text)?.[1] || '';
+    const message = /"Message"\s*:\s*"([^"]+)"/i.exec(text)?.[1] || '';
+    const requestId = /"RequestId"\s*:\s*"([^"]+)"/i.exec(text)?.[1] || '';
+    return { code, message, requestId };
+  }
+}
+
+function friendlyTosUploadError(status, cfg, detail) {
+  const parsed = extractTosError(detail);
+  const code = parsed.code || `HTTP_${status}`;
+  let reason = parsed.message || String(detail || '').slice(0, 180);
+  if (/InvalidAccessKeyId/i.test(code) || /access key/i.test(reason)) {
+    reason = '火山 Access Key ID 无效，或者这台电脑没有填写正确的火山 AK/SK。';
+  } else if (/SignatureDoesNotMatch/i.test(code)) {
+    reason = '火山 Secret Access Key、区域或桶配置不匹配，签名校验失败。';
+  } else if (/NoSuchBucket|BucketNotFound/i.test(code)) {
+    reason = '火山 TOS 桶不存在，请检查桶名称和区域。';
+  } else if (!reason) {
+    reason = '火山 TOS 上传失败。';
+  }
+  const requestId = parsed.requestId ? `，RequestId=${parsed.requestId}` : '';
+  return `火山 TOS 上传失败：${reason}（${code}，HTTP ${status}，bucket=${cfg.bucket}，region=${cfg.region}，endpoint=${cfg.endpoint}${requestId}）`;
 }
 
 function getPreSignedUrl(provider, key, options = {}) {
@@ -219,8 +252,7 @@ async function uploadVolcengineTosAsset(provider, options = {}) {
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    const cfgHint = `bucket=${cfg.bucket}, region=${cfg.region}, endpoint=${cfg.endpoint}, ak=${secretHint(cfg.accessKeyId)}, sk=${secretHint(cfg.accessKeySecret)}`;
-    const err = new Error(`[volc-tos] PutObject 失败: HTTP ${res.status} (${cfgHint}) ${detail.slice(0, 300)}`);
+    const err = new Error(friendlyTosUploadError(res.status, cfg, detail));
     err.statusCode = res.status;
     throw err;
   }

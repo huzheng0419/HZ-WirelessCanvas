@@ -65,7 +65,7 @@ const RhAngleCtrlNode = ({ id, data, selected }: NodeProps) => {
   const localImages: string[] = Array.isArray(d.referenceImages) ? d.referenceImages : [];
   const materialOrder: string[] = Array.isArray(d.materialOrder) ? d.materialOrder : [];
   const horizontalAngle = clamp(Number.isFinite(Number(d.horizontalAngle)) ? Number(d.horizontalAngle) : 0, 0, 360);
-  const verticalAngle = clamp(Number.isFinite(Number(d.verticalAngle)) ? Number(d.verticalAngle) : 0, -30, 60);
+  const verticalAngle = clamp(Number.isFinite(Number(d.verticalAngle)) ? Number(d.verticalAngle) : 0, -90, 90);
   const zoom = clamp(Number.isFinite(Number(d.zoom)) ? Number(d.zoom) : 5, 0, 10);
   const status = String(d.status || 'idle');
   const isRunning = status === 'running' || status === 'generating';
@@ -263,7 +263,7 @@ const RhAngleCtrlNode = ({ id, data, selected }: NodeProps) => {
               <input type="range" min={0} max={360} step={1} value={horizontalAngle} onChange={(e) => update({ horizontalAngle: Number(e.target.value) })} className="w-full accent-violet-400" />
             </label>
             <label className="block text-[11px] text-slate-300">垂直角度 {verticalAngle}°
-              <input type="range" min={-30} max={60} step={1} value={verticalAngle} onChange={(e) => update({ verticalAngle: Number(e.target.value) })} className="w-full accent-violet-400" />
+              <input type="range" min={-90} max={90} step={1} value={verticalAngle} onChange={(e) => update({ verticalAngle: Number(e.target.value) })} className="w-full accent-violet-400" />
             </label>
             <label className="block text-[11px] text-slate-300">缩放 {zoom}
               <input type="range" min={0} max={10} step={0.1} value={zoom} onChange={(e) => update({ zoom: Number(e.target.value) })} className="w-full accent-violet-400" />

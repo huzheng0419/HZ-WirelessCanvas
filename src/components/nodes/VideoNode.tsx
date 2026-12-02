@@ -1,8 +1,10 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react';
 import { AlertCircle, Loader2, Video as VideoIcon, Sparkles, Square, X } from 'lucide-react';
 import {
   VIDEO_MODELS,
+  VIDEO_SEEDANCE_RATIOS,
+  resolveVideoModel,
   isFalVideoModel,
   VIDEO_FAL_REGISTRY,
   VEO_FAL_RATIOS,
@@ -22,21 +24,29 @@ import {
   queryVideo,
   submitVideoFal,
   queryVideoFal,
+  submitSeedance,
+  querySeedance,
+  type SeedanceSubmitRequest,
   type VideoSubmitRequest,
   type VideoFalSubmitRequest,
 } from '../../services/generation';
 import { useUpdateNodeData } from './useUpdateNodeData';
+import { rememberNodeRatio } from '../../utils/nodeSourceMemory';
 import { useHasAutoOutput } from './useHasAutoOutput';
 import { useRunTrigger } from '../../hooks/useRunTrigger';
 import { logBus } from '../../stores/logs';
 import { useThemeStore } from '../../stores/theme';
+import { getTemplateMode, resolveThemeTemplate } from '../../theme/defaultTemplates';
 import { useUpstreamMaterials, type Material } from './useUpstreamMaterials';
+import { useExcludeUpstreamMaterial } from './useExcludeUpstreamMaterial';
 import { useOrderedMaterials } from './useOrderedMaterials';
 import MaterialPreviewSection from './MaterialPreviewSection';
+import { VideoImageResourcePicker } from './ImageResourcePickerModal';
+import VideoReferenceUploadButton from './VideoReferenceUploadButton';
 import MentionPromptInput from './MentionPromptInput';
 import LoopingVideo from '../LoopingVideo';
 import SmartImage from '../SmartImage';
-import { resolveMediaMentions, selectMentionedMaterials, type MediaMention } from './mediaMentions';
+import { orderSelectionByMaterials, resolveMediaMentions, selectMentionedMaterials, type MediaMention } from './mediaMentions';
 import { useDragMaterialStore, type MaterialPayload } from '../../stores/dragMaterial';
 import { useMaterialDropTarget } from '../../hooks/useMaterialDropTarget';
 import { taskCompletionSound } from '../../stores/taskCompletionSound';
@@ -48,7 +58,6 @@ import {
 } from '../../utils/advancedProviders';
 import {
   countExcludedMaterials,
-  excludeMaterialId,
   filterExcludedMaterials,
   normalizeExcludedMaterialIds,
 } from '../../utils/materialExclusion';
@@ -92,15 +101,25 @@ const normalizeJimengSeedanceMode = (value: unknown): JimengSeedanceMode => {
 
 const VideoNode = ({ id, data, selected }: NodeProps) => {
   const update = useUpdateNodeData(id);
+  const updateRatio = (field: 'ratio' | 'vfRatio' | 'gkfRatio' | 'soraRatio', ratio: string) => {
+    update({ [field]: ratio });
+    rememberNodeRatio('video', ratio);
+  };
   const hasAutoOutput = useHasAutoOutput(id);
   const { getEdges, getNodes } = useReactFlow();
   const [error, setError] = useState<string | null>(null);
   const pollTimer = useRef<number | null>(null);
   const src = `video:${id.slice(0, 6)}`;
 
-  // 主题适配 (默认科技风深色, 传递给聚合预览区)
-  const { theme } = useThemeStore();
-  const isDark = theme === 'dark';
+  // 主题适配
+  const themeMode = useThemeStore((state) => state.theme);
+  const templateId = useThemeStore((state) => state.templateId);
+  const customTemplates = useThemeStore((state) => state.customTemplates);
+  const isDark = themeMode === 'dark';
+  const themeTokens = useMemo(
+    () => getTemplateMode(resolveThemeTemplate(templateId, customTemplates), themeMode).tokens,
+    [customTemplates, templateId, themeMode],
+  );
 
   const d = data as any;
   const providerParams = (d?.providerParams && typeof d.providerParams === 'object') ? d.providerParams : {};
@@ -127,20 +146,21 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
   const isJimengSeedanceSelected = isJimengCliSelected && /seedance|jimeng-video|video/i.test(externalProviderModel);
   const jimengSeedanceMode = normalizeJimengSeedanceMode(providerParams.frameMode ?? d?.jimengFrameMode);
   const updateProviderParams = (patch: Record<string, any>) => update({ providerParams: { ...providerParams, ...patch } });
-  // 主模型 id (对应 VIDEO_MODELS 项)
-  const rawModel = typeof d?.model === 'string' ? d.model : '';
-  const isLegacySora2Model = /^sora-2(?:-\d{4}-\d{2}-\d{2})?$/.test(rawModel);
-  const mainId = d?.mainId || (isLegacySora2Model ? 'sora-2' : (d?.model && VIDEO_MODELS.find((m) => m.id === d.model || m.apiModelOptions.some((o) => o.value === d.model))?.id)) || VIDEO_MODELS[0].id;
-  const modelDef = useMemo(() => VIDEO_MODELS.find((m) => m.id === mainId) || VIDEO_MODELS[0], [mainId]);
+  const modelDef = useMemo(() => resolveVideoModel(d?.mainId, d?.model), [d?.mainId, d?.model]);
+  const isSeedanceModel = !isExternalSelected && modelDef.kind === 'seedance';
   // 子模型(上游真实 model 名)
   const apiModel: string = d?.model && modelDef.apiModelOptions.some((o) => o.value === d.model) ? d.model : modelDef.apiModelOptions[0].value;
   // 各参数(跳过着调用 update 默认值)
   const ratio: string = d?.ratio || modelDef.defaultRatio;
   const duration: number = d?.duration ?? modelDef.defaultDuration ?? (modelDef.durations?.[0] || 0);
-  const resolution: string = d?.resolution || (isJimengSeedanceSelected ? '720p' : modelDef.defaultResolution || '');
+  const resolution: string = d?.resolution || ((isSeedanceModel || isJimengSeedanceSelected) ? '720p' : modelDef.defaultResolution || '');
   const seed: number = typeof d?.seed === 'number' ? d.seed : 0;
   const enhancePrompt: boolean = d?.enhancePrompt ?? false;
   const enableUpsample: boolean = d?.enableUpsample ?? false;
+  const generateAudio: boolean = d?.generateAudio ?? true;
+  const returnLastFrame: boolean = d?.returnLastFrame ?? false;
+  const watermark: boolean = d?.watermark ?? false;
+  const outputFormat: 'mp4' | 'mov' = d?.outputFormat === 'mov' ? 'mov' : 'mp4';
 
   // FAL 专属参数
   const isFal = isFalVideoModel(apiModel);
@@ -150,13 +170,15 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
   const isVeoOmni = !isExternalSelected && apiModel === 'veo-omni-10s';
   const showBuiltinFalControls = !isExternalSelected && isFal && !!falReg;
   const showGenericVideoControls = isExternalSelected || !isFal;
-  const ratioOptions = isJimengSeedanceSelected
-    ? ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
+  const ratioOptions = isSeedanceModel || isJimengSeedanceSelected
+    ? VIDEO_SEEDANCE_RATIOS
     : modelDef.ratios;
-  const durationOptions = isJimengSeedanceSelected
+  const durationOptions = isSeedanceModel
+    ? (modelDef.durations || [])
+    : isJimengSeedanceSelected
     ? [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     : modelDef.durations || [];
-  const resolutionOptions = isJimengSeedanceSelected
+  const resolutionOptions = isSeedanceModel || isJimengSeedanceSelected
     ? ['480p', '720p', '1080p']
     : modelDef.resolutions || [];
   // veo-fal 专属
@@ -204,6 +226,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
     () => filterExcludedMaterials(upstream.images, excludedMaterialIds),
     [upstream.images, excludedMaterialIds],
   );
+  const excludeUpstreamMaterial = useExcludeUpstreamMaterial(id, [...upstream.texts, ...upstream.images, ...upstream.videos, ...upstream.audios], excludedMaterialIds);
   const visibleUpstreamVideos = useMemo(
     () => filterExcludedMaterials(upstream.videos, excludedMaterialIds),
     [upstream.videos, excludedMaterialIds],
@@ -225,7 +248,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
   const handleExcludeUpstreamMaterial = (m: Material) => {
     if (m.origin !== 'upstream') return;
     update({
-      excludedMaterialIds: excludeMaterialId(excludedMaterialIds, m.id),
+      excludedMaterialIds: excludeUpstreamMaterial(m),
       materialOrder: materialOrder.filter((itemId) => itemId !== m.id),
     });
   };
@@ -267,6 +290,8 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
   const maxMentionRefs =
     isVeoOmni
       ? 1
+      : isSeedanceModel
+      ? modelDef.maxRefImages
       : isJimengSeedanceSelected
       ? JIMENG_SEEDANCE_LIMITS.images
       : isFal && falReg
@@ -274,8 +299,8 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
         ? 1
         : falReg.maxRefImages
       : modelDef.maxRefImages;
-  const maxMentionVideos = isJimengSeedanceSelected ? JIMENG_SEEDANCE_LIMITS.videos : 0;
-  const maxMentionAudios = isJimengSeedanceSelected ? JIMENG_SEEDANCE_LIMITS.audios : 0;
+  const maxMentionVideos = isSeedanceModel ? 10 : isJimengSeedanceSelected ? JIMENG_SEEDANCE_LIMITS.videos : 0;
+  const maxMentionAudios = isSeedanceModel ? 10 : isJimengSeedanceSelected ? JIMENG_SEEDANCE_LIMITS.audios : 0;
   const mentionMaterials = useMemo(
     () => [
       ...orderedImages,
@@ -323,7 +348,9 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
     });
   };
 
+  const externalAbortRef = useRef<AbortController | null>(null);
   const stopPoll = () => {
+    externalAbortRef.current?.abort();
     if (pollTimer.current) {
       window.clearInterval(pollTimer.current);
       pollTimer.current = null;
@@ -358,7 +385,10 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
       const POLL_INT = VIDEO_POLL_INTERVAL_MS;
       const MAX = VIDEO_MAX_POLL; // 60 分钟
       let lastProgress = '';
+      let pollInFlight = false;
       pollTimer.current = window.setInterval(async () => {
+        if (pollInFlight) return;
+        pollInFlight = true;
         elapsed += 1;
         if (elapsed > MAX) {
           stopPoll();
@@ -369,18 +399,20 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
           return;
         }
         try {
-          const r = await queryVideo(tid, apiModel);
+          const r = isSeedanceModel
+            ? await querySeedance(tid)
+            : await queryVideo(tid, apiModel);
           if (r.progress && r.progress !== lastProgress) {
             lastProgress = r.progress;
             logBus.debug(`[${elapsed}/${MAX}] status=${r.status} progress=${r.progress}`, src);
           }
-          if (r.status === 'SUCCESS' && r.videoUrl) {
+          if ((r.status === 'SUCCESS' || r.status === 'succeeded') && r.videoUrl) {
             stopPoll();
-            update({ status: 'success', videoUrl: r.videoUrl, progress: '100%' });
+            update({ status: 'success', videoUrl: r.videoUrl, videoUrls: [r.videoUrl], progress: '100%' });
             logBus.success(`任务完成 → ${r.videoUrl}`, src);
             taskCompletionSound.notifyComplete(id, 'video');
             resolve();
-          } else if (r.status === 'FAILURE') {
+          } else if (r.status === 'FAILURE' || r.status === 'failed') {
             stopPoll();
             const msg = r.failReason || '生成失败';
             update({ status: 'error', error: msg });
@@ -393,6 +425,8 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
         } catch (e: any) {
           // 偶尔失败不停止
           console.warn('轮询出错', e?.message);
+        } finally {
+          pollInFlight = false;
         }
       }, POLL_INT);
     });
@@ -408,7 +442,10 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
       let elapsed = 0;
       const POLL_INT = VIDEO_FAL_POLL_INTERVAL_MS;
       const MAX = VIDEO_FAL_MAX_POLL; // 60分钟
+      let pollInFlight = false;
       pollTimer.current = window.setInterval(async () => {
+        if (pollInFlight) return;
+        pollInFlight = true;
         elapsed += 1;
         if (elapsed > MAX) {
           stopPoll();
@@ -423,7 +460,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
           if (elapsed % 10 === 0) logBus.debug(`[FAL ${elapsed}/${MAX}] status=${r.status}`, src);
           if (r.status === 'completed' && r.videoUrl) {
             stopPoll();
-            update({ status: 'success', videoUrl: r.videoUrl, progress: '100%' });
+            update({ status: 'success', videoUrl: r.videoUrl, videoUrls: [r.videoUrl], progress: '100%' });
             logBus.success(`FAL 视频完成 → ${r.videoUrl}`, src);
             taskCompletionSound.notifyComplete(id, 'video');
             resolve();
@@ -439,6 +476,8 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
           }
         } catch (e: any) {
           console.warn('FAL 轮询出错', e?.message);
+        } finally {
+          pollInFlight = false;
         }
       }, POLL_INT);
     });
@@ -447,23 +486,27 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
   const handleGenerate = async () => {
     setError(null);
     const { prompt: upstreamPrompt, imageUrls, videoUrls, audioUrls } = collectUpstream();
-    const imageMentionMaterials = selectMentionedMaterials(
-      [...orderedImages, ...localRefMaterials.filter((m) => m.kind === 'image')],
-      promptMentions,
-      Math.max(1, maxMentionRefs || modelDef.maxRefImages || 8),
-      ['image'],
+    // @提及只决定「哪些素材优先入选」（模型可用参考图数量有限时，保证被引用的素材一定进来），
+    // 不改变素材顺序：发送顺序始终跟随节点里的素材预览顺序，与统一角标 @image1 / @video2 / @audio3 一致。
+    const imageCandidates = [...orderedImages, ...localRefMaterials.filter((m) => m.kind === 'image')];
+    const videoCandidates = [...orderedVideos, ...localRefMaterials.filter((m) => m.kind === 'video')];
+    const audioCandidates = [...orderedAudios, ...localRefMaterials.filter((m) => m.kind === 'audio')];
+    const imageMentionMaterials = orderSelectionByMaterials(
+      selectMentionedMaterials(
+        imageCandidates,
+        promptMentions,
+        Math.max(1, maxMentionRefs || modelDef.maxRefImages || 8),
+        ['image'],
+      ),
+      imageCandidates,
     );
-    const videoMentionMaterials = selectMentionedMaterials(
-      [...orderedVideos, ...localRefMaterials.filter((m) => m.kind === 'video')],
-      promptMentions,
-      maxMentionVideos,
-      ['video'],
+    const videoMentionMaterials = orderSelectionByMaterials(
+      selectMentionedMaterials(videoCandidates, promptMentions, maxMentionVideos, ['video']),
+      videoCandidates,
     );
-    const audioMentionMaterials = selectMentionedMaterials(
-      [...orderedAudios, ...localRefMaterials.filter((m) => m.kind === 'audio')],
-      promptMentions,
-      maxMentionAudios,
-      ['audio'],
+    const audioMentionMaterials = orderSelectionByMaterials(
+      selectMentionedMaterials(audioCandidates, promptMentions, maxMentionAudios, ['audio']),
+      audioCandidates,
     );
     const selectedMentionMaterials = [...imageMentionMaterials, ...videoMentionMaterials, ...audioMentionMaterials];
     const prioritizeUrls = (urls: string[], selected: Material[], limit: number) => {
@@ -483,7 +526,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
       return;
     }
     taskCompletionSound.primeAudio();
-    update({ status: 'submitting', error: null, videoUrl: null, taskId: null });
+      update({ status: 'submitting', error: null, videoUrl: null, videoUrls: [], taskId: null });
     try {
       if (isExternalSelected && providerSelection.provider) {
         const providerModel = externalProviderModel;
@@ -496,6 +539,8 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
             : `扩展平台视频提交: ${providerSelection.provider.label || providerSelection.provider.id} · ${providerModel} · refs=${refs.length}`,
           src,
         );
+        const externalController = new AbortController();
+        externalAbortRef.current = externalController;
         const r = await generateExternalVideo({
           providerId: providerSelection.provider.id,
           providerModel,
@@ -512,14 +557,21 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
           providerParams: isJimengSeedanceSelected
             ? { ...providerParams, frameMode: jimengSeedanceMode }
             : providerParams,
-        });
+        }, providerSelection.provider.protocol === 'openai-compatible' ? {
+          signal: externalController.signal,
+          onSubmitted: (taskId) => {
+            update({ status: 'polling', taskId, lastPrompt: finalPrompt, progress: '已提交，等待生成' });
+            logBus.info(`扩展视频任务已提交 taskId=${taskId}`, src);
+          },
+        } : undefined);
+        if (externalController.signal.aborted) return;
         const nextVideoUrl = r.videoUrls[0];
         if (!nextVideoUrl) throw new Error('扩展平台没有返回视频。');
         update({
           status: 'success',
           videoUrl: nextVideoUrl,
-          videoUrls: r.videoUrls,
-          remoteVideoUrls: r.remoteVideoUrls,
+          videoUrls: [nextVideoUrl],
+          remoteVideoUrls: Array.isArray(r.remoteVideoUrls) ? r.remoteVideoUrls.slice(0, 1) : r.remoteVideoUrls,
           taskId: r.taskId || null,
           lastPrompt: finalPrompt,
           progress: '100%',
@@ -599,7 +651,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
 
         const r = await submitVideoFal(falReq);
         if (r.sync && r.videoUrl) {
-          update({ status: 'success', videoUrl: r.videoUrl, lastPrompt: finalPrompt, progress: '100%' });
+          update({ status: 'success', videoUrl: r.videoUrl, videoUrls: [r.videoUrl], lastPrompt: finalPrompt, progress: '100%' });
           logBus.success(`FAL 同步完成 → ${r.videoUrl}`, src);
           taskCompletionSound.notifyComplete(id, 'video');
         } else {
@@ -616,6 +668,41 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
       // 参考图预处理:
       //   - Grok: 直接传 URL (本地 /files/* 也可,后端会转上游 URL)
       //   - Veo / Sora2 / Seedance: 转 base64
+      if (isSeedanceModel) {
+        const refs = prioritizeUrls(imageUrls, imageMentionMaterials, maxMentionRefs);
+        const videoRefs = prioritizeUrls(videoUrls, videoMentionMaterials, maxMentionVideos);
+        const audioRefs = prioritizeUrls(audioUrls, audioMentionMaterials, maxMentionAudios);
+        const seedanceReq: SeedanceSubmitRequest = {
+          nodeId: id,
+          model: apiModel,
+          prompt: finalPrompt,
+          ratio,
+          duration: Number(duration),
+          resolution,
+          generate_audio: generateAudio,
+          return_last_frame: returnLastFrame,
+          watermark,
+          output_format: outputFormat,
+          seed: seed > 0 ? seed : undefined,
+          refImages: refs,
+          videos: videoRefs,
+          audios: audioRefs,
+          omni_reference_task_type: videoRefs.length ? 'auto' : undefined,
+        };
+        const frameMode = normalizeJimengSeedanceMode(providerParams.frameMode ?? d?.jimengFrameMode);
+        if (frameMode === 'first' && refs[0]) seedanceReq.firstFrame = refs[0];
+        if (frameMode === 'firstlast' && refs.length > 1) {
+          seedanceReq.firstFrame = refs[0];
+          seedanceReq.lastFrame = refs[1];
+          seedanceReq.refImages = refs.slice(2);
+        }
+        logBus.info(`Seedance 片段提交: ${apiModel} ${duration}s ${ratio} ${resolution} refs=${refs.length} videos=${videoRefs.length}`, src);
+        const r = await submitSeedance(seedanceReq);
+        update({ status: 'polling', taskId: r.taskId, lastPrompt: finalPrompt, progress: '0%' });
+        await startPolling(r.taskId);
+        return;
+      }
+
       const refs = prioritizeUrls(imageUrls, imageMentionMaterials, isVeoOmni ? 1 : modelDef.maxRefImages);
       let images: string[] | undefined;
       if (modelDef.supportImages && refs.length > 0) {
@@ -676,6 +763,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
       await startPolling(r.taskId);
     } catch (e: any) {
       const msg = e?.message || '提交失败';
+      if (e?.name === 'AbortError') return;
       setError(msg);
       update({ status: 'error', error: msg });
       logBus.error(`提交失败: ${msg}`, src);
@@ -708,16 +796,16 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
     if (payload.kind === 'image' && payload.url) {
       const cur = Array.isArray(d?.localRefImages) ? d.localRefImages : [];
       if (cur.indexOf(payload.url) !== -1) return;
-      const cap = isJimengSeedanceSelected ? JIMENG_SEEDANCE_LIMITS.images : (modelDef.maxRefImages || 7) + 4;
+      const cap = isSeedanceModel ? modelDef.maxRefImages : isJimengSeedanceSelected ? JIMENG_SEEDANCE_LIMITS.images : (modelDef.maxRefImages || 7) + 4;
       if (cur.length >= cap) return;
       update({ localRefImages: [...cur, payload.url] });
-    } else if (payload.kind === 'video' && payload.url && isJimengSeedanceSelected) {
+    } else if (payload.kind === 'video' && payload.url && (isSeedanceModel || isJimengSeedanceSelected)) {
       const cur = Array.isArray(d?.localRefVideos) ? d.localRefVideos : [];
-      if (cur.indexOf(payload.url) !== -1 || cur.length >= JIMENG_SEEDANCE_LIMITS.videos) return;
+      if (cur.indexOf(payload.url) !== -1 || cur.length >= maxMentionVideos) return;
       update({ localRefVideos: [...cur, payload.url] });
-    } else if (payload.kind === 'audio' && payload.url && isJimengSeedanceSelected) {
+    } else if (payload.kind === 'audio' && payload.url && (isSeedanceModel || isJimengSeedanceSelected)) {
       const cur = Array.isArray(d?.localRefAudios) ? d.localRefAudios : [];
-      if (cur.indexOf(payload.url) !== -1 || cur.length >= JIMENG_SEEDANCE_LIMITS.audios) return;
+      if (cur.indexOf(payload.url) !== -1 || cur.length >= maxMentionAudios) return;
       update({ localRefAudios: [...cur, payload.url] });
     } else if (payload.kind === 'text' && typeof payload.text === 'string') {
       update({ prompt: payload.text });
@@ -725,7 +813,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
   };
   const { dropProps, isAccepting } = useMaterialDropTarget({
     id,
-    accepts: isJimengSeedanceSelected ? ['image', 'video', 'audio', 'text'] : ['image', 'text'],
+    accepts: isSeedanceModel || isJimengSeedanceSelected ? ['image', 'video', 'audio', 'text'] : ['image', 'text'],
     onDrop: handleDrop,
   });
 
@@ -736,32 +824,54 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
   const previewTitle = isJimengSeedanceSelected
     ? `上游素材 · 图${Math.min(refsCount, JIMENG_SEEDANCE_LIMITS.images)}/${JIMENG_SEEDANCE_LIMITS.images} 视${Math.min(videoRefsCount, JIMENG_SEEDANCE_LIMITS.videos)}/${JIMENG_SEEDANCE_LIMITS.videos} 音${Math.min(audioRefsCount, JIMENG_SEEDANCE_LIMITS.audios)}/${JIMENG_SEEDANCE_LIMITS.audios}`
     : `上游素材 · 参考图 ${Math.min(refsCount, maxMentionRefs)}/${maxMentionRefs}`;
+  const videoAccent = themeTokens.portVideo || themeTokens.accent;
+  const nodeBorderColor = selected
+    ? themeTokens.borderStrong
+    : isAccepting
+      ? themeTokens.success
+      : themeTokens.border;
+  const nodeCardStyle: CSSProperties = {
+    background: themeTokens.nodeBg,
+    borderColor: nodeBorderColor,
+    borderRadius: themeTokens.radiusNode,
+    color: themeTokens.textMain,
+    backdropFilter: 'blur(8px)',
+    boxShadow: isAccepting
+      ? `0 0 0 2px color-mix(in srgb, ${themeTokens.success} 42%, transparent), 0 12px 30px color-mix(in srgb, ${themeTokens.success} 18%, transparent)`
+      : selected
+        ? `${themeTokens.shadowPanel}, 0 0 0 2px color-mix(in srgb, ${themeTokens.borderStrong} 32%, transparent)`
+        : themeTokens.shadowPanel,
+  };
+  const handleStyle: CSSProperties = {
+    background: videoAccent,
+    border: `2px solid ${themeTokens.panelBgElevated}`,
+    boxShadow: `0 0 0 4px color-mix(in srgb, ${videoAccent} 18%, transparent), 0 0 12px color-mix(in srgb, ${videoAccent} 36%, transparent)`,
+  };
+  const iconStyle: CSSProperties = {
+    background: `color-mix(in srgb, ${videoAccent} 18%, transparent)`,
+    color: videoAccent,
+    boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${videoAccent} 46%, transparent)`,
+  };
 
   return (
     <div
       {...dropProps}
-      className={`relative rounded-xl border-2 transition-all w-[300px] ${
-        selected ? 'border-rose-400 shadow-2xl shadow-rose-500/20' : isAccepting ? 'border-emerald-400' : 'border-white/15 hover:border-white/30'
-      }`}
-      style={{
-        background: 'rgba(20,20,22,.92)',
-        backdropFilter: 'blur(8px)',
-        boxShadow: isAccepting ? '0 0 0 2px rgba(52,211,153,.45), 0 12px 30px rgba(52,211,153,.18)' : undefined,
-      }}
+      className="t8-video-node relative rounded-xl border-2 transition-all w-[300px]"
+      style={nodeCardStyle}
     >
-      <Handle type="target" position={Position.Left} className="!bg-rose-400 !border-0" />
-      <Handle type="source" position={Position.Right} className="!bg-rose-400 !border-0" />
+      <Handle type="target" position={Position.Left} style={handleStyle} />
+      <Handle type="source" position={Position.Right} style={handleStyle} />
 
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-white/10">
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-white/10" style={{ borderColor: themeTokens.border }}>
         <div
           className="w-6 h-6 rounded flex items-center justify-center"
-          style={{ background: 'rgba(244,63,94,.2)', color: '#fda4af', boxShadow: 'inset 0 0 0 1px rgba(244,63,94,.45)' }}
+          style={iconStyle}
         >
           <VideoIcon size={13} />
         </div>
         <div className="flex-1">
-          <div className="text-sm font-semibold text-white">视频</div>
-          <div className="text-[10px] text-white/40">
+          <div className="text-sm font-semibold text-white" style={{ color: themeTokens.textMain }}>视频</div>
+          <div className="text-[10px] text-white/40" style={{ color: themeTokens.textDim }}>
             {isExternalSelected && providerSelection.provider
               ? `${providerSelection.provider.label || providerSelection.provider.id} · ${externalProviderModel || '未选模型'}`
               : `${modelDef.label} · ${modelDef.kind}`}
@@ -770,87 +880,68 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
       </div>
 
       <div className="p-2.5 space-y-2" onMouseDown={(e) => e.stopPropagation()}>
-        {videoAdvancedProviders.length > 0 && (
-          <div className="rounded border border-white/10 bg-white/[0.03] p-2 space-y-2">
-            <button
-              type="button"
-              onClick={() => update({ advancedProviderOpen: !d?.advancedProviderOpen })}
-              className="w-full flex items-center justify-between text-[10px] font-semibold text-white/70 hover:text-white"
+        <div className="flex min-w-0 items-center gap-1.5">
+          {videoAdvancedProviders.length > 0 && (
+            <select
+              value={isExternalSelected ? providerSelection.providerId : 'zhenzhen'}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                if (nextId === 'zhenzhen') {
+                  update({ providerSource: 'zhenzhen', providerId: '', providerModel: '' });
+                  return;
+                }
+                const provider = videoAdvancedProviders.find((item) => item.id === nextId);
+                if (!provider) return;
+                const nextModels = advancedProviderModelOptions(provider, 'video');
+                update({
+                  providerSource: provider.protocol,
+                  providerId: provider.id,
+                  providerModel: nextModels[0] || '',
+                });
+              }}
+              title="来源"
+              aria-label="来源"
+              className="w-[42%] shrink-0 rounded bg-white/5 border border-white/10 px-2 py-1 text-xs font-semibold text-white outline-none focus:border-white/30"
             >
-              <span>高级来源</span>
-              <span>{isExternalSelected && providerSelection.provider ? providerSelection.provider.label : '默认视频接口'}</span>
-            </button>
-            {d?.advancedProviderOpen && (
-              <div className="space-y-2">
-                <div>
-                  <label className="text-[10px] text-white/50 block mb-1">平台</label>
-                  <select
-                    value={isExternalSelected ? providerSelection.providerId : 'zhenzhen'}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      if (nextId === 'zhenzhen') {
-                        update({ providerSource: 'zhenzhen', providerId: '', providerModel: '' });
-                        return;
-                      }
-                      const provider = videoAdvancedProviders.find((item) => item.id === nextId);
-                      if (!provider) return;
-                      const nextModels = advancedProviderModelOptions(provider, 'video');
-                      update({
-                        providerSource: provider.protocol,
-                        providerId: provider.id,
-                        providerModel: nextModels[0] || '',
-                      });
-                    }}
-                    style={{ background: '#18181b', color: '#ffffff' }}
-                    className="w-full rounded border border-white/10 px-2 py-1 text-xs outline-none focus:border-white/30"
-                  >
-                    <option value="zhenzhen" style={{ background: '#18181b', color: '#ffffff' }}>通用 API（默认）</option>
-                    {videoAdvancedProviders.map((provider) => (
-                      <option key={provider.id} value={provider.id} style={{ background: '#18181b', color: '#ffffff' }}>
-                        {provider.label || provider.id}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {isExternalSelected && providerSelection.provider && (
-                  <div>
-                    <label className="text-[10px] text-white/50 block mb-1">外部模型</label>
-                    <select
-                      value={externalProviderModel}
-                      onChange={(e) => update({ providerModel: e.target.value })}
-                      style={{ background: '#18181b', color: '#ffffff' }}
-                      className="w-full rounded border border-white/10 px-2 py-1 text-xs outline-none focus:border-white/30"
-                    >
-                      {externalModelOptions.map((m) => (
-                        <option key={m} value={m} style={{ background: '#18181b', color: '#ffffff' }}>{m}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                {savedExternalMissing && (
-                  <div className="text-[10px] text-amber-200 bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1">
-                    当前画布记录的扩展平台未启用或不存在，已临时回到默认来源。
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 主模型 */}
-        {!isExternalSelected && (
-        <div>
-          <label className="text-[10px] text-white/50 block mb-1">模型类型</label>
-          <select
-            value={modelDef.id}
-            onChange={(e) => switchMainModel(e.target.value)}
-            className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30"
-          >
-            {VIDEO_MODELS.filter((m) => m.kind !== 'seedance').map((m) => (
-              <option key={m.id} value={m.id} className="bg-zinc-900">{m.label}</option>
-            ))}
-          </select>
+              <option value="zhenzhen" className="bg-zinc-900">通用 API</option>
+              {videoAdvancedProviders.map((provider) => (
+                <option key={provider.id} value={provider.id} className="bg-zinc-900">
+                  {provider.label || provider.id}
+                </option>
+              ))}
+            </select>
+          )}
+          {isExternalSelected && providerSelection.provider ? (
+            <select
+              value={externalProviderModel}
+              onChange={(e) => update({ providerModel: e.target.value })}
+              title="模型"
+              aria-label="模型"
+              className="min-w-0 flex-1 rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30"
+            >
+              {externalModelOptions.length ? externalModelOptions.map((m) => (
+                <option key={m} value={m} className="bg-zinc-900">{m}</option>
+              )) : <option value="" className="bg-zinc-900">无可用模型</option>}
+            </select>
+          ) : (
+            <select
+              value={modelDef.id}
+              onChange={(e) => switchMainModel(e.target.value)}
+              title="模型"
+              aria-label="模型"
+              className="min-w-0 flex-1 rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30"
+            >
+              {VIDEO_MODELS.map((m) => (
+                <option key={m.id} value={m.id} className="bg-zinc-900">{m.label}</option>
+              ))}
+            </select>
+          )}
         </div>
+
+        {savedExternalMissing && (
+          <div className="text-[10px] text-amber-200 bg-amber-500/10 border border-amber-500/20 rounded px-2 py-1">
+            当前画布记录的扩展平台未启用或不存在，已临时回到默认来源。
+          </div>
         )}
 
         {/* 子模型(主项目 veo_model / gk_model) */}
@@ -883,7 +974,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
             <div className="grid grid-cols-2 gap-1.5">
               <div>
                 <label className="text-[10px] text-white/50 block mb-1">比例 (FAL)</label>
-                <select value={vfRatio} onChange={(e) => update({ vfRatio: e.target.value })} className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30">
+                <select value={vfRatio} onChange={(e) => updateRatio('vfRatio', e.target.value)} className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30">
                   {VEO_FAL_RATIOS.map((r) => <option key={r} value={r} className="bg-zinc-900">{r}</option>)}
                 </select>
               </div>
@@ -941,7 +1032,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
                 </div>
                 <div>
                   <label className="text-[10px] text-white/50 block mb-1">比例 (FAL)</label>
-                  <select value={gkfRatio} onChange={(e) => update({ gkfRatio: e.target.value })} className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30">
+                  <select value={gkfRatio} onChange={(e) => updateRatio('gkfRatio', e.target.value)} className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30">
                     {GROK_FAL_RATIOS.map((r) => <option key={r} value={r} className="bg-zinc-900">{r}</option>)}
                   </select>
                 </div>
@@ -991,7 +1082,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
               </div>
               <div>
                 <label className="text-[10px] text-white/50 block mb-1">比例</label>
-                <select value={soraRatio} onChange={(e) => update({ soraRatio: e.target.value })} className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30">
+                <select value={soraRatio} onChange={(e) => updateRatio('soraRatio', e.target.value)} className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30">
                   {SORA2_FAL_RATIOS.map((r) => <option key={r} value={r} className="bg-zinc-900">{r}</option>)}
                 </select>
               </div>
@@ -1090,13 +1181,40 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
         )}
 
         {/* 比例(非 FAL 时显示原始控件) */}
+        {isSeedanceModel && (
+          <div className="rounded border border-rose-300/20 bg-rose-500/5 p-1.5 space-y-1.5">
+            <div className="text-[10px] font-semibold text-rose-200/80">Seedance 2.5 片段设置</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <label className="flex items-center gap-1 text-[10px] text-white/60 cursor-pointer">
+                <input type="checkbox" checked={generateAudio} onChange={(e) => update({ generateAudio: e.target.checked })} className="accent-rose-400" />
+                生成音频
+              </label>
+              <label className="flex items-center gap-1 text-[10px] text-white/60 cursor-pointer">
+                <input type="checkbox" checked={returnLastFrame} onChange={(e) => update({ returnLastFrame: e.target.checked })} className="accent-rose-400" />
+                返回末帧
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <label className="text-[10px] text-white/50">格式
+                <select value={outputFormat} onChange={(e) => update({ outputFormat: e.target.value })} className="mt-1 w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white">
+                  <option value="mp4">MP4</option><option value="mov">MOV</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-1 text-[10px] text-white/60 cursor-pointer pt-4">
+                <input type="checkbox" checked={watermark} onChange={(e) => update({ watermark: e.target.checked })} className="accent-rose-400" />
+                水印
+              </label>
+            </div>
+          </div>
+        )}
+
         {showGenericVideoControls && (
         <div className="grid grid-cols-2 gap-1.5">
           <div>
             <label className="text-[10px] text-white/50 block mb-1">比例</label>
             <select
               value={ratio}
-              onChange={(e) => update({ ratio: e.target.value })}
+              onChange={(e) => updateRatio('ratio', e.target.value)}
               className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30"
             >
               {ratioOptions.map((r) => (
@@ -1192,6 +1310,32 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
             selected={!!selected}
             isDark={isDark}
             groups={previewGroups}
+            actions={(
+              <>
+                <VideoReferenceUploadButton
+                  nodeId={id}
+                  limits={{ image: maxMentionRefs, video: maxMentionVideos, audio: maxMentionAudios }}
+                  upstreamUrls={{
+                    image: orderedImages.map(({ url }) => url),
+                    video: orderedVideos.map(({ url }) => url),
+                    audio: orderedAudios.map(({ url }) => url),
+                  }}
+                  soraImageMode={isFal && falReg?.paramKind === 'sora-fal'}
+                  onError={setError}
+                />
+                <VideoImageResourcePicker
+                  nodeId={id}
+                  existingUrls={[...orderedImages.map(({ url }) => url), ...localRefImages]}
+                  maxImages={maxMentionRefs}
+                  addImages={(urls) => update({
+                    localRefImages: [...localRefImages, ...urls],
+                    ...(isFal && falReg?.paramKind === 'sora-fal' && soraMode === 'text_to_video'
+                      ? { soraMode: 'image_to_video' }
+                      : {}),
+                  })}
+                />
+              </>
+            )}
             title={previewTitle}
           />
         )}
@@ -1200,7 +1344,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
         {modelDef.supportImages && (localRefImages.length + localRefVideos.length + localRefAudios.length) > 0 && (
           <div className="rounded border border-emerald-400/30 bg-emerald-500/5 p-1.5 space-y-1">
             <div className="text-[10px] text-emerald-200/80">
-              本地拖入 · 图{localRefImages.length} 视{localRefVideos.length} 音{localRefAudios.length}
+              节点参考素材 · 图{localRefImages.length} 视{localRefVideos.length} 音{localRefAudios.length}
             </div>
             {localRefImages.length > 0 && (
               <div className="flex gap-1 flex-wrap">

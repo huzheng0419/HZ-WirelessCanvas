@@ -1,0 +1,4 @@
+interface:
+  display_name: "SD2.5V5"
+  short_description: "小说剧本转即梦视频分镜，按需生成角色卡、场景资产与白底道具提示词"
+  default_prompt: "使用 $sd2-5-v5 将我的中文小说或短剧脚本转成即梦/Seedance 2.0 视频分镜提示词；只有我明确要求时，才继续生成角色卡、场景空镜或白底道具提示词。"

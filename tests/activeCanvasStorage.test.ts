@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ACTIVE_CANVAS_STORAGE_KEY,
+  canvasUrlWithId,
   readActiveCanvasId,
+  readCanvasIdFromUrl,
   resolveActiveCanvasId,
   writeActiveCanvasId,
 } from '../src/utils/activeCanvasStorage.ts';
@@ -38,4 +40,19 @@ test('active canvas id can be persisted and cleared per browser storage', () => 
 
   writeActiveCanvasId(null, storage);
   assert.equal(readActiveCanvasId(storage), null);
+});
+
+test('refreshes of two tabs restore their own linked canvas despite shared browser storage', () => {
+  const storage = storageStub();
+  const base = 'http://localhost:18766/?theme=dark#workspace';
+  const firstTab = canvasUrlWithId(base, 'mine');
+  const secondTab = canvasUrlWithId(base, 'recent');
+  writeActiveCanvasId('recent', storage);
+  const sharedId = readActiveCanvasId(storage);
+
+  assert.equal(resolveActiveCanvasId(canvases, null, sharedId, readCanvasIdFromUrl(firstTab.search)), 'mine');
+  assert.equal(resolveActiveCanvasId(canvases, null, sharedId, readCanvasIdFromUrl(secondTab.search)), 'recent');
+  assert.equal(firstTab.searchParams.get('theme'), 'dark');
+  assert.equal(firstTab.hash, '#workspace');
+  assert.equal(readCanvasIdFromUrl(canvasUrlWithId(firstTab.href, null).search), null);
 });

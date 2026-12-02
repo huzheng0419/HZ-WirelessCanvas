@@ -180,7 +180,7 @@ export function createScriptBreakdownOutputNodes({
   const baseX = (current?.position.x || 0) + currentW + 80;
   const baseY = (current?.position.y || 0) + 40;
   const textSize = defaultSizeOf('text');
-  const imageSize = defaultSizeOf('image');
+  const imageSize = defaultSizeOf('image-v4');
   const gapX = 56;
   const gapY = 96;
   const imageBaseX = baseX + textSize.w + gapX;
@@ -195,7 +195,7 @@ export function createScriptBreakdownOutputNodes({
   const specs: Array<{
     kind: ScriptBreakdownKind;
     itemKey: string;
-    type: 'text' | 'image';
+    type: 'text' | 'image-v4';
     x: number;
     y: number;
     w: number;
@@ -227,18 +227,22 @@ export function createScriptBreakdownOutputNodes({
     specs.push({
       kind: spec.kind,
       itemKey: spec.item.key,
-      type: 'image',
+      type: 'image-v4',
       x: imageBaseX + (index % GRID_COLS) * (imageSize.w + gapX),
       y: baseY + Math.floor(index / GRID_COLS) * (imageSize.h + gapY),
       w: imageSize.w,
       h: imageSize.h,
       data: {
         label: `${SCRIPT_BREAKDOWN_LABEL[spec.kind]} · ${spec.item.title}`,
+        imageV4Mode: 'text-image',
         model: 'gpt-image-2',
         apiModel: 'gpt-image-2',
         aspectRatio: spec.kind === 'scene' ? '16:9' : '1:1',
         sizeLevel: '1K',
+        quality: 'medium',
+        imageCount: 1,
         referenceImages: [],
+        promptMentions: [],
         prompt: spec.item.prompt,
         scriptBreakdownSourceId: sourceNodeId,
         scriptBreakdownKind: spec.kind,
@@ -306,6 +310,7 @@ export function createScriptBreakdownOutputNodes({
         if (!hit) return node;
         return {
           ...node,
+          type: hit.spec.type,
           position: {
             x: desired[hit.index].x + offset.dx,
             y: desired[hit.index].y + offset.dy,
@@ -331,7 +336,7 @@ export function createScriptBreakdownOutputNodes({
       })));
   }
 
-  const imageNodes = planned.filter((item) => item.spec.type === 'image');
+  const imageNodes = planned.filter((item) => item.spec.type === 'image-v4');
   if (imageNodes.length > 0) {
     const pad = 24;
     const headerH = 40;

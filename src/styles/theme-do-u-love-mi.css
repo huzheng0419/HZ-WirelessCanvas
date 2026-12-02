@@ -1,0 +1,566 @@
+/* DO U LOVE mi visual skin: Romantic Comic's cat-forward sister theme. */
+
+html[data-theme-visual="do-u-love-mi"] {
+  --du-orange: var(--t8-accent, #ff9f1c);
+  --du-orange-deep: #e56623;
+  --du-cream: #fff8dc;
+  --du-butter: #ffe7a3;
+  --du-pink: var(--t8-secondary, #ff8fb3);
+  --du-leaf: var(--t8-success, #47a447);
+  --du-ink: var(--t8-text-main, #24364b);
+  --du-node-ink: #171717;
+  --du-control-radius: min(var(--t8-radius-button, 9999px), 12px);
+  --du-line: color-mix(in srgb, var(--du-orange) 48%, transparent);
+  --du-glow: 0 14px 34px color-mix(in srgb, var(--du-orange) 28%, transparent);
+  --du-cat-trash-main: url('/assets/themes/do-u-love-mi/cat-bag-flower-preview.webp');
+  --du-cat-red-drink: url('/assets/themes/do-u-love-mi/cat-red-drink-preview.webp');
+  --du-cat-orange: url('/assets/themes/do-u-love-mi/cat-orange-preview.webp');
+  --du-cat-lime: url('/assets/themes/do-u-love-mi/cat-lime-preview.webp');
+  --du-cat-bag-mask: url('/assets/themes/do-u-love-mi/cat-bag-mask-preview.webp');
+  /* 鱼骨剪断光标 */
+  --t8-cut-cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24' fill='none' stroke='%23e56623' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'><path d='M4 12h16'/><path d='M8 12l-2.2-4.6'/><path d='M12 12l-2.2-4.6'/><path d='M16 12l-2.2-4.6'/><path d='M8 12l-2.2 4.6'/><path d='M12 12l-2.2 4.6'/><path d='M16 12l-2.2 4.6'/><circle cx='20.5' cy='12' r='1.2' fill='%23ff9f1c' stroke='none'/></svg>") 14 14, crosshair;
+  --t8-cut-color: #e56623;
+  --t8-cut-track: color-mix(in srgb, var(--du-orange-deep, #e56623) 86%, transparent);
+  --t8-cut-button-bg: #fff8dc;
+  --t8-cut-button-fg: var(--du-orange-deep, #e56623);
+  --t8-cut-button-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M3 10.5h18v3H3z M7 10.5L4.4 6.4l2.8 0.7z M11 10.5l-2.6-4.1l2.8 0.7z M15 10.5l-2.6-4.1l2.8 0.7z M7 13.5l-2.6 4.1l2.8-0.7z M11 13.5l-2.6 4.1l2.8-0.7z M15 13.5l-2.6 4.1l2.8-0.7z'/></svg>");
+}
+
+html[data-theme-visual="do-u-love-mi"] body,
+html[data-theme-visual="do-u-love-mi"] #root {
+  background: var(--t8-bg-app);
+  color: var(--du-ink);
+  font-family: var(--t8-font-family);
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-app-shell {
+  background:
+    radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--du-pink) 24%, transparent), transparent 24%),
+    radial-gradient(circle at 86% 12%, color-mix(in srgb, var(--du-leaf) 18%, transparent), transparent 26%),
+    linear-gradient(180deg, var(--t8-bg-app), var(--t8-bg-canvas)) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-canvas-shell {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 18% 16%, color-mix(in srgb, var(--du-pink) 16%, transparent), transparent 28%),
+    radial-gradient(circle at 78% 20%, color-mix(in srgb, var(--du-leaf) 14%, transparent), transparent 24%),
+    linear-gradient(180deg, var(--t8-bg-canvas), #fff7cf) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-canvas-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--du-orange) 18%, transparent) 0 50%, transparent 50% 100%) 0 0 / 40px 40px,
+    linear-gradient(0deg, color-mix(in srgb, var(--du-orange) 20%, transparent) 0 50%, transparent 50% 100%) 0 0 / 40px 40px,
+    radial-gradient(circle, color-mix(in srgb, var(--du-orange-deep) 86%, transparent) 0.7px, transparent 1px) 0 0 / 10px 10px;
+  opacity: 0.50;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-canvas-shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    var(--du-cat-trash-main) left max(22px, 3vw) bottom 72px / clamp(112px, 11vw, 168px) auto no-repeat,
+    var(--du-cat-red-drink) right max(28px, 4vw) top 78px / clamp(116px, 12vw, 178px) auto no-repeat,
+    var(--du-cat-orange) right max(42px, 7vw) bottom 28px / clamp(88px, 8vw, 138px) auto no-repeat,
+    var(--du-cat-lime) left max(38px, 6vw) top 88px / clamp(72px, 7vw, 112px) auto no-repeat,
+    var(--du-cat-bag-mask) right 28% bottom 34px / clamp(64px, 6vw, 96px) auto no-repeat,
+    radial-gradient(circle at 78% 68%, var(--du-pink) 0 2px, transparent 3px),
+    radial-gradient(circle at 31% 25%, var(--du-leaf) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 66% 18%, var(--du-orange-deep) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 18% 58%, #fff9e6 0 5px, var(--du-orange) 5.5px 10px, transparent 10.5px),
+    radial-gradient(circle at 90% 38%, #fff9e6 0 4px, var(--du-pink) 4.5px 9px, transparent 9.5px);
+  opacity: 0.38;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__background {
+  background: transparent !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__background-pattern circle {
+  fill: var(--t8-grid-dot) !important;
+  opacity: 0.34;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-topbar,
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar,
+html[data-theme-visual="do-u-love-mi"] .t8-panel,
+html[data-theme-visual="do-u-love-mi"] .t8-card,
+html[data-theme-visual="do-u-love-mi"] .t8-toolbar-panel,
+html[data-theme-visual="do-u-love-mi"] .react-flow__controls,
+html[data-theme-visual="do-u-love-mi"] .react-flow__minimap,
+html[data-theme-visual="do-u-love-mi"] .t8-context-menu,
+html[data-theme-visual="do-u-love-mi"] .t8-node-action-bar {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.70), transparent 60%),
+    var(--t8-bg-panel) !important;
+  border: 1px solid var(--du-line) !important;
+  color: var(--du-ink) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-topbar {
+  border-bottom: 2px solid color-mix(in srgb, var(--du-orange) 36%, transparent) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar {
+  border-right: 2px solid color-mix(in srgb, var(--du-orange) 26%, transparent) !important;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.84), rgba(255,246,205,0.96)),
+    var(--t8-bg-panel) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar :where([class*="text-white"], [class*="text-zinc-"], [class*="text-slate-"], [class*="text-neutral-"]) {
+  color: var(--du-ink) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar .opacity-60,
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar .opacity-50,
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar .opacity-40,
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar .opacity-30 {
+  opacity: 0.74 !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar [class*="bg-white/10"],
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar [class*="bg-black/10"],
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar [class*="bg-black/5"],
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar [class*="bg-white/5"] {
+  background-color: color-mix(in srgb, #ffffff 58%, var(--du-orange) 42%) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar-search-box {
+  background: color-mix(in srgb, #ffffff 72%, var(--du-butter) 28%) !important;
+  border: 1px solid color-mix(in srgb, var(--du-orange) 45%, transparent) !important;
+  border-radius: 999px !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar-search-box input::placeholder {
+  color: color-mix(in srgb, var(--du-ink) 48%, transparent) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="do-u-love-mi"] .t8-node {
+  position: relative;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--du-orange) 8%, transparent) 0 50%, transparent 50% 100%) 0 0 / 24px 24px,
+    linear-gradient(0deg, color-mix(in srgb, var(--du-orange) 9%, transparent) 0 50%, transparent 50% 100%) 0 0 / 24px 24px,
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--du-pink) 12%, transparent), transparent 30%),
+    linear-gradient(180deg, rgba(255,255,255,0.84), rgba(255,248,220,0.96)),
+    var(--t8-bg-node) !important;
+  border: 2px solid color-mix(in srgb, var(--du-orange) 40%, transparent) !important;
+  border-radius: var(--t8-radius-node) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+  color: var(--du-node-ink) !important;
+  overflow: visible !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child::before,
+html[data-theme-visual="do-u-love-mi"] .t8-node::before,
+html[data-theme-visual="do-u-love-mi"] .t8-card::before {
+  content: "";
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  top: -5px;
+  height: 10px;
+  background-image:
+    radial-gradient(circle at 50% 100%, #fff9e6 6px, transparent 6.5px),
+    radial-gradient(circle at 50% 100%, var(--du-orange) 7px, transparent 7.5px);
+  background-size: 18px 10px;
+  opacity: 0.46;
+  pointer-events: none;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child::before,
+html[data-theme-visual="do-u-love-mi"] .t8-node::before {
+  content: none !important;
+  display: none !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child::after,
+html[data-theme-visual="do-u-love-mi"] .t8-node::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--du-butter);
+  box-shadow:
+    0 0 0 5px color-mix(in srgb, var(--du-butter) 30%, transparent),
+    -10px 8px 0 -4px var(--du-pink),
+    0 0 16px var(--du-orange);
+  pointer-events: none;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__node-image-v4 .t8-image-v4-node-root::after {
+  content: "";
+  position: absolute;
+  left: -12px;
+  bottom: -13px;
+  z-index: 34;
+  width: 44px;
+  height: 44px;
+  pointer-events: none;
+  background: var(--du-cat-trash-main) center / contain no-repeat;
+  filter: drop-shadow(0 5px 8px color-mix(in srgb, var(--du-orange-deep) 24%, transparent));
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__node.selected:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="do-u-love-mi"] .t8-node:focus-within {
+  outline: 2px solid color-mix(in srgb, var(--du-orange) 72%, #ffffff) !important;
+  outline-offset: 5px !important;
+  box-shadow:
+    var(--t8-shadow-panel),
+    0 0 0 8px color-mix(in srgb, var(--du-orange) 16%, transparent),
+    0 0 28px color-mix(in srgb, var(--du-pink) 22%, transparent) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-node-header,
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) [class*="border-b"] {
+  background:
+    linear-gradient(90deg, transparent 0 10px, color-mix(in srgb, var(--du-orange) 24%, transparent) 10px calc(100% - 10px), transparent calc(100% - 10px)),
+    var(--t8-bg-node-header) !important;
+  border-color: color-mix(in srgb, var(--du-orange) 34%, transparent) !important;
+  color: var(--du-node-ink) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-input,
+html[data-theme-visual="do-u-love-mi"] .t8-select,
+html[data-theme-visual="do-u-love-mi"] .t8-textarea,
+html[data-theme-visual="do-u-love-mi"] input,
+html[data-theme-visual="do-u-love-mi"] textarea,
+html[data-theme-visual="do-u-love-mi"] select {
+  background: color-mix(in srgb, #ffffff 82%, var(--du-orange) 18%) !important;
+  border: 1px solid color-mix(in srgb, var(--du-orange) 42%, transparent) !important;
+  border-radius: var(--du-control-radius) !important;
+  color: var(--du-ink) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] input:focus,
+html[data-theme-visual="do-u-love-mi"] textarea:focus,
+html[data-theme-visual="do-u-love-mi"] select:focus,
+html[data-theme-visual="do-u-love-mi"] .t8-input:focus,
+html[data-theme-visual="do-u-love-mi"] .t8-select:focus,
+html[data-theme-visual="do-u-love-mi"] .t8-textarea:focus {
+  border-color: var(--t8-border-strong) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--du-orange) 22%, transparent) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-image-v4-prompt,
+html[data-theme-visual="do-u-love-mi"] .t8-image-v4-editor-pop .t8-image-v4-prompt,
+html[data-theme-visual="do-u-love-mi"] .t8-image-v4-editor-pop [class*="bg-[#111]"],
+html[data-theme-visual="do-u-love-mi"] .t8-image-v4-editor-pop [class*="bg-[#171717]"],
+html[data-theme-visual="do-u-love-mi"] .t8-image-v4-editor-pop [class*="bg-[#181818]"],
+html[data-theme-visual="do-u-love-mi"] .t8-image-v4-editor-pop [class*="bg-[#2a2a2a]"] {
+  background: color-mix(in srgb, #ffffff 82%, var(--du-orange) 18%) !important;
+  border-color: color-mix(in srgb, var(--du-orange) 42%, transparent) !important;
+  color: var(--du-node-ink) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-image-v4-toolbar-pop,
+html[data-theme-visual="do-u-love-mi"] .t8-image-v4-editor-pop,
+html[data-theme-visual="do-u-love-mi"] .t8-seedance-editor {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--du-orange) 8%, transparent) 0 50%, transparent 50% 100%) 0 0 / 24px 24px,
+    linear-gradient(0deg, color-mix(in srgb, var(--du-orange) 9%, transparent) 0 50%, transparent 50% 100%) 0 0 / 24px 24px,
+    linear-gradient(180deg, rgba(255,255,255,0.86), rgba(255,248,220,0.98)),
+    var(--t8-bg-node) !important;
+  border: 2px solid color-mix(in srgb, var(--du-orange) 42%, transparent) !important;
+  color: var(--du-node-ink) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child,
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child :where(p, span, div, label, h1, h2, h3, h4, h5, h6, strong, em, small, textarea, input, select),
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child [class~="text-white"],
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child [class*="text-white/"],
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child [class*="text-zinc-"],
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child [class*="text-slate-"],
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) > div:first-child [class*="text-neutral-"] {
+  color: var(--du-node-ink) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-btn,
+html[data-theme-visual="do-u-love-mi"] button:not(.react-flow__edge button):not(.t8-looping-video-placeholder):not(.t8-group-box__swatch),
+html[data-theme-visual="do-u-love-mi"] .react-flow__controls-button,
+html[data-theme-visual="do-u-love-mi"] .t8-theme-music-toggle {
+  background: color-mix(in srgb, #ffffff 76%, var(--du-orange) 24%) !important;
+  border: 1px solid color-mix(in srgb, var(--du-orange) 48%, transparent) !important;
+  border-radius: var(--t8-radius-button) !important;
+  color: var(--du-ink) !important;
+  box-shadow: none !important;
+  transition: translate 160ms ease, scale 160ms ease, transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+/* 选中态：通用按钮皮肤用 !important 接管了背景/边框/文字色，组件靠 Tailwind 表达的
+   选中外观会被一起压掉（选中和未选中长得一样 → 看起来「点了没反应」）。
+   选择器与上面那条同构、多带 [data-active="true"]。
+   必须写在下面的 :hover 之后：hover 会把背景换成浅橙，与选中的橙色填充打架，
+   特相同时靠顺序决定，写前面就会出现「鼠标一停选中项就变回未选中」。 */
+html[data-theme-visual="do-u-love-mi"] .t8-btn:hover,
+html[data-theme-visual="do-u-love-mi"] button:not(.react-flow__edge button):not(.t8-looping-video-placeholder):not(.t8-group-box__swatch):hover,
+html[data-theme-visual="do-u-love-mi"] .react-flow__controls-button:hover,
+html[data-theme-visual="do-u-love-mi"] .t8-theme-music-toggle:hover {
+  background: color-mix(in srgb, #ffffff 62%, var(--du-orange) 38%) !important;
+  border-color: var(--t8-border-strong) !important;
+  box-shadow: var(--t8-shadow-button) !important;
+  /* scale 独立属性：与 transform 相乘，不会抹掉组件自己的 -translate-x-1/2 居中 */
+  scale: 1.03;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-btn[data-active="true"],
+html[data-theme-visual="do-u-love-mi"] button:not(.react-flow__edge button):not(.t8-looping-video-placeholder):not(.t8-group-box__swatch)[data-active="true"],
+html[data-theme-visual="do-u-love-mi"] .react-flow__controls-button[data-active="true"],
+html[data-theme-visual="do-u-love-mi"] .t8-theme-music-toggle[data-active="true"] {
+  background: linear-gradient(180deg, var(--t8-accent-hover), var(--t8-accent)) !important;
+  border-color: color-mix(in srgb, var(--du-orange-deep) 64%, transparent) !important;
+  color: var(--t8-accent-text) !important;
+  box-shadow: var(--t8-shadow-button) !important;
+}
+
+/* 底部胶囊「已设定」的值文字。本主题把 button 刷成浅色底（浅色模式更浅），
+   组件里写死的 text-white 压在上面只有 1.2:1，等于看不见。
+   改用面板主文字色：token 跟着 light/dark 走，不必按模式各写一条。
+   未设定（data-tab-value="auto"）保持组件的 text-zinc-500。 */
+html[data-theme-visual="do-u-love-mi"] [data-tab-value="set"] {
+  color: var(--t8-text-main) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-btn-primary,
+html[data-theme-visual="do-u-love-mi"] .t8-theme-music-toggle.is-playing,
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-emerald"],
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-blue"],
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-purple"],
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-rose"],
+html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-groupBox) button[class*="bg-fuchsia"] {
+  background: linear-gradient(180deg, var(--t8-accent-hover), var(--t8-accent)) !important;
+  border-color: color-mix(in srgb, var(--du-orange-deep) 64%, transparent) !important;
+  color: var(--t8-accent-text) !important;
+  box-shadow: var(--t8-shadow-button) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-chip {
+  background: color-mix(in srgb, #ffffff 72%, var(--du-butter) 28%) !important;
+  border: 1px solid color-mix(in srgb, var(--du-orange) 36%, transparent) !important;
+  color: var(--du-ink) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar-node {
+  border: 1px solid transparent !important;
+  border-radius: 14px !important;
+  color: var(--du-ink) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar-node-icon {
+  position: relative;
+  border-radius: 12px !important;
+  background:
+    radial-gradient(circle at 50% 62%, #fff9e6 0 28%, transparent 29%),
+    color-mix(in srgb, var(--node-accent, var(--du-orange)) 24%, #fff1bd) !important;
+  color: color-mix(in srgb, var(--node-accent, var(--du-orange)) 74%, #172033) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--node-accent, var(--du-orange)) 46%, transparent) inset,
+    0 5px 14px color-mix(in srgb, var(--node-accent, var(--du-orange)) 24%, transparent) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar-node-icon::before,
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar-node-icon::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  width: 9px;
+  height: 9px;
+  border: 1px solid color-mix(in srgb, var(--node-accent, var(--du-orange)) 44%, transparent);
+  border-radius: 3px 7px 3px 7px;
+  background: color-mix(in srgb, #fff9e6 78%, var(--node-accent, var(--du-orange)) 22%);
+  transform: rotate(45deg);
+  z-index: -1;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar-node-icon::before {
+  left: 4px;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar-node-icon::after {
+  right: 4px;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar-node:hover,
+html[data-theme-visual="do-u-love-mi"] .t8-sidebar-node:focus-visible {
+  background: color-mix(in srgb, var(--du-orange) 22%, #ffffff) !important;
+  border-color: color-mix(in srgb, var(--du-orange) 48%, transparent) !important;
+  box-shadow: var(--du-glow) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__handle {
+  width: 14px !important;
+  height: 14px !important;
+  background: var(--du-pink) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--du-pink) 18%, transparent), 0 0 12px color-mix(in srgb, var(--du-pink) 46%, transparent) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__handle.target {
+  background: var(--du-leaf) !important;
+}
+
+/* 连线贴合格纹: 小圆点流动 + 主题色 */
+html[data-theme-visual="do-u-love-mi"] .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--du-pink) 72%, var(--du-orange) 28%) !important;
+  stroke-width: 2.6px !important;
+  stroke-linecap: round !important;
+  stroke-dasharray: 1.5 9 !important;
+  animation-duration: 1.1s !important;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--du-pink) 40%, transparent));
+}
+
+/* 选中 / 悬停连线: 提亮为橙粉, 粉色发光 */
+html[data-theme-visual="do-u-love-mi"] .react-flow__edge.selected .react-flow__edge-path,
+html[data-theme-visual="do-u-love-mi"] .react-flow__edge:hover .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--du-orange) 64%, var(--du-pink) 36%) !important;
+  stroke-dasharray: 1.2 6 !important;
+  animation-duration: 0.8s !important;
+  filter:
+    drop-shadow(0 0 5px color-mix(in srgb, var(--du-pink) 78%, transparent))
+    drop-shadow(0 0 12px color-mix(in srgb, var(--du-orange) 46%, transparent));
+}
+
+/* 与选中节点相连 / 直接选中的活跃边(scoped): 更亮的流动 */
+html[data-theme-visual="do-u-love-mi"] .react-flow__edge-path.t8-edge-theme-active {
+  stroke: color-mix(in srgb, var(--du-orange) 62%, var(--du-pink) 38%) !important;
+  stroke-width: 3px !important;
+  stroke-dasharray: 1 5.5 !important;
+  animation-duration: 0.7s !important;
+  filter:
+    drop-shadow(0 0 6px color-mix(in srgb, var(--du-orange) 82%, transparent))
+    drop-shadow(0 0 14px color-mix(in srgb, var(--du-pink) 60%, transparent));
+}
+
+/* DeletableEdge 的流光层默认青色, 这里统一成主题粉橙 */
+html[data-theme-visual="do-u-love-mi"] .t8-edge-flow-light {
+  stroke: color-mix(in srgb, var(--du-pink) 64%, #ffffff 18%) !important;
+  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--du-orange) 74%, transparent)) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-group-box {
+  background: var(--t8-group-bg, color-mix(in srgb, var(--du-orange) 24%, transparent)) !important;
+  border: 2px dashed var(--t8-group-border, color-mix(in srgb, var(--du-orange) 52%, transparent)) !important;
+  border-radius: 18px !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #ffffff 72%, transparent), var(--du-glow) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .react-flow__selection,
+html[data-theme-visual="do-u-love-mi"] .react-flow__nodesselection-rect {
+  background: color-mix(in srgb, var(--du-orange) 18%, transparent) !important;
+  border: 1px dashed var(--t8-selection-border) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-material-preview-header {
+  background: color-mix(in srgb, #ffffff 62%, var(--du-orange) 38%) !important;
+  border-color: color-mix(in srgb, var(--du-orange-deep) 55%, transparent) !important;
+  color: #5a2a00 !important;
+  box-shadow: 0 5px 12px color-mix(in srgb, var(--du-orange) 18%, transparent) !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-material-preview-header svg,
+html[data-theme-visual="do-u-love-mi"] .t8-material-preview-group-label svg {
+  color: var(--du-orange-deep) !important;
+  stroke: currentColor !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-material-preview-count {
+  background: color-mix(in srgb, var(--du-orange-deep) 78%, #ffffff) !important;
+  color: #fff9e6 !important;
+}
+
+html[data-theme-visual="do-u-love-mi"] .t8-material-preview-group-label {
+  color: #65401a !important;
+}
+
+.t8-theme-preview[data-theme-visual="do-u-love-mi"] {
+  --du-orange: var(--t8-accent, #ff9f1c);
+  --du-pink: var(--t8-secondary, #ff8fb3);
+  --du-leaf: var(--t8-success, #47a447);
+  --du-cat-trash-main: url('/assets/themes/do-u-love-mi/cat-bag-flower-preview.webp');
+  --du-cat-red-drink: url('/assets/themes/do-u-love-mi/cat-red-drink-preview.webp');
+  position: relative;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--du-orange) 18%, transparent) 0 50%, transparent 50% 100%) 0 0 / 28px 28px,
+    linear-gradient(0deg, color-mix(in srgb, var(--du-orange) 20%, transparent) 0 50%, transparent 50% 100%) 0 0 / 28px 28px,
+    var(--t8-bg-canvas) !important;
+}
+
+.t8-theme-preview[data-theme-visual="do-u-love-mi"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    var(--du-cat-trash-main) left 10px bottom 8px / 64px auto no-repeat,
+    var(--du-cat-red-drink) right 8px top 10px / 68px auto no-repeat;
+  opacity: 0.72;
+}
+
+.t8-theme-preview[data-theme-visual="do-u-love-mi"] .t8-panel,
+.t8-theme-preview[data-theme-visual="do-u-love-mi"] .t8-node {
+  border: 2px solid color-mix(in srgb, var(--t8-accent) 38%, transparent) !important;
+  box-shadow: var(--t8-shadow-panel) !important;
+}
+
+/* DO U LOVE mi: 右下角智能体图标使用橙子猫并顺时针 360° 循环旋转 */
+html[data-theme-visual="do-u-love-mi"] .t8-agent-assistant-button__img {
+  animation: t8DuAgentSpin 6s linear infinite;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+@keyframes t8DuAgentSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme-visual="do-u-love-mi"] .t8-btn,
+  html[data-theme-visual="do-u-love-mi"] button,
+  html[data-theme-visual="do-u-love-mi"] .t8-sidebar-node {
+    transition-duration: 0.01ms !important;
+  }
+
+  html[data-theme-visual="do-u-love-mi"] .t8-agent-assistant-button__img {
+    animation: none !important;
+  }
+
+  html[data-theme-visual="do-u-love-mi"] .react-flow__edge-path,
+  html[data-theme-visual="do-u-love-mi"] .t8-edge-flow-light {
+    animation: none !important;
+    filter: none !important;
+  }
+
+  /* 只抵消 hover 的放大，不要写 transform: none —— 那会把组件自己用
+     -translate-x-1/2 做的居中一并抹掉，按钮会横跳。 */
+  html[data-theme-visual="do-u-love-mi"] .t8-btn:hover,
+  html[data-theme-visual="do-u-love-mi"] button:hover {
+    scale: 1 !important;
+  }
+}

@@ -4,7 +4,7 @@ import { AlertCircle, Bot, CheckCircle2, FileText, Loader2, Play, WandSparkles }
 import {
   buildSeedanceScriptDirectorAgentSystemPrompt,
   buildSeedanceScriptDirectorStageInstruction,
-  EMBEDDED_SD2_DIRECTOR_SKILL,
+  EMBEDDED_SEEDANCE_SCRIPT_DIRECTOR_SKILL,
   SEEDANCE_SCRIPT_DIRECTOR_AGENT_CONFIG,
   SEEDANCE_SCRIPT_DIRECTOR_AGENT_STAGES,
   type SeedanceScriptDirectorStageId,
@@ -76,7 +76,7 @@ const ScriptDirectorAgentNode = ({ id, data, selected }: NodeProps) => {
     [upstreamMats.videos],
   );
 
-  const src = `SD2DirectorAgent路${model}路#${id.slice(-4)}`;
+  const src = `SeedanceScriptDirector3路${model}路#${id.slice(-4)}`;
 
   useEffect(() => {
     if (d?.model && d.model !== model) update({ model });
@@ -194,11 +194,11 @@ const ScriptDirectorAgentNode = ({ id, data, selected }: NodeProps) => {
       agentStageLabel: SEEDANCE_SCRIPT_DIRECTOR_AGENT_STAGES[0]?.label,
       agentTrace: [],
     });
-    logBus.info(`SD2.0 Director Agent 开始多阶段拆解 · text=${scriptText.length} · imgs=${upstreamImages.length} · videos=${upstreamVideos.length}`, src);
+    logBus.info(`Seedance Script Director 3 Agent 开始多阶段拆解 · text=${scriptText.length} · imgs=${upstreamImages.length} · videos=${upstreamVideos.length}`, src);
 
     try {
-      if (!EMBEDDED_SD2_DIRECTOR_SKILL.trim()) {
-        throw new Error('内置 sd2-director skill 内容为空');
+      if (!EMBEDDED_SEEDANCE_SCRIPT_DIRECTOR_SKILL.trim()) {
+        throw new Error('内置 seedance-script-director3 skill 内容为空');
       }
 
       let trace: string[] = [];
@@ -233,7 +233,7 @@ const ScriptDirectorAgentNode = ({ id, data, selected }: NodeProps) => {
         agentAssetsDraft: assets,
         agentStage: 'done',
         agentStageLabel: '完成',
-        skillName: 'sd2-director',
+        skillName: 'seedance-script-director3',
         skillSource: 'embedded',
         skillLoadedAt: new Date().toISOString(),
         consumedTexts: upstreamMats.texts.map((item) => item.url).filter(Boolean),
@@ -287,7 +287,7 @@ const ScriptDirectorAgentNode = ({ id, data, selected }: NodeProps) => {
           </div>
           <div className="min-w-0">
             <div className="font-bold text-base truncate">{d?.label || SEEDANCE_SCRIPT_DIRECTOR_AGENT_CONFIG.name}</div>
-            <div className="text-xs opacity-70 truncate">SD2.0 Director Agent</div>
+            <div className="text-xs opacity-70 truncate">Seedance Script Director 3 Agent</div>
           </div>
         </div>
       </div>
@@ -326,8 +326,8 @@ const ScriptDirectorAgentNode = ({ id, data, selected }: NodeProps) => {
             editorKind="text"
             promptTemplateKind={false}
           />
-          <div className="mt-1 truncate text-[11px] opacity-60" title="已内置当前 sd2-director/SKILL.md 和 references；修改 skill 后需重新同步代码">
-            Skill 源：内置 sd2-director/SKILL.md + references
+          <div className="mt-1 truncate text-[11px] opacity-60" title="已内置当前 seedance-script-director3/SKILL.md 和 references；修改 skill 后需重新同步代码">
+            Skill 源：内置 seedance-script-director3/SKILL.md + references
           </div>
         </div>
 

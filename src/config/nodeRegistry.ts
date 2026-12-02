@@ -1,4 +1,4 @@
-﻿import type { NodeMeta } from '../types/canvas';
+import type { NodeMeta } from '../types/canvas';
 import { DIRECTOR_AGENT_SYSTEM_PROMPT } from '../agents/directorAgent';
 import { REVIEWER_AGENT_SYSTEM_PROMPT } from '../agents/reviewerAgent';
 import { CHARACTER_AGENT_SYSTEM_PROMPT } from '../agents/characterAgent';
@@ -16,13 +16,12 @@ const DEV_NODE_REGISTRY: NodeMeta[] = import.meta.env?.DEV ? [
  */
 // cache-bust 2026-07-04 21:25:26
 export const NODE_REGISTRY: NodeMeta[] = [
-  { type: 'image-v4', label: '图片V4', category: 'core', description: '复刻 FEICAI 图片节点：文生图、图生图、风格预设、参考图和图像角度控制', icon: 'WandSparkles', color: 'amber' },
+  { type: 'image-v4', label: '图像生成', category: 'core', description: '支持文生图、图生图、风格预设、参考图和图像角度控制', icon: 'WandSparkles', color: 'amber' },
   { type: 'rh-angle-ctrl', label: '图像角度控制', category: 'core', description: '复刻 FEICAI RunningHub 图像角度视角控制器', icon: 'Rotate3d', color: 'violet' },
   { type: 'rh-angle-ctrl-v2', label: '角度控制V2', category: 'core', description: '拖拽 3D 预览调节旋转、倾斜和缩放，并调用 gpt-image 系列独立图片 Key 生图', icon: 'Rotate3d', color: 'emerald' },
   { type: 'ecommerce-creative', label: '电商创意', category: 'core', description: '复刻 FEICAI AI 广告与品牌创意操作系统，自动产出方案和生成子节点', icon: 'Megaphone', color: 'pink' },
   { type: 'video-remove-subtitles', label: '去字幕(VTR)', category: 'utility', description: '复刻 FEICAI VTR：已有视频去除内嵌字幕', icon: 'Eraser', color: 'amber' },
   { type: 'video-remove-watermark', label: '去水印(VWR)', category: 'utility', description: '复刻 FEICAI VWR：已有视频去除水印', icon: 'Eraser', color: 'violet' },
-  { type: 'image-v3', label: '图像V3', category: 'core', description: '源版 AI 图片节点：提示词、参考图、风格、相机参数与图像生成', icon: 'WandSparkles', color: 'sky' },
   // Keep the legacy type available for saved canvases while exposing one current entry.
   { type: 'llm-script-breakdown', label: '一键拆解剧本', category: 'shortfilm', description: '旧版剧本拆解节点兼容入口', icon: 'WandSparkles', color: 'fuchsia', hidden: true },
   { type: 'llm-director', label: '导演分镜', category: 'shortfilm', description: '将剧本转化为可执行的视频分镜脚本', icon: 'Sparkles', color: 'amber' },
@@ -38,8 +37,11 @@ export const NODE_REGISTRY: NodeMeta[] = [
 
   // ========== Core 核心节点(6) ==========
   { type: 'video', label: '视频', category: 'core', description: 'Veo / Grok Video', icon: 'Video', color: 'rose' },
-  { type: 'seedance', label: 'SD2.0', category: 'core', description: 'Seedance 2.0 视频分镜', icon: 'Film', color: 'fuchsia' },
-  { type: 'seedance-2-5', label: 'SD2.5', category: 'core', description: 'Doubao Seedance 2.5 长叙事、多模态参考与视频编辑', icon: 'Film', color: 'fuchsia' },
+  { type: 'video-gen', label: '视频生成', category: 'core', description: 'Seedance 视频生成，节点内切换 SD2.0 / SD2.5 / CD视频', icon: 'Film', color: 'fuchsia' },
+  // 旧版三个视频节点已合并到「视频生成」，仅保留类型注册以兼容老画布
+  { type: 'seedance', label: 'SD2.0', category: 'core', description: 'Seedance 2.0 视频分镜', icon: 'Film', color: 'fuchsia', hidden: true },
+  { type: 'seedance-2-5', label: 'SD2.5', category: 'core', description: 'Doubao Seedance 2.5 长叙事、多模态参考与视频编辑', icon: 'Film', color: 'fuchsia', hidden: true },
+  { type: 'cd-video', label: 'CD视频', category: 'core', description: '天翼云边缘 AI 网关 Seedance 2.0 视频生成', icon: 'Film', color: 'cyan', hidden: true },
   { type: 'audio', label: '音频', category: 'core', description: 'Suno V5.5 全模式(生成/翻唱/续写)', icon: 'Music', color: 'violet' },
   { type: 'llm', label: 'LLM', category: 'core', description: 'GPT-5 / Claude 4.5 / Gemini 2.5(独立 Key)', icon: 'Brain', color: 'emerald' },
 
@@ -90,6 +92,7 @@ export const NODE_REGISTRY: NodeMeta[] = [
   { type: 'relay', label: '中继', category: 'auxiliary', description: '数据中转', icon: 'ArrowRightLeft', color: 'slate' },
   { type: 'remove-ai-watermark', label: '去AI水印', category: 'auxiliary', description: '基于 remove-ai-watermarks 的可见/隐形水印、局部擦除、元数据清理与鉴别', icon: 'ShieldOff', color: 'slate' },
   { type: 'video-output', label: '视频输出', category: 'auxiliary', description: '视频结果展示', icon: 'MonitorPlay', color: 'slate', hidden: true },
+  { type: 'video-edit', label: '短视频-片段重拍', category: 'auxiliary', description: 'LibTV 风格片段重拍与智能续写', icon: 'Clapperboard', color: 'slate', hidden: true },
 
   // ========== Toolbox 工具箱(6) ==========
   { type: 'cinematic', label: '电影感', category: 'toolbox', description: '电影感组合器：风格 / 镜头 / 光影 / 调色 / 质感各 50 项，支持收藏与 JSON 导入/导出', icon: 'Clapperboard', color: 'pink' },

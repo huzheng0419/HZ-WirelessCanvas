@@ -27,13 +27,13 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
   const [tab, setTab] = useState<'apps' | 'categories'>('apps');
   const importInputRef = useRef<HTMLInputElement>(null);
 
-  // 主题色
-  const bg = isLight ? '#ffffff' : '#1c1c1e';
-  const surface = isLight ? '#f5f5f7' : '#2c2c2e';
-  const text = isLight ? '#1c1c1e' : '#e5e5e7';
-  const subText = isLight ? '#6b7280' : '#9ca3af';
-  const border = isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)';
-  const accent = isLight ? 'rgb(8, 145, 178)' : 'rgb(34, 211, 238)'; // v1.2.10.2 cyan-600/400, 与 RHToolsNode 一致
+  // 使用当前主题 token，与 RH 超市节点本体保持一致。
+  const bg = 'var(--t8-bg-panel)';
+  const surface = 'var(--t8-bg-panel-elevated)';
+  const text = 'var(--t8-text-main)';
+  const subText = 'var(--t8-text-muted)';
+  const border = 'var(--t8-border)';
+  const accent = 'var(--t8-accent)';
 
   // 应用表单状态
   const [editingTool, setEditingTool] = useState<RHTool | null>(null);
@@ -238,7 +238,7 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
   return (
     <div
       className="fixed inset-0 flex items-center justify-center"
-      style={{ zIndex: 9999, background: 'rgba(0,0,0,0.45)' }}
+      style={{ zIndex: 9999, background: 'color-mix(in srgb, var(--t8-bg-app) 72%, transparent)' }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -265,7 +265,7 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
                 className="px-2 py-1 rounded"
                 style={{
                   background: tab === 'apps' ? accent : 'transparent',
-                  color: tab === 'apps' ? '#fff' : subText,
+                  color: tab === 'apps' ? 'var(--t8-accent-text)' : subText,
                 }}
               >
                 应用 ({tools.length})
@@ -275,7 +275,7 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
                 className="px-2 py-1 rounded"
                 style={{
                   background: tab === 'categories' ? accent : 'transparent',
-                  color: tab === 'categories' ? '#fff' : subText,
+                  color: tab === 'categories' ? 'var(--t8-accent-text)' : subText,
                 }}
               >
                 分类 ({categories.length})
@@ -294,7 +294,7 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
             <button
               onClick={() => importInputRef.current?.click()}
               className="px-2 py-1 rounded text-xs flex items-center gap-1"
-              style={{ background: accent, color: '#fff', border: `1px solid ${accent}` }}
+              style={{ background: accent, color: 'var(--t8-accent-text)', border: `1px solid ${accent}` }}
               title="导入 RH 超市 JSON"
             >
               <Upload size={12} /> 导入
@@ -317,7 +317,7 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
           {transferMsg && (
             <div
               className="text-xs px-3 py-2 rounded mb-3"
-              style={{ background: surface, color: transferMsg.includes('失败') ? '#ef4444' : accent, border: `1px solid ${border}` }}
+              style={{ background: surface, color: transferMsg.includes('失败') ? 'var(--t8-danger)' : accent, border: `1px solid ${border}` }}
             >
               {transferMsg}
             </div>
@@ -342,7 +342,7 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
                     className="px-2 py-1 rounded text-xs whitespace-nowrap"
                     style={{
                       background: accent,
-                      color: '#fff',
+                      color: 'var(--t8-accent-text)',
                       opacity: autoFetching || !form.webappId.trim() ? 0.5 : 1,
                     }}
                   >
@@ -389,7 +389,7 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
                 {formError && (
                   <div
                     className="text-xs px-2 py-1 rounded"
-                    style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444' }}
+                    style={{ background: 'color-mix(in srgb, var(--t8-danger) 12%, transparent)', color: 'var(--t8-danger)' }}
                   >
                     {formError}
                   </div>
@@ -407,7 +407,7 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
                   <button
                     onClick={handleSubmitTool}
                     className="px-3 py-1 rounded text-xs font-medium"
-                    style={{ background: accent, color: '#fff' }}
+                    style={{ background: accent, color: 'var(--t8-accent-text)' }}
                   >
                     {editingTool ? '保存修改' : '+ 添加'}
                   </button>
@@ -474,7 +474,7 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
                       <button
                         onClick={() => handleDeleteTool(t)}
                         className="text-[11px] px-2 py-1 rounded"
-                        style={{ color: '#ef4444' }}
+                          style={{ color: 'var(--t8-danger)' }}
                       >
                         删除
                       </button>
@@ -500,7 +500,7 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
                 <button
                   onClick={handleAddCategory}
                   className="px-3 py-1 rounded text-xs font-medium whitespace-nowrap"
-                  style={{ background: accent, color: '#fff', opacity: newCatName.trim() ? 1 : 0.5 }}
+                  style={{ background: accent, color: 'var(--t8-accent-text)', opacity: newCatName.trim() ? 1 : 0.5 }}
                   disabled={!newCatName.trim()}
                 >
                   + 添加
@@ -557,7 +557,7 @@ const RHToolEditorModal: React.FC<RHToolEditorModalProps> = ({ isOpen, onClose, 
                       <button
                         onClick={() => handleDeleteCategory(c)}
                         className="text-[11px] px-2 py-1 rounded"
-                        style={{ color: '#ef4444' }}
+                        style={{ color: 'var(--t8-danger)' }}
                       >
                         删除
                       </button>

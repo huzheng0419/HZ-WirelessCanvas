@@ -7,6 +7,7 @@ html[data-theme-visual="romantic-comic"] {
   --comic-gold: #fde68a;
   --comic-ink: var(--t8-text-main, #4a5568);
   --comic-node-ink: #000000;
+  --comic-control-radius: min(var(--t8-radius-button, 9999px), 12px);
   --comic-panel: var(--t8-bg-panel-elevated, #ffffff);
   --comic-soft: color-mix(in srgb, var(--comic-pink) 16%, #ffffff);
   --comic-line: color-mix(in srgb, var(--comic-pink) 48%, transparent);
@@ -171,7 +172,7 @@ html[data-theme-visual="romantic-comic"] textarea,
 html[data-theme-visual="romantic-comic"] select {
   background: color-mix(in srgb, #ffffff 86%, var(--comic-pink) 14%) !important;
   border: 1px solid color-mix(in srgb, var(--comic-pink) 38%, transparent) !important;
-  border-radius: var(--t8-radius-button) !important;
+  border-radius: var(--comic-control-radius) !important;
   color: var(--comic-ink) !important;
 }
 
@@ -185,20 +186,16 @@ html[data-theme-visual="romantic-comic"] .t8-textarea:focus {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--comic-pink) 22%, transparent) !important;
 }
 
-html[data-theme-visual="romantic-comic"] .t8-image-v3-prompt-frame,
-html[data-theme-visual="romantic-comic"] .t8-image-v3-prompt,
 html[data-theme-visual="romantic-comic"] .t8-image-v4-prompt {
   background: color-mix(in srgb, #ffffff 86%, var(--comic-pink) 14%) !important;
   border-color: color-mix(in srgb, var(--comic-pink) 38%, transparent) !important;
   color: #000000 !important;
 }
 
-html[data-theme-visual="romantic-comic"] .t8-image-v3-prompt::before,
 html[data-theme-visual="romantic-comic"] .t8-image-v4-prompt::before {
   color: color-mix(in srgb, #000000 44%, transparent) !important;
 }
 
-html[data-theme-visual="romantic-comic"] .t8-image-v3-prompt:focus,
 html[data-theme-visual="romantic-comic"] .t8-image-v4-prompt:focus {
   border-color: var(--t8-border-strong) !important;
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--comic-pink) 22%, transparent) !important;
@@ -319,7 +316,7 @@ html[data-theme-visual="romantic-comic"] .react-flow__node:not(.react-flow__node
 }
 
 html[data-theme-visual="romantic-comic"] .t8-btn,
-html[data-theme-visual="romantic-comic"] button:not(.react-flow__edge button),
+html[data-theme-visual="romantic-comic"] button:not(.react-flow__edge button):not(.t8-group-box__swatch),
 html[data-theme-visual="romantic-comic"] .react-flow__controls-button,
 html[data-theme-visual="romantic-comic"] .t8-theme-music-toggle {
   background: color-mix(in srgb, #ffffff 82%, var(--comic-pink) 18%) !important;
@@ -327,17 +324,40 @@ html[data-theme-visual="romantic-comic"] .t8-theme-music-toggle {
   border-radius: var(--t8-radius-button) !important;
   color: var(--comic-ink) !important;
   box-shadow: none !important;
-  transition: transform 180ms ease, box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease;
+  transition: translate 180ms ease, scale 180ms ease, transform 180ms ease, box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease;
 }
 
+/* 选中态：通用按钮皮肤用 !important 接管了背景/边框/文字色，组件靠 Tailwind 表达的
+   选中外观会被一起压掉（选中和未选中长得一样 → 看起来「点了没反应」）。
+   选择器与上面那条同构、多带 [data-active="true"]。
+   必须写在下面的 :hover 之后：hover 会把背景换成更深的粉，与选中的粉色填充打架，
+   特相同时靠顺序决定，写前面就会出现「鼠标一停选中项就变回未选中」。 */
 html[data-theme-visual="romantic-comic"] .t8-btn:hover,
-html[data-theme-visual="romantic-comic"] button:not(.react-flow__edge button):hover,
+html[data-theme-visual="romantic-comic"] button:not(.react-flow__edge button):not(.t8-group-box__swatch):hover,
 html[data-theme-visual="romantic-comic"] .react-flow__controls-button:hover,
 html[data-theme-visual="romantic-comic"] .t8-theme-music-toggle:hover {
   background: color-mix(in srgb, #ffffff 68%, var(--comic-pink) 32%) !important;
   border-color: var(--t8-border-strong) !important;
   box-shadow: var(--t8-shadow-button) !important;
-  transform: scale(1.03);
+  /* scale 独立属性：与 transform 相乘，不会抹掉组件自己的 -translate-x-1/2 居中 */
+  scale: 1.03;
+}
+
+html[data-theme-visual="romantic-comic"] .t8-btn[data-active="true"],
+html[data-theme-visual="romantic-comic"] button:not(.react-flow__edge button):not(.t8-group-box__swatch)[data-active="true"],
+html[data-theme-visual="romantic-comic"] .react-flow__controls-button[data-active="true"],
+html[data-theme-visual="romantic-comic"] .t8-theme-music-toggle[data-active="true"] {
+  background: linear-gradient(180deg, var(--t8-accent-hover), var(--t8-accent)) !important;
+  border-color: color-mix(in srgb, var(--comic-pink) 72%, transparent) !important;
+  color: var(--t8-accent-text) !important;
+  box-shadow: var(--t8-shadow-button) !important;
+}
+
+/* 底部胶囊「已设定」的值文字。本主题把 button 刷成浅色底，组件写死的
+   text-white 压上去只有 1.1:1。改用面板主文字色（token 跟 light/dark 走）。
+   未设定（data-tab-value="auto"）保持组件的 text-zinc-500。 */
+html[data-theme-visual="romantic-comic"] [data-tab-value="set"] {
+  color: var(--t8-text-main) !important;
 }
 
 html[data-theme-visual="romantic-comic"] .t8-btn-primary,
@@ -394,8 +414,8 @@ html[data-theme-visual="romantic-comic"] .react-flow__edge:hover .react-flow__ed
 }
 
 html[data-theme-visual="romantic-comic"] .t8-group-box {
-  background: color-mix(in srgb, var(--comic-pink) 10%, transparent) !important;
-  border: 2px dashed color-mix(in srgb, var(--comic-pink) 48%, transparent) !important;
+  background: var(--t8-group-bg, color-mix(in srgb, var(--comic-pink) 22%, transparent)) !important;
+  border: 2px dashed var(--t8-group-border, color-mix(in srgb, var(--comic-pink) 48%, transparent)) !important;
   border-radius: 20px !important;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #ffffff 72%, transparent), var(--comic-glow) !important;
 }
@@ -425,8 +445,10 @@ html[data-theme-visual="romantic-comic"] .react-flow__nodesselection-rect {
     transition-duration: 0.01ms !important;
   }
 
+  /* 只抵消 hover 的放大，不要写 transform: none —— 那会把组件自己用
+     -translate-x-1/2 做的居中一并抹掉，按钮会横跳。 */
   html[data-theme-visual="romantic-comic"] .t8-btn:hover,
   html[data-theme-visual="romantic-comic"] button:hover {
-    transform: none !important;
+    scale: 1 !important;
   }
 }

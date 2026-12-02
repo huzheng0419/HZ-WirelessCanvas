@@ -11,24 +11,36 @@ import {
   type MutableRefObject,
   type Ref,
 } from 'react';
+import type { ClipboardEvent as ReactClipboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, AtSign, Image as ImageIcon, Library, Maximize2, Minus, Music, Plus, Video as VideoIcon } from 'lucide-react';
+import { AlertTriangle, Image as ImageIcon, Library, Link2, Maximize2, Minus, Music, Plus, Video as VideoIcon } from 'lucide-react';
 import SmartImage from '../SmartImage';
 import PromptExpandModal from '../PromptExpandModal';
+import { promptHistoryAction, usePromptEditHistory } from '../../hooks/usePromptEditHistory';
 import PromptTemplateLibraryModal from '../PromptTemplateLibraryModal';
 import { useShortcutStore } from '../../stores/shortcuts';
+import { useThemeStore } from '../../stores/theme';
+import { getTemplateMode, resolveThemeTemplate } from '../../theme/defaultTemplates';
 import { formatShortcutList, matchesAnyShortcut } from '../../utils/keyboardShortcuts';
+import { mapPromptBlankLineOffset, removePromptBlankLines, removePromptBlankLinesWithRanges } from '../../utils/promptText';
 import type { PromptTemplateKind } from '../../data/promptTemplateLibrary';
 import type { Material } from './useUpstreamMaterials';
 import {
+  getAtQuery,
   getUnresolvedMentionCount,
+  imageMaterialName,
   insertMediaMention,
   isMentionableMaterial,
+  materialKindNumber,
   materialMentionKey,
-  resolveMediaMentions,
+  mentionNumberFromToken,
+  removeMediaMentionAtCaret,
+  rebindMediaMentions,
   tokenForMaterial,
   type MediaMention,
+  updateMentionRanges,
 } from './mediaMentions';
+import { findAutoLinkMatches, readAutoLinkEnabled, writeAutoLinkEnabled, type AutoLinkMatch } from './promptAutoLink';
 
 interface Props {
   value: string;
@@ -43,9 +55,15 @@ interface Props {
   editorRef?: Ref<HTMLDivElement>;
   title?: string;
   expandable?: boolean;
-  autoSaveExpandedDraft?: boolean;
   promptTemplateKind?: PromptTemplateKind | false;
+  autoLink?: boolean;
+  preservePromptTokens?: boolean;
 }
+
+const rejectedAutoLinks: string[] = [];
+const autoLinkRejectKey = (match: AutoLinkMatch, text: string) =>
+  `${materialMentionKey(match.material)}|${text.slice(Math.max(0, match.start - 6), match.end)}`;
+const AUTO_LINK_PASSIVE_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock']);
 
 interface QueryState {
   open: boolean;
@@ -63,18 +81,6 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
     return;
   }
   (ref as MutableRefObject<T | null>).current = value;
-}
-
-function getAtQuery(text: string, caret: number, mentions: MediaMention[] = []): { start: number; end: number; query: string } | null {
-  const before = text.slice(0, caret);
-  const at = before.lastIndexOf('@');
-  if (at < 0) return null;
-  const segment = before.slice(at);
-  if (/\s/.test(segment)) return null;
-  const afterMention = mentions.some((mention) => mention.end === at);
-  if (!afterMention && at > 0 && /[A-Za-z0-9]/.test(text[at - 1])) return { start: at, end: caret, query: segment.slice(1) };
-  if (!afterMention && at > 0 && !/[\s\(\[\{"'，。！？…、\u4e00-\u9fff\u3400-\u4dbf\u3000-\u303f\uff00-\uffef\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af]/.test(text[at - 1])) return null;
-  return { start: at, end: caret, query: segment.slice(1) };
 }
 
 function fileName(url: string): string {
@@ -112,7 +118,8 @@ function materialMentionRank(material: Material, materials: Material[], query: s
   if (!query) return index;
   const normalizedQuery = query.toLowerCase();
   const token = tokenForMaterial(material, materials).toLowerCase();
-  const name = `${material.label || ''} ${fileName(material.url)}`.toLowerCase();
+  const displayName = material.kind === 'image' ? imageMaterialName(material) : material.label || '';
+  const name = `${displayName} ${material.label || ''} ${fileName(material.url)}`.toLowerCase();
   const haystack = `${token} ${name} ${displayKind(material.kind)}`.toLowerCase();
   if (!haystack.includes(normalizedQuery)) return 10000 + index;
   const exact = token === normalizedQuery || name.split(/\s+/).some((part) => part === normalizedQuery);
@@ -134,50 +141,7 @@ function getCaretPlainOffset(root: HTMLElement): number {
   if (!selection || selection.rangeCount === 0) return 0;
   const range = selection.getRangeAt(0);
   if (!root.contains(range.startContainer)) return 0;
-
-  const nodePlainLength = (node: Node): number => {
-    if (node.nodeType === Node.TEXT_NODE) return node.textContent?.length || 0;
-    if (node instanceof HTMLElement && node.dataset.mentionToken) return node.dataset.mentionToken.length;
-    if (node instanceof HTMLElement && node.tagName === 'BR') return 1;
-    let len = 0;
-    node.childNodes.forEach((child) => {
-      len += nodePlainLength(child);
-    });
-    return len;
-  };
-
-  let offset = 0;
-  let found = false;
-  const walk = (node: Node) => {
-    if (found) return;
-    if (node === range.startContainer) {
-      if (node.nodeType === Node.TEXT_NODE) {
-        offset += range.startOffset;
-      } else {
-        for (let i = 0; i < range.startOffset; i += 1) {
-          const child = node.childNodes[i];
-          if (child) offset += nodePlainLength(child);
-        }
-      }
-      found = true;
-      return;
-    }
-    if (node.nodeType === Node.TEXT_NODE) {
-      offset += node.textContent?.length || 0;
-      return;
-    }
-    if (node instanceof HTMLElement && node.dataset.mentionToken) {
-      offset += node.dataset.mentionToken.length;
-      return;
-    }
-    if (node instanceof HTMLElement && node.tagName === 'BR') {
-      offset += 1;
-      return;
-    }
-    node.childNodes.forEach(walk);
-  };
-  root.childNodes.forEach(walk);
-  return offset;
+  return readRichEditor(root, [], range).text.length;
 }
 
 function setCaretPlainOffset(root: HTMLElement, targetOffset: number) {
@@ -199,6 +163,7 @@ function setCaretPlainOffset(root: HTMLElement, targetOffset: number) {
       offset += len;
       return;
     }
+    if (node instanceof HTMLElement && node.dataset.mentionSuggest !== undefined) return;
     if (node instanceof HTMLElement && node.dataset.mentionToken) {
       const len = node.dataset.mentionToken.length;
       if (offset + len >= targetOffset) {
@@ -234,18 +199,50 @@ function setCaretPlainOffset(root: HTMLElement, targetOffset: number) {
   selection.addRange(range);
 }
 
-function readRichEditor(root: HTMLElement, fallbackMentions: MediaMention[]): { text: string; mentions: MediaMention[] } {
+function insertPlainTextAtSelection(root: HTMLElement, text: string): number {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || !root.contains(selection.anchorNode)) {
+    root.appendChild(document.createTextNode(text));
+    const caret = readRichEditor(root, []).text.length;
+    setCaretPlainOffset(root, caret);
+    return caret;
+  }
+  const range = selection.getRangeAt(0);
+  range.deleteContents();
+  const node = document.createTextNode(text);
+  range.insertNode(node);
+  range.setStartAfter(node);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  return getCaretPlainOffset(root);
+}
+
+function readRichEditor(root: Node, fallbackMentions: MediaMention[], endAt?: Range): { text: string; mentions: MediaMention[] } {
   let text = '';
+  let reachedEnd = false;
   const mentions: MediaMention[] = [];
   const byId = new Map(fallbackMentions.map((mention) => [mention.id, mention]));
   const normalizeText = (raw: string) => raw.replace(/\u00a0/g, ' ');
+  const blockTags = new Set(['DIV', 'P', 'LI']);
+
+  const walkChildren = (node: Node) => {
+    const endsHere = node === endAt?.startContainer;
+    const count = endsHere ? endAt.startOffset : node.childNodes.length;
+    for (let index = 0; index < count && !reachedEnd; index += 1) {
+      walk(node.childNodes[index]);
+    }
+    if (endsHere) reachedEnd = true;
+  };
 
   const walk = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      text += normalizeText(node.textContent || '');
+      reachedEnd = node === endAt?.startContainer;
+      text += normalizeText((node.textContent || '').slice(0, reachedEnd ? endAt?.startOffset : undefined));
       return;
     }
     if (!(node instanceof HTMLElement)) return;
+    if (node.dataset.mentionSuggest !== undefined) return;
     if (node.dataset.mentionToken) {
       const token = node.dataset.mentionToken;
       const id = node.dataset.mentionId || '';
@@ -261,11 +258,37 @@ function readRichEditor(root: HTMLElement, fallbackMentions: MediaMention[]): { 
       text += '\n';
       return;
     }
-    node.childNodes.forEach(walk);
+    if (blockTags.has(node.tagName) && text && !text.endsWith('\n')) {
+      text += '\n';
+    }
+    walkChildren(node);
   };
 
-  root.childNodes.forEach(walk);
+  walkChildren(root);
   return { text, mentions };
+}
+
+function readFragmentPlainText(fragment: Node): string {
+  return readRichEditor(fragment, []).text;
+}
+
+function readSelectedPlainText(root: HTMLElement): string {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return '';
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return '';
+  return readFragmentPlainText(range.cloneContents());
+}
+
+function readClipboardPlainText(dataTransfer: DataTransfer | null | undefined): string {
+  if (!dataTransfer || typeof document === 'undefined') return '';
+  const plain = dataTransfer.getData('text/plain');
+  if (plain.trim()) return plain;
+  const html = dataTransfer.getData('text/html');
+  if (!html) return '';
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  return readFragmentPlainText(template.content);
 }
 
 function editorDomMatchesValue(
@@ -285,7 +308,28 @@ function editorDomMatchesValue(
 
 function isImeCompositionInput(event: Event | null | undefined) {
   const native = event as (InputEvent & { isComposing?: boolean }) | null | undefined;
-  return !!native?.isComposing || /Composition/i.test(String(native?.inputType || ''));
+  return native?.isComposing ?? /CompositionText$/i.test(native?.inputType || '');
+}
+
+type MentionPromptSnapshot = { text: string; mentions: MediaMention[]; caret: number };
+
+function sanitizeMentionPrompt(value: string, mentions: MediaMention[]): { text: string; mentions: MediaMention[] } {
+  const sanitized = removePromptBlankLinesWithRanges(value, mentions);
+  return { text: sanitized.value, mentions: sanitized.ranges };
+}
+
+function hasClipboardMediaFile(dataTransfer: DataTransfer | null | undefined): boolean {
+  if (!dataTransfer) return false;
+  const isMediaFile = (file: File | null) => !!file && /^(image|video|audio)\//i.test(file.type || '');
+  if (Array.from(dataTransfer.files || []).some(isMediaFile)) return true;
+  return Array.from(dataTransfer.items || []).some((item) => (
+    item.kind === 'file' && /^(image|video|audio)\//i.test(item.type || '')
+  ));
+}
+
+function hasClipboardImageHtml(dataTransfer: DataTransfer | null | undefined): boolean {
+  if (!dataTransfer || !Array.from(dataTransfer.types || []).includes('text/html')) return false;
+  return /<img\b/i.test(dataTransfer.getData('text/html') || '');
 }
 
 const MentionPromptInput = ({
@@ -300,19 +344,41 @@ const MentionPromptInput = ({
   editorRef,
   title = '提示词编辑器',
   expandable = true,
-  autoSaveExpandedDraft = true,
   promptTemplateKind = false,
+  autoLink = false,
+  preservePromptTokens = false,
 }: Props) => {
   const localRef = useRef<HTMLDivElement | null>(null);
+  const expandedEditorRef = useRef<HTMLDivElement | null>(null);
+  const editHistory = usePromptEditHistory<MentionPromptSnapshot>();
+  const autoLinkRef = useRef<{ matches: AutoLinkMatch[]; batch: boolean } | null>(null);
+  const autoLinkTimerRef = useRef<number | null>(null);
+  const [autoLinkEnabled, setAutoLinkEnabled] = useState(readAutoLinkEnabled);
   const composingRef = useRef(false);
   const pendingCaretRef = useRef<number | null>(null);
   const lastLocalInputValueRef = useRef<string | null>(null);
+  const lastAppliedValueRef = useRef(value);
+  const latestValueRef = useRef(value);
+  const [compositionSync, setCompositionSync] = useState(0);
+  const lastRebindInputRef = useRef<string | null>(null);
+  const trailingMentionPadRef = useRef<string | null>(null);
+  const editorStateRef = useRef<{ text: string; mentions: MediaMention[] }>({ text: value || '', mentions: mentions || [] });
+  const previewHideTimerRef = useRef<number | null>(null);
+  const popupRef = useRef<HTMLDivElement | null>(null);
   const expandShortcuts = useShortcutStore((s) => s.shortcuts['editor.expand-prompt']);
+  const themeMode = useThemeStore((state) => state.theme);
+  const themeTemplateId = useThemeStore((state) => state.templateId);
+  const customThemeTemplates = useThemeStore((state) => state.customTemplates);
+  const themeTokens = useMemo(
+    () => getTemplateMode(resolveThemeTemplate(themeTemplateId, customThemeTemplates), themeMode).tokens,
+    [customThemeTemplates, themeMode, themeTemplateId],
+  );
   const [isFocused, setIsFocused] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
-  const [draftValue, setDraftValue] = useState(value || '');
-  const [draftMentions, setDraftMentions] = useState<MediaMention[]>(mentions || []);
+  const expandedDraftRef = useRef({ text: value || '', mentions: mentions || [] });
+  const expandedStartRef = useRef<MentionPromptSnapshot | null>(null);
+  const [expandedDraft, setExpandedDraft] = useState(expandedDraftRef.current);
   const [queryState, setQueryState] = useState<QueryState>({
     open: false,
     start: 0,
@@ -321,10 +387,37 @@ const MentionPromptInput = ({
     activeIndex: 0,
     contextText: '',
   });
+  const queryStateOpenRef = useRef(false);
+  queryStateOpenRef.current = queryState.open;
+  useEffect(() => {
+    const sync = () => setAutoLinkEnabled(readAutoLinkEnabled());
+    window.addEventListener('t8-prompt-autolink-change', sync);
+    return () => {
+      window.removeEventListener('t8-prompt-autolink-change', sync);
+      if (autoLinkTimerRef.current) window.clearTimeout(autoLinkTimerRef.current);
+    };
+  }, []);
   const [popupRect, setPopupRect] = useState<{ left: number; top: number; width: number } | null>(null);
   const [mentionPreview, setMentionPreview] = useState<{ material: Material; left: number; top: number } | null>(null);
   const templateEnabled = expandable && promptTemplateKind !== false;
   const effectiveTemplateKind = promptTemplateKind || 'image';
+
+  useEffect(() => {
+    if (value !== editorStateRef.current.text) editHistory.clear();
+    editorStateRef.current = { text: value || '', mentions: mentions || [] };
+  }, [editHistory, mentions, value]);
+
+  useEffect(() => {
+    if (expanded) expandedEditorRef.current?.focus();
+  }, [expanded]);
+
+  const recordEditorChange = (nextText: string, nextMentions: MediaMention[], caret?: number) => {
+    const before = editorStateRef.current;
+    if (before.text === nextText && JSON.stringify(before.mentions) === JSON.stringify(nextMentions)) return;
+    const el = localRef.current;
+    const offset = caret ?? (el && document.activeElement === el ? getCaretPlainOffset(el) : before.text.length);
+    editHistory.record({ ...before, caret: Math.min(offset, before.text.length) });
+  };
 
   // font-size state (shared localStorage with PromptExpandModal & PromptTextarea)
   const [mentionFontSize, setMentionFontSize] = useState(readMentionFontSize);
@@ -352,6 +445,21 @@ const MentionPromptInput = ({
     [materials],
   );
 
+  const reboundMentions = useMemo(
+    () => rebindMediaMentions(value || '', mentions || [], mentionableMaterials),
+    [mentionableMaterials, mentions, value],
+  );
+
+  useEffect(() => {
+    if (expanded || !reboundMentions.changed || (preservePromptTokens && reboundMentions.text !== value)) return;
+    const signature = `${value}\u0000${JSON.stringify(mentions)}\u0000${mentionableMaterials.map((material) => `${material.kind}:${material.url}:${material.sourceKey || ''}`).join('|')}`;
+    if (lastRebindInputRef.current === signature) return;
+    lastRebindInputRef.current = signature;
+    editorStateRef.current = { text: reboundMentions.text, mentions: reboundMentions.mentions };
+    lastLocalInputValueRef.current = reboundMentions.text;
+    onChange(reboundMentions.text, reboundMentions.mentions);
+  }, [expanded, mentionableMaterials, mentions, onChange, preservePromptTokens, reboundMentions, value]);
+
   const filteredMaterials = useMemo(() => {
     const q = queryState.query.trim().toLowerCase();
     const contextQuery = !q ? queryState.contextText.trim().toLowerCase() : '';
@@ -377,16 +485,15 @@ const MentionPromptInput = ({
         .filter((mention) => value.slice(mention.start, mention.end) === mention.token)
         .map((mention) => {
           const material = mentionMaterialMap.get(mention.materialKey);
-          return material ? { mention, material, token: tokenForMaterial(material, mentionableMaterials) } : null;
+          if (!material) return null;
+          const token = tokenForMaterial(material, mentionableMaterials);
+          if (preservePromptTokens && token !== mention.token) return null;
+          return { mention, material, token };
         })
         .filter((item): item is { mention: MediaMention; material: Material; token: string } => !!item),
-    [mentions, value, mentionMaterialMap, mentionableMaterials],
+    [mentions, value, mentionMaterialMap, mentionableMaterials, preservePromptTokens],
   );
 
-  const resolvedPreview = useMemo(
-    () => resolveMediaMentions(value, mentions, mentionableMaterials),
-    [value, mentions, mentionableMaterials],
-  );
   const unresolvedCount = useMemo(
     () => getUnresolvedMentionCount(mentions, mentionableMaterials),
     [mentions, mentionableMaterials],
@@ -397,25 +504,44 @@ const MentionPromptInput = ({
     assignRef(editorRef, el);
   };
 
+  const updateExpandedDraft = (nextValue: string, nextMentions: MediaMention[]) => {
+    if (!expandedStartRef.current) return;
+    const sanitized = sanitizeMentionPrompt(nextValue, nextMentions);
+    const current = expandedDraftRef.current;
+    if (current.text === sanitized.text && JSON.stringify(current.mentions) === JSON.stringify(sanitized.mentions)) return;
+    expandedDraftRef.current = sanitized;
+    setExpandedDraft(sanitized);
+    editorStateRef.current = sanitized;
+    onChange(sanitized.text, sanitized.mentions);
+  };
+
   const openExpanded = () => {
-    setDraftValue(value || '');
-    setDraftMentions(mentions || []);
+    const original = editorStateRef.current;
+    const el = localRef.current;
+    const caret = el && document.activeElement === el ? getCaretPlainOffset(el) : original.text.length;
+    expandedStartRef.current = { ...original, caret };
+    expandedDraftRef.current = original;
+    setExpandedDraft(original);
     setQueryState((s) => ({ ...s, open: false }));
     setExpanded(true);
   };
 
-  const closeExpanded = () => {
-    if (autoSaveExpandedDraft) {
-      onChange(draftValue, draftMentions);
+  const finishExpanded = (cancel: boolean) => {
+    const original = expandedStartRef.current;
+    if (!original) return;
+    const draft = expandedDraftRef.current;
+    expandedStartRef.current = null;
+    if (draft.text !== original.text || JSON.stringify(draft.mentions) !== JSON.stringify(original.mentions)) {
+      if (cancel) {
+        editorStateRef.current = { text: original.text, mentions: original.mentions };
+        onChange(original.text, original.mentions);
+      } else {
+        editHistory.record(original);
+      }
     }
     setExpanded(false);
     setMentionFontSize(readMentionFontSize());
     window.setTimeout(() => localRef.current?.focus(), 0);
-  };
-
-  const applyExpanded = () => {
-    onChange(draftValue, draftMentions);
-    closeExpanded();
   };
 
   const editorHtml = useMemo(() => {
@@ -447,51 +573,137 @@ const MentionPromptInput = ({
       }
     }
     const targetRect = anchorRect || rect;
-    const width = Math.min(Math.max(rect.width, 220), 360);
+    const width = Math.min(568, Math.max(280, window.innerWidth - 16));
     const left = Math.min(Math.max(8, targetRect.left), Math.max(8, window.innerWidth - width - 8));
-    const below = targetRect.bottom + 8;
-    const top = below > window.innerHeight - 220 ? Math.max(8, targetRect.top - 228) : below;
-    setPopupRect({ left, top, width });
+    setPopupRect({ left, top: targetRect.bottom + 8, width });
   };
 
+  const clearAutoLink = useCallback(() => {
+    if (autoLinkTimerRef.current) {
+      window.clearTimeout(autoLinkTimerRef.current);
+      autoLinkTimerRef.current = null;
+    }
+    autoLinkRef.current = null;
+    localRef.current?.querySelectorAll('[data-mention-suggest]').forEach((node) => node.remove());
+  }, []);
+
   const showMentionPreview = useCallback((material: Material, anchor: HTMLElement) => {
-    if (material.kind !== 'image' || typeof window === 'undefined') return;
+    if ((material.kind !== 'image' && material.kind !== 'audio') || typeof window === 'undefined') return;
+    if (previewHideTimerRef.current) {
+      window.clearTimeout(previewHideTimerRef.current);
+      previewHideTimerRef.current = null;
+    }
     const rect = anchor.getBoundingClientRect();
-    const width = 220;
+    const width = material.kind === 'audio' ? 280 : 220;
+    const previewHeight = material.kind === 'audio' ? 128 : 260;
     const gap = 10;
     const left = Math.min(Math.max(8, rect.left + rect.width / 2 - width / 2), Math.max(8, window.innerWidth - width - 8));
     const belowTop = rect.bottom + gap;
-    const top = belowTop > window.innerHeight - 260 ? Math.max(8, rect.top - 250) : belowTop;
+    const top = belowTop > window.innerHeight - previewHeight ? Math.max(8, rect.top - previewHeight + 10) : belowTop;
     setMentionPreview({ material, left, top });
   }, []);
 
   const hideMentionPreview = useCallback(() => {
+    if (previewHideTimerRef.current) {
+      window.clearTimeout(previewHideTimerRef.current);
+      previewHideTimerRef.current = null;
+    }
     setMentionPreview(null);
   }, []);
+
+  const scheduleHideMentionPreview = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (previewHideTimerRef.current) window.clearTimeout(previewHideTimerRef.current);
+    previewHideTimerRef.current = window.setTimeout(() => {
+      setMentionPreview(null);
+      previewHideTimerRef.current = null;
+    }, 180);
+  }, []);
+
+  useEffect(() => () => {
+    if (previewHideTimerRef.current) window.clearTimeout(previewHideTimerRef.current);
+  }, []);
+
+  const handleEditorCopy = useCallback((event: ReactClipboardEvent<HTMLDivElement>) => {
+    const el = localRef.current;
+    if (!el || composingRef.current) return;
+    const selectedText = readSelectedPlainText(el);
+    if (!selectedText) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', selectedText);
+    event.clipboardData.setData('text/html', escapeText(selectedText).replace(/\n/g, '<br>'));
+  }, []);
+
+  // @素材提示弹层：点击弹层或输入框之外的任意位置自动关闭（兼容 Shadow DOM 的 composedPath）。
+  useEffect(() => {
+    if (!queryState.open) return undefined;
+    const onDocMouseDown = (event: MouseEvent) => {
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      const insideInput = Boolean(localRef.current && path.includes(localRef.current));
+      const insidePopup = Boolean(popupRef.current && path.includes(popupRef.current));
+      if (!insideInput && !insidePopup) {
+        setQueryState((s) => ({ ...s, open: false }));
+      }
+    };
+    document.addEventListener('mousedown', onDocMouseDown, true);
+    return () => document.removeEventListener('mousedown', onDocMouseDown, true);
+  }, [queryState.open]);
 
   useLayoutEffect(() => {
     if (!queryState.open) return;
     syncPopupRect();
-  }, [queryState.open, queryState.query, value]);
+  }, [queryState.open, queryState.start, queryState.end, value]);
 
   useLayoutEffect(() => {
+    latestValueRef.current = value;
     const el = localRef.current;
     if (!el) return;
     if (composingRef.current) return;
     const focused = document.activeElement === el;
     const current = readRichEditor(el, mentions);
-    if (focused && lastLocalInputValueRef.current !== null && current.text === lastLocalInputValueRef.current && value !== lastLocalInputValueRef.current) return;
-    if (value === lastLocalInputValueRef.current) lastLocalInputValueRef.current = null;
+    const pendingLocalValue = lastLocalInputValueRef.current;
+    const propChanged = value !== lastAppliedValueRef.current;
+    // Keep browser input while its previous prop is still being echoed. A new prop can be an Agent edit.
+    if (focused && !propChanged && pendingLocalValue !== null && current.text === pendingLocalValue && value !== pendingLocalValue) return;
+    const echoedLocalInput = pendingLocalValue !== null && value === pendingLocalValue;
+    lastAppliedValueRef.current = value;
+    lastLocalInputValueRef.current = null;
+    if (propChanged && !echoedLocalInput) {
+      pendingCaretRef.current = null;
+      clearAutoLink();
+      setQueryState((state) => state.open ? { ...state, open: false } : state);
+    }
+    // 末尾悬空的素材标记（例如 MCP 工具/模板生成的 "……@image1"）：先补一个空格再同步 DOM。
+    // 标记是 contenteditable="false" 的原子节点，若它正好在文本末尾，光标只能停在块级边界上，
+    // Chrome 在该位置无法输入字符；补上空格后末尾就是可编辑的文本节点。用户自己删掉空格时不补回。
+    const mentionAtEnd = !!value && mentions.some((mention) => (
+      mention.end === value.length && value.slice(mention.start, mention.end) === mention.token
+    ));
+    if (!expanded && mentionAtEnd && !echoedLocalInput && trailingMentionPadRef.current !== value) {
+      trailingMentionPadRef.current = value;
+      editorStateRef.current = { text: value + ' ', mentions };
+      onChange(`${value} `, mentions);
+      return;
+    }
+    if (!mentionAtEnd) trailingMentionPadRef.current = null;
+    const mentionSpans = Array.from(el.querySelectorAll<HTMLElement>('[data-mention-id]'));
+    const willPatchMentionSpans = inlineMentions.some((item) => {
+      const span = mentionSpans.find((candidate) => candidate.dataset.mentionId === item.mention.id);
+      if (!span) return false;
+      const renderKey = `${item.mention.id}:${item.token}:${item.material.kind}:${item.material.url}`;
+      return span.dataset.mentionRenderedKey !== renderKey;
+    });
     const shouldSyncDom = !editorDomMatchesValue(el, value, mentions, inlineMentions);
-    const keepCaret = focused && shouldSyncDom ? getCaretPlainOffset(el) : null;
+    const keepCaret = focused && (shouldSyncDom || willPatchMentionSpans) ? getCaretPlainOffset(el) : null;
     if (shouldSyncDom) el.innerHTML = editorHtml;
     for (const item of inlineMentions) {
       const span = Array.from(el.querySelectorAll<HTMLElement>('[data-mention-id]'))
         .find((candidate) => candidate.dataset.mentionId === item.mention.id);
       if (!span) continue;
       span.title = item.token;
-      span.onmouseenter = item.material.kind === 'image' ? () => showMentionPreview(item.material, span) : null;
-      span.onmouseleave = item.material.kind === 'image' ? hideMentionPreview : null;
+      const canPreview = item.material.kind === 'image' || item.material.kind === 'audio';
+      span.onmouseenter = canPreview ? () => showMentionPreview(item.material, span) : null;
+      span.onmouseleave = canPreview ? scheduleHideMentionPreview : null;
       span.style.cssText = [
         'display:inline-block',
         'position:relative',
@@ -509,6 +721,9 @@ const MentionPromptInput = ({
         `background:${item.material.kind === 'audio' ? 'rgba(250,204,21,.18)' : 'rgba(15,23,42,.18)'}`,
         `box-shadow:0 2px 8px rgba(0,0,0,.16)`,
       ].join(';');
+      // 角标必须是素材的稳定引用序号（@audio3 → 3），图像、视频、音频共用连续序号。
+      const materialNumber = mentionNumberFromToken(item.mention.token)
+        ?? materialKindNumber(item.material, mentionableMaterials);
       const renderKey = `${item.mention.id}:${item.token}:${item.material.kind}:${item.material.url}`;
       if (span.dataset.mentionRenderedKey === renderKey) continue;
       const content = document.createElement('span');
@@ -532,6 +747,30 @@ const MentionPromptInput = ({
         content.textContent = item.material.kind === 'video' ? '▶' : '♫';
         content.style.fontWeight = '900';
       }
+      if (materialNumber !== null) {
+        const badge = document.createElement('span');
+        badge.textContent = String(materialNumber);
+        badge.style.cssText = [
+          'position:absolute',
+          'right:1px',
+          'bottom:1px',
+          'min-width:12px',
+          'height:12px',
+          'padding:0 2px',
+          'display:flex',
+          'align-items:center',
+          'justify-content:center',
+          'border-radius:999px',
+          'background:rgba(15,23,42,.88)',
+          'color:#fff',
+          'font-size:9px',
+          'font-weight:900',
+          'line-height:1',
+          'text-shadow:0 1px 1px rgba(0,0,0,.55)',
+          'pointer-events:none',
+        ].join(';');
+        content.appendChild(badge);
+      }
       span.replaceChildren(content);
       span.dataset.mentionRenderedKey = renderKey;
     }
@@ -540,19 +779,129 @@ const MentionPromptInput = ({
       pendingCaretRef.current = null;
       if (caret !== null) setCaretPlainOffset(el, caret);
     }
-  }, [editorHtml, hideMentionPreview, inlineMentions, mentions, showMentionPreview, value]);
+  }, [clearAutoLink, compositionSync, editorHtml, expanded, inlineMentions, isFocused, mentions, scheduleHideMentionPreview, showMentionPreview, value]);
 
-  const openFromCaret = (text: string, caret: number) => {
-    const query = getAtQuery(text, caret, mentions);
+  const openFromCaret = (text: string, caret: number, currentMentions: MediaMention[] = editorStateRef.current.mentions) => {
+    const query = getAtQuery(text, caret, currentMentions);
     if (!query) {
       setQueryState((s) => (s.open ? { ...s, open: false } : s));
+      return false;
+    }
+    const contextText = inferMentionContextSmart(text, query.start);
+    setQueryState((s) => (
+      s.open && s.start === query.start && s.end === query.end && s.query === query.query && s.contextText === contextText
+        ? s
+        : { ...query, open: true, activeIndex: 0, contextText }
+    ));
+    return true;
+  };
+
+  const acceptAutoLinks = (accepted: AutoLinkMatch[]) => {
+    const el = localRef.current;
+    if (!el || !accepted.length) return;
+    const caret = getCaretPlainOffset(el);
+    clearAutoLink();
+    const base = editorStateRef.current;
+    let text = base.text;
+    let nextMentions = base.mentions;
+    for (const match of [...accepted].sort((a, b) => b.start - a.start)) {
+      let start = match.replace ? match.start : match.end;
+      let end = match.end;
+      if (start > 0 && !/\s/.test(text[start - 1])) {
+        const spaced = `${text.slice(0, start)} ${text.slice(start)}`;
+        nextMentions = updateMentionRanges(text, spaced, nextMentions);
+        text = spaced;
+        start += 1;
+        end += 1;
+      }
+      const result = insertMediaMention(text, nextMentions, match.material, mentionableMaterials, start, end);
+      text = result.text;
+      nextMentions = result.mentions;
+    }
+    const nextCaret = Math.max(0, caret + text.length - base.text.length);
+    recordEditorChange(text, nextMentions, caret);
+    editorStateRef.current = { text, mentions: nextMentions };
+    lastLocalInputValueRef.current = text;
+    pendingCaretRef.current = nextCaret;
+    onChange(text, nextMentions);
+    window.setTimeout(() => {
+      const node = localRef.current;
+      if (!node) return;
+      node.focus();
+      setCaretPlainOffset(node, nextCaret);
+    }, 0);
+  };
+
+  const showAutoLinks = (matches: AutoLinkMatch[], batch: boolean) => {
+    const el = localRef.current;
+    if (!el || !matches.length || document.activeElement !== el) return;
+    const caret = getCaretPlainOffset(el);
+    for (const match of [...matches].sort((a, b) => b.end - a.end)) {
+      setCaretPlainOffset(el, match.end);
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0) continue;
+      const range = selection.getRangeAt(0);
+      const ghost = document.createElement('span');
+      ghost.dataset.mentionSuggest = '';
+      ghost.contentEditable = 'false';
+      ghost.title = batch ? '点击或按 Tab 键插入，Shift+Tab 插入全部' : '点击或按 Tab 键插入';
+      ghost.style.cssText = 'display:inline-block;position:relative;box-sizing:border-box;width:24px;height:24px;vertical-align:middle;margin:0 4px;overflow:hidden;border-radius:5px;border:1px dashed rgba(255,255,255,.45);background:rgba(15,23,42,.18);opacity:.5;cursor:pointer;';
+      if (match.material.kind === 'image') {
+        const img = document.createElement('img');
+        img.src = match.material.url;
+        img.alt = '';
+        img.draggable = false;
+        img.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;';
+        ghost.appendChild(img);
+      } else {
+        ghost.textContent = match.material.kind === 'video' ? '▶' : '♫';
+        ghost.style.textAlign = 'center';
+        ghost.style.lineHeight = '22px';
+        ghost.style.fontWeight = '900';
+      }
+      const index = mentionableMaterials.findIndex((material) => materialMentionKey(material) === materialMentionKey(match.material));
+      if (index >= 0) {
+        const badge = document.createElement('span');
+        badge.textContent = String(index + 1);
+        badge.style.cssText = 'position:absolute;right:1px;bottom:1px;min-width:12px;height:12px;padding:0 2px;display:flex;align-items:center;justify-content:center;border-radius:999px;background:rgba(15,23,42,.88);color:#fff;font-size:9px;font-weight:900;line-height:1;pointer-events:none;';
+        ghost.appendChild(badge);
+      }
+      ghost.onmousedown = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        acceptAutoLinks([match]);
+      };
+      range.insertNode(ghost);
+    }
+    setCaretPlainOffset(el, caret);
+    autoLinkRef.current = { matches, batch };
+  };
+
+  const detectAutoLinks = (range?: { start: number; end: number }) => {
+    const el = localRef.current;
+    if (!autoLink || !autoLinkEnabled || !el || composingRef.current || document.activeElement !== el) return;
+    const { text, mentions: currentMentions } = editorStateRef.current;
+    const caret = getCaretPlainOffset(el);
+    const candidates = findAutoLinkMatches(text, mentionableMaterials, currentMentions)
+      .filter((match) => !rejectedAutoLinks.includes(autoLinkRejectKey(match, text)));
+    clearAutoLink();
+    if (range) {
+      showAutoLinks(candidates.filter((match) => match.start >= range.start && match.end <= range.end), true);
       return;
     }
-    setQueryState((s) => (
-      s.open && s.start === query.start && s.end === query.end && s.query === query.query && s.contextText === inferMentionContextSmart(text, query.start) && s.activeIndex === 0
-        ? s
-        : { ...query, open: true, activeIndex: 0, contextText: inferMentionContextSmart(text, query.start) }
-    ));
+    const atCaret = candidates.filter((match) => match.end === caret).sort((a, b) => (b.end - b.start) - (a.end - a.start));
+    if (atCaret[0]) showAutoLinks([atCaret[0]], false);
+  };
+
+  const scheduleAutoLink = () => {
+    if (!autoLink || !autoLinkEnabled) return;
+    clearAutoLink();
+    const expectedText = editorStateRef.current.text;
+    autoLinkTimerRef.current = window.setTimeout(() => {
+      autoLinkTimerRef.current = null;
+      if (editorStateRef.current.text !== expectedText || queryStateOpenRef.current) return;
+      detectAutoLinks();
+    }, 200);
   };
 
   const handleEditorInput = (event?: FormEvent<HTMLDivElement>) => {
@@ -564,16 +913,22 @@ const MentionPromptInput = ({
     }
     if (composingRef.current) return;
     const caret = getCaretPlainOffset(el);
-    const { text: nextValue, mentions: nextMentions } = readRichEditor(el, mentions);
-    lastLocalInputValueRef.current = nextValue;
-    onChange(nextValue, nextMentions);
-    if (composingRef.current) return;
-    openFromCaret(nextValue, caret);
+    const { text: nextValue, mentions: nextMentions } = readRichEditor(el, editorStateRef.current.mentions);
+    const sanitized = sanitizeMentionPrompt(nextValue, nextMentions);
+    const nextCaret = mapPromptBlankLineOffset(nextValue, caret);
+    recordEditorChange(sanitized.text, sanitized.mentions);
+    editorStateRef.current = { text: sanitized.text, mentions: sanitized.mentions };
+    lastLocalInputValueRef.current = sanitized.text;
+    pendingCaretRef.current = nextCaret;
+    onChange(sanitized.text, sanitized.mentions);
+    if (openFromCaret(sanitized.text, nextCaret, sanitized.mentions)) clearAutoLink();
+    else scheduleAutoLink();
   };
 
   const selectMaterial = (material: Material) => {
     if (!localRef.current) return;
-    const current = readRichEditor(localRef.current, mentions);
+    const currentRaw = readRichEditor(localRef.current, editorStateRef.current.mentions);
+    const current = sanitizeMentionPrompt(currentRaw.text, currentRaw.mentions);
     const result = insertMediaMention(
       current.text,
       current.mentions,
@@ -582,8 +937,11 @@ const MentionPromptInput = ({
       queryState.start,
       queryState.end,
     );
-    onChange(result.text, result.mentions);
+    recordEditorChange(result.text, result.mentions);
+    editorStateRef.current = { text: result.text, mentions: result.mentions };
+    lastLocalInputValueRef.current = result.text;
     pendingCaretRef.current = result.caret;
+    onChange(result.text, result.mentions);
     setQueryState((s) => ({ ...s, open: false }));
     window.setTimeout(() => {
       const el = localRef.current;
@@ -600,6 +958,7 @@ const MentionPromptInput = ({
       ? createPortal(
           <div
             data-canvas-floating-ui
+            ref={popupRef}
             className="nodrag nowheel"
             style={{
               position: 'fixed',
@@ -607,81 +966,64 @@ const MentionPromptInput = ({
               top: popupRect.top,
               width: popupRect.width,
               zIndex: expandable ? 10050 : 10120,
-              border: '1px solid rgba(255,255,255,.18)',
-              borderRadius: 10,
-              background: isDark
-                ? 'rgba(16,18,24,.98)'
-                : 'rgba(255,255,255,.98)',
-              color: isDark ? '#f8fafc' : '#111827',
-              boxShadow: '0 18px 48px rgba(0,0,0,.32)',
-              padding: 6,
+              border: `1px solid ${themeTokens.borderStrong || themeTokens.border}`,
+              borderRadius: 12,
+              background: themeTokens.nodeBg,
+              color: themeTokens.textMain,
+              boxShadow: 'var(--t8-node-shadow, 0 18px 48px rgba(0,0,0,.32))',
+              padding: 8,
             }}
             onMouseDown={(e) => {
               e.preventDefault();
               e.stopPropagation();
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '4px 7px 7px',
-                fontSize: 10,
-                opacity: 0.72,
-                fontWeight: 700,
-              }}
-            >
-              <AtSign size={12} />
-              可引用的当前素材
-            </div>
             {filteredMaterials.length === 0 ? (
-              <div style={{ padding: '10px 8px', fontSize: 11, opacity: 0.65 }}>暂无匹配素材</div>
+              <div style={{ padding: '10px 8px', fontSize: 11, color: themeTokens.textMuted }}>暂无匹配素材</div>
             ) : (
-              <div style={{ maxHeight: 210, overflowY: 'auto', display: 'grid', gap: 4 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(9, minmax(0, 1fr))', alignItems: 'start', gap: 6 }}>
                 {filteredMaterials.map((material, index) => {
-                  const token = tokenForMaterial(material, mentionableMaterials);
                   const active = activeMaterial?.id === material.id;
+                  // 角标和数字快捷键都使用素材真正的 @引用序号。
+                  const materialToken = tokenForMaterial(material, mentionableMaterials);
+                  const materialNumber = mentionNumberFromToken(materialToken);
+                  const isImage = material.kind === 'image';
+                  const name = isImage ? imageMaterialName(material) : material.label || fileName(material.url);
                   return (
                     <button
                       key={`${material.id}:${index}`}
                       type="button"
                       className="nodrag"
                       onClick={() => selectMaterial(material)}
+                      title={`${materialNumber}. ${materialToken} · ${name}`}
+                      aria-label={`引用素材 ${materialToken} ${name}`}
                       style={{
-                        display: 'grid',
-                        gridTemplateColumns: '38px 1fr auto',
-                        alignItems: 'center',
-                        gap: 8,
+                        display: 'block',
                         width: '100%',
-                        minHeight: 44,
-                        padding: 5,
-                        borderRadius: 8,
-                        border: active
-                          ? '1px solid rgba(94,234,212,.65)'
-                          : '1px solid transparent',
-                        background: active
-                          ? 'rgba(20,184,166,.16)'
-                          : 'transparent',
+                        minWidth: 0,
+                        padding: 0,
+                        border: 0,
+                        background: 'transparent',
                         color: 'inherit',
-                        textAlign: 'left',
                         cursor: 'pointer',
                       }}
                     >
                       <span
                         style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: 7,
-                          border: '1px solid rgba(255,255,255,.16)',
+                          position: 'relative',
+                          aspectRatio: '1 / 1',
                           overflow: 'hidden',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          background: material.kind === 'audio' ? 'rgba(250,204,21,.18)' : 'rgba(15,23,42,.18)',
+                          background: themeTokens.canvasBg,
+                          borderRadius: 8,
+                          border: active
+                            ? `2px solid ${themeTokens.borderStrong || themeTokens.border}`
+                            : `1px solid ${themeTokens.border}`,
                         }}
                       >
-                        {material.kind === 'image' ? (
+                        {isImage ? (
                           <SmartImage src={material.url} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover' }} thumbSize={160} />
                         ) : material.kind === 'video' ? (
                           <VideoIcon size={18} />
@@ -690,37 +1032,34 @@ const MentionPromptInput = ({
                         ) : (
                           <ImageIcon size={18} />
                         )}
-                      </span>
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ display: 'block', fontSize: 11, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {material.label || fileName(material.url)}
+                        <span
+                          style={{
+                            position: 'absolute',
+                            right: 3,
+                            bottom: 3,
+                            minWidth: 17,
+                            height: 17,
+                            padding: '0 4px',
+                            borderRadius: 999,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            background: themeTokens.borderStrong || themeTokens.border,
+                            color: themeTokens.nodeBg,
+                            fontSize: 10,
+                            fontWeight: 900,
+                            lineHeight: 1,
+                            boxShadow: '0 1px 4px rgba(0,0,0,.28)',
+                          }}
+                        >
+                          {materialNumber ?? index + 1}
                         </span>
-                        <span style={{ display: 'block', fontSize: 10, opacity: 0.62 }}>
-                          {displayKind(material.kind)}
+                      </span>
+                      {isImage && (
+                        <span className="mt-0.5 block truncate text-center text-[10px] leading-[14px]">
+                          {name}
                         </span>
-                      </span>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 900, opacity: 0.82 }}>
-                        {index < 9 && (
-                          <kbd
-                            style={{
-                              minWidth: 16,
-                              height: 16,
-                              padding: '0 4px',
-                              borderRadius: 4,
-                              border: '1px solid rgba(255,255,255,.22)',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: 10,
-                              lineHeight: 1,
-                              opacity: 0.9,
-                            }}
-                          >
-                            {index + 1}
-                          </kbd>
-                        )}
-                        {token}
-                      </span>
+                      )}
                     </button>
                   );
                 })}
@@ -732,16 +1071,23 @@ const MentionPromptInput = ({
       : null;
 
   const mentionPreviewPortal =
-    mentionPreview && mentionPreview.material.kind === 'image' && typeof document !== 'undefined'
+    mentionPreview && (mentionPreview.material.kind === 'image' || mentionPreview.material.kind === 'audio') && typeof document !== 'undefined'
       ? createPortal(
           <div
             data-canvas-floating-ui
-            className="nodrag nowheel pointer-events-none"
+            className="nodrag nowheel"
+            onMouseEnter={() => {
+              if (previewHideTimerRef.current) {
+                window.clearTimeout(previewHideTimerRef.current);
+                previewHideTimerRef.current = null;
+              }
+            }}
+            onMouseLeave={scheduleHideMentionPreview}
             style={{
               position: 'fixed',
               left: mentionPreview.left,
               top: mentionPreview.top,
-              width: 220,
+              width: mentionPreview.material.kind === 'audio' ? 280 : 220,
               zIndex: expandable ? 10060 : 10130,
               border: '1px solid rgba(255,255,255,.22)',
               borderRadius: 10,
@@ -750,15 +1096,24 @@ const MentionPromptInput = ({
               padding: 6,
             }}
           >
-            <div style={{ width: '100%', aspectRatio: '1 / 1', overflow: 'hidden', borderRadius: 7, background: 'rgba(15,23,42,.28)' }}>
-              <SmartImage
-                src={mentionPreview.material.url}
-                alt={mentionPreview.material.label || '素材预览'}
-                draggable={false}
-                thumbSize={640}
-                style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
-              />
-            </div>
+            {mentionPreview.material.kind === 'image' ? (
+              <div style={{ width: '100%', aspectRatio: '1 / 1', overflow: 'hidden', borderRadius: 7, background: 'rgba(15,23,42,.28)' }}>
+                <SmartImage
+                  src={mentionPreview.material.url}
+                  alt={mentionPreview.material.label || '素材预览'}
+                  draggable={false}
+                  thumbSize={640}
+                  style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                />
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, borderRadius: 8, background: isDark ? 'rgba(250,204,21,.10)' : 'rgba(180,83,9,.08)', padding: 10 }}>
+                <div style={{ width: 38, height: 38, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', background: isDark ? 'rgba(250,204,21,.18)' : 'rgba(180,83,9,.14)', color: isDark ? '#fde68a' : '#92400e', flexShrink: 0 }}>
+                  <Music size={18} />
+                </div>
+                <audio src={mentionPreview.material.url} controls preload="metadata" style={{ width: '100%', minWidth: 0 }} />
+              </div>
+            )}
             <div style={{ marginTop: 6, color: isDark ? 'rgba(248,250,252,.82)' : 'rgba(15,23,42,.82)', fontSize: 11, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {mentionPreview.material.label || fileName(mentionPreview.material.url)}
             </div>
@@ -773,32 +1128,30 @@ const MentionPromptInput = ({
         <div
           ref={setEditorRef}
           contentEditable
+          data-prompt-text-editor
           suppressContentEditableWarning
           role="textbox"
           aria-multiline="true"
           tabIndex={0}
           data-placeholder={placeholder || ''}
           data-prompt-expand-font-target
+          onCopy={handleEditorCopy}
           onInput={handleEditorInput}
           onBeforeInput={(event) => {
             if (isImeCompositionInput(event.nativeEvent)) composingRef.current = true;
           }}
           onCompositionStart={() => {
             composingRef.current = true;
+            clearAutoLink();
             setQueryState((s) => ({ ...s, open: false }));
           }}
           onCompositionEnd={() => {
-            const el = localRef.current;
-            window.setTimeout(() => {
-              if (!el) return;
-              composingRef.current = false;
-              const caret = getCaretPlainOffset(el);
-              const { text, mentions: nextMentions } = readRichEditor(el, mentions);
-              lastLocalInputValueRef.current = text;
-              onChange(text, nextMentions);
-              pendingCaretRef.current = caret;
-              openFromCaret(text, caret);
-            }, 0);
+            composingRef.current = false;
+            if (latestValueRef.current !== lastAppliedValueRef.current) {
+              setCompositionSync((version) => version + 1);
+              return;
+            }
+            handleEditorInput();
           }}
           onFocus={() => {
             setIsFocused(true);
@@ -806,35 +1159,109 @@ const MentionPromptInput = ({
           onClick={() => {
             const el = localRef.current;
             if (!el || composingRef.current) return;
-            openFromCaret(value, getCaretPlainOffset(el));
+            const caret = getCaretPlainOffset(el);
+            const currentRaw = readRichEditor(el, editorStateRef.current.mentions);
+            const current = sanitizeMentionPrompt(currentRaw.text, currentRaw.mentions);
+            editorStateRef.current = { text: current.text, mentions: current.mentions };
+            const queryOpen = openFromCaret(current.text, mapPromptBlankLineOffset(currentRaw.text, caret), current.mentions);
+            clearAutoLink();
+            if (!queryOpen) detectAutoLinks();
           }}
           onKeyUp={(e) => {
             const el = localRef.current;
             if (!el) return;
             if (composingRef.current || e.nativeEvent.isComposing) return;
             if (['Escape', 'Enter', 'Tab', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
-            const { text } = readRichEditor(el, mentions);
-            openFromCaret(text, getCaretPlainOffset(el));
+            const currentRaw = readRichEditor(el, editorStateRef.current.mentions);
+            const current = sanitizeMentionPrompt(currentRaw.text, currentRaw.mentions);
+            editorStateRef.current = { text: current.text, mentions: current.mentions };
+            const caret = mapPromptBlankLineOffset(currentRaw.text, getCaretPlainOffset(el));
+            const queryOpen = openFromCaret(current.text, caret, current.mentions);
+            clearAutoLink();
+            if (!queryOpen) detectAutoLinks();
           }}
           onKeyDown={(e) => {
             if (composingRef.current || e.nativeEvent.isComposing) return;
+            const historyAction = promptHistoryAction(e);
+            if (historyAction) {
+              e.preventDefault();
+              e.stopPropagation();
+              const caret = localRef.current ? getCaretPlainOffset(localRef.current) : 0;
+              const snapshot = editHistory.move(historyAction, { ...editorStateRef.current, caret });
+              if (snapshot) {
+                clearAutoLink();
+                setQueryState((current) => ({ ...current, open: false }));
+                editorStateRef.current = snapshot;
+                lastLocalInputValueRef.current = snapshot.text;
+                pendingCaretRef.current = snapshot.caret;
+                onChange(snapshot.text, snapshot.mentions);
+              }
+              return;
+            }
+            const pendingAutoLink = autoLinkRef.current;
+            if (pendingAutoLink && !AUTO_LINK_PASSIVE_KEYS.has(e.key)) {
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                e.stopPropagation();
+                acceptAutoLinks(e.shiftKey ? pendingAutoLink.matches : [pendingAutoLink.matches[pendingAutoLink.matches.length - 1]]);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                const text = editorStateRef.current.text;
+                pendingAutoLink.matches.forEach((match) => rejectedAutoLinks.push(autoLinkRejectKey(match, text)));
+                rejectedAutoLinks.splice(0, Math.max(0, rejectedAutoLinks.length - 200));
+                clearAutoLink();
+                return;
+              }
+              clearAutoLink();
+            }
             if (expandable && matchesAnyShortcut(expandShortcuts, e.nativeEvent)) {
               e.preventDefault();
               e.stopPropagation();
               openExpanded();
               return;
             }
+            if (e.key === 'Backspace' || e.key === 'Delete') {
+              const el = localRef.current;
+              if (el) {
+                const currentRaw = readRichEditor(el, editorStateRef.current.mentions);
+                const current = sanitizeMentionPrompt(currentRaw.text, currentRaw.mentions);
+                const result = removeMediaMentionAtCaret(
+                  current.text,
+                  current.mentions,
+                  getCaretPlainOffset(el),
+                  e.key,
+                );
+                if (result) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const sanitized = sanitizeMentionPrompt(result.text, result.mentions);
+                  const nextCaret = mapPromptBlankLineOffset(result.text, result.caret);
+                  recordEditorChange(sanitized.text, sanitized.mentions);
+                  editorStateRef.current = { text: sanitized.text, mentions: sanitized.mentions };
+                  lastLocalInputValueRef.current = sanitized.text;
+                  pendingCaretRef.current = nextCaret;
+                  onChange(sanitized.text, sanitized.mentions);
+                  setQueryState((s) => ({ ...s, open: false }));
+                  return;
+                }
+              }
+            }
             if (!queryState.open) return;
             if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[1-9]$/.test(e.key)) {
-              const material = filteredMaterials[Number(e.key) - 1];
+              const material = filteredMaterials.find((candidate) => materialKindNumber(candidate, mentionableMaterials) === Number(e.key));
               if (material) {
                 e.preventDefault();
+                e.stopPropagation();
                 selectMaterial(material);
               }
               return;
             }
             if (e.key === 'Escape') {
               e.preventDefault();
+              e.stopPropagation();
               setQueryState((s) => ({ ...s, open: false }));
               return;
             }
@@ -848,27 +1275,50 @@ const MentionPromptInput = ({
               setQueryState((s) => ({ ...s, activeIndex: Math.max(0, s.activeIndex - 1) }));
               return;
             }
-            if ((e.key === 'Enter' || e.key === 'Tab') && activeMaterial) {
+            if (!e.ctrlKey && !e.metaKey && (e.key === 'Enter' || e.key === 'Tab') && activeMaterial) {
               e.preventDefault();
               selectMaterial(activeMaterial);
             }
           }}
           onBlur={() => {
             setIsFocused(false);
-            window.setTimeout(() => setQueryState((s) => ({ ...s, open: false })), 120);
+            clearAutoLink();
+            setQueryState((s) => (s.open ? { ...s, open: false } : s));
           }}
           onPaste={(e) => {
+            if (hasClipboardMediaFile(e.clipboardData)) return;
+            if (hasClipboardImageHtml(e.clipboardData)) {
+              e.preventDefault();
+              return;
+            }
             e.preventDefault();
-            const text = e.clipboardData.getData('text/plain');
-            document.execCommand('insertText', false, text);
+            if (!localRef.current) return;
+            const text = removePromptBlankLines(readClipboardPlainText(e.clipboardData));
+            clearAutoLink();
+            const caret = insertPlainTextAtSelection(localRef.current, text);
+            const currentRaw = readRichEditor(localRef.current, editorStateRef.current.mentions);
+            const sanitized = sanitizeMentionPrompt(currentRaw.text, currentRaw.mentions);
+            const nextCaret = mapPromptBlankLineOffset(currentRaw.text, caret);
+            recordEditorChange(sanitized.text, sanitized.mentions);
+            editorStateRef.current = { text: sanitized.text, mentions: sanitized.mentions };
+            lastLocalInputValueRef.current = sanitized.text;
+            pendingCaretRef.current = nextCaret;
+            onChange(sanitized.text, sanitized.mentions);
+            if (!openFromCaret(sanitized.text, nextCaret, sanitized.mentions)) {
+              const pastedRange = { start: Math.max(0, nextCaret - text.length), end: nextCaret };
+              window.setTimeout(() => {
+                if (!queryStateOpenRef.current && editorStateRef.current.text === sanitized.text) detectAutoLinks(pastedRange);
+              }, 0);
+            }
           }}
           onWheel={handleEditorWheel}
           className={className}
           style={{
             ...style,
             whiteSpace: 'pre-wrap',
-            overflowWrap: 'anywhere',
-            wordBreak: 'break-word',
+            overflowWrap: 'break-word',
+            wordBreak: 'normal',
+            overflowX: 'hidden',
             overflowY: 'auto',
             height: expandable ? style?.height : '100%',
             minHeight: expandable ? (style?.minHeight ?? 56) : '100%',
@@ -876,7 +1326,7 @@ const MentionPromptInput = ({
             caretColor: 'currentColor',
             cursor: 'text',
             fontSize: `${mentionFontSize}px`,
-            paddingRight: expandable ? (templateEnabled ? 64 : 34) : style?.paddingRight,
+            paddingRight: expandable ? 34 + (templateEnabled ? 30 : 0) + (autoLink ? 30 : 0) : style?.paddingRight,
           }}
         />
         {!value && !isFocused && placeholder && (
@@ -894,6 +1344,30 @@ const MentionPromptInput = ({
         )}
         {expandable && (
           <>
+          {autoLink && (
+            <button
+              type="button"
+              data-prompt-autolink-toggle
+              className={`nodrag nopan absolute top-1.5 z-10 inline-flex h-6 w-6 items-center justify-center rounded border border-white/10 bg-black/45 shadow-sm hover:text-white ${autoLinkEnabled ? 'text-sky-300' : 'text-white/40'}`}
+              style={{ right: templateEnabled ? 64 : 34 }}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+              }}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                writeAutoLinkEnabled(!autoLinkEnabled);
+                clearAutoLink();
+                window.dispatchEvent(new Event('t8-prompt-autolink-change'));
+              }}
+              title={autoLinkEnabled ? '智能引用：已开启（输入素材名或“图片1”时提示，Tab 插入）' : '智能引用：已关闭'}
+              aria-label="智能引用"
+              aria-pressed={autoLinkEnabled}
+            >
+              <Link2 size={12} />
+            </button>
+          )}
           {templateEnabled && (
             <button
               type="button"
@@ -936,21 +1410,6 @@ const MentionPromptInput = ({
         )}
         {/* font-size controls — shown only in expanded modal */}
       </div>
-      {mentions.length > 0 && (
-        <div
-        className="mt-1 rounded px-2 py-1 text-[10px]"
-        style={{
-          border: '1px solid rgba(255,255,255,.12)',
-          background: isDark
-            ? 'rgba(255,255,255,.06)'
-            : 'rgba(15,23,42,.06)',
-          color: isDark ? 'rgba(255,255,255,.78)' : 'rgba(15,23,42,.76)',
-        }}
-      >
-          <span style={{ fontWeight: 800 }}>实际发送：</span>
-          <span className="break-all">{resolvedPreview.length > 120 ? `${resolvedPreview.slice(0, 120)}...` : resolvedPreview}</span>
-        </div>
-      )}
       {unresolvedCount > 0 && (
         <div className="mt-1 flex items-center gap-1 rounded border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-[10px] text-amber-200">
           <AlertTriangle size={11} />
@@ -962,28 +1421,25 @@ const MentionPromptInput = ({
       <PromptExpandModal
         open={expanded}
         title={title}
-        value={draftValue}
-        onValueChange={setDraftValue}
-        onApply={applyExpanded}
-        onCancel={closeExpanded}
+        value={expandedDraft.text}
+        onValueChange={(text) => updateExpandedDraft(text, expandedDraftRef.current.mentions)}
+        onClose={() => finishExpanded(false)}
+        onCancel={() => finishExpanded(true)}
         placeholder={placeholder}
         isDark={isDark}
       >
         <MentionPromptInput
-          value={draftValue}
-          mentions={draftMentions}
+          value={expandedDraft.text}
+          mentions={expandedDraft.mentions}
           materials={materials}
-          onChange={(nextValue, nextMentions) => {
-            setDraftValue(nextValue);
-            setDraftMentions(nextMentions);
-            if (autoSaveExpandedDraft) {
-              onChange(nextValue, nextMentions);
-            }
-          }}
+          onChange={updateExpandedDraft}
           placeholder={placeholder}
           isDark={isDark}
           title={title}
           expandable={false}
+          editorRef={expandedEditorRef}
+          preservePromptTokens={preservePromptTokens}
+          autoLink={autoLink}
           promptTemplateKind={promptTemplateKind}
           className="h-full w-full rounded border px-3 py-2 text-sm leading-relaxed outline-none"
           style={{
@@ -1002,8 +1458,12 @@ const MentionPromptInput = ({
         initialKind={effectiveTemplateKind}
         value={value || ''}
         onApply={(nextValue) => {
-          const keepMentions = nextValue.startsWith(value || '');
-          onChange(nextValue, keepMentions ? mentions : []);
+          const sanitizedValue = removePromptBlankLines(nextValue);
+          const keepMentions = sanitizedValue.startsWith(removePromptBlankLines(value || ''));
+          const sanitized = sanitizeMentionPrompt(sanitizedValue, keepMentions ? mentions : []);
+          recordEditorChange(sanitized.text, sanitized.mentions);
+          editorStateRef.current = sanitized;
+          onChange(sanitized.text, sanitized.mentions);
         }}
         onClose={() => {
           setTemplateOpen(false);

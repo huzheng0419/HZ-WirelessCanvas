@@ -17,24 +17,38 @@ export interface GroupDeleteRequest {
   ts: number;
 }
 
+export interface GroupAlignRequest {
+  groupId: string;
+  memberIds: string[];
+  action: string;
+  ts: number;
+}
+
 interface GroupBusState {
   executeReq: GroupExecuteRequest | null;
   deleteReq: GroupDeleteRequest | null;
+  alignReq: GroupAlignRequest | null;
   requestExecute: (groupId: string, memberIds: string[]) => void;
   requestDelete: (groupId: string) => void;
+  requestAlign: (groupId: string, memberIds: string[], action: string) => void;
   clearExecute: () => void;
   clearDelete: () => void;
+  clearAlign: () => void;
 }
 
 export const useGroupBusStore = create<GroupBusState>((set) => ({
   executeReq: null,
   deleteReq: null,
+  alignReq: null,
   requestExecute: (groupId, memberIds) =>
     set({ executeReq: { groupId, memberIds, ts: Date.now() } }),
   requestDelete: (groupId) =>
     set({ deleteReq: { groupId, ts: Date.now() } }),
+  requestAlign: (groupId, memberIds, action) =>
+    set({ alignReq: { groupId, memberIds, action, ts: Date.now() } }),
   clearExecute: () => set({ executeReq: null }),
   clearDelete: () => set({ deleteReq: null }),
+  clearAlign: () => set({ alignReq: null }),
 }));
 
 // 12 色 GroupBox 调色板(与 PenguinPravite NodeGroupBox.GROUP_COLORS 对齐)

@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useCallback,
@@ -14,9 +15,11 @@ import { Library, Maximize2, Minus, Plus } from 'lucide-react';
 import { useThemeStore } from '../stores/theme';
 import { useShortcutStore } from '../stores/shortcuts';
 import { formatShortcutList, matchesAnyShortcut } from '../utils/keyboardShortcuts';
+import { mapPromptBlankLineOffset, removePromptBlankLines } from '../utils/promptText';
 import type { PromptTemplateKind } from '../data/promptTemplateLibrary';
 import PromptExpandModal, { type PromptExpandEditorKind } from './PromptExpandModal';
 import PromptTemplateLibraryModal from './PromptTemplateLibraryModal';
+import { promptHistoryAction, usePromptEditHistory, type PromptTextSnapshot } from '../hooks/usePromptEditHistory';
 
 interface PromptTextareaProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> {
   value: string;
@@ -68,7 +71,10 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
   ...rest
 }: PromptTextareaProps, forwardedRef) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const composingRef = useRef(false);
+  const committedValueRef = useRef(removePromptBlankLines(value || ''));
+  const editHistory = usePromptEditHistory<PromptTextSnapshot>();
   const { theme } = useThemeStore();
   const shortcuts = useShortcutStore((s) => s.shortcuts);
   const expandCombos = shortcuts['editor.expand-prompt'];
@@ -77,14 +83,29 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
   const [templateOpen, setTemplateOpen] = useState(false);
   const [localValue, setLocalValue] = useState(value || '');
   const [draft, setDraft] = useState(value || '');
+  const draftRef = useRef(draft);
+  const expandedStartRef = useRef<PromptTextSnapshot | null>(null);
+  const saveExpandedOnEdit = editorKind === 'text';
   const [fontSize, setFontSize] = useState(readFontSize);
   const shortcutText = formatShortcutList(expandCombos);
   const templateEnabled = promptTemplateKind !== false;
   const effectiveTemplateKind = promptTemplateKind || 'image';
 
   useEffect(() => {
-    if (!composingRef.current) setLocalValue(value || '');
-  }, [value]);
+    if (composingRef.current) return;
+    const next = removePromptBlankLines(value || '');
+    if (next !== committedValueRef.current) editHistory.clear();
+    committedValueRef.current = next;
+    setLocalValue(next);
+  }, [editHistory, value]);
+
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    const pending = pendingSelectionRef.current;
+    if (!textarea || !pending || document.activeElement !== textarea) return;
+    pendingSelectionRef.current = null;
+    textarea.setSelectionRange(pending.start, pending.end);
+  }, [localValue]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -103,9 +124,23 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
     }
   }, [adjustFontSize]);
 
-  const commitValue = (nextValue: string) => {
-    setLocalValue(nextValue);
-    if (!readOnly) onValueChange(nextValue);
+  const readSnapshot = (): PromptTextSnapshot => {
+    const text = committedValueRef.current;
+    const input = textareaRef.current;
+    return {
+      text,
+      start: Math.min(input?.selectionStart ?? text.length, text.length),
+      end: Math.min(input?.selectionEnd ?? text.length, text.length),
+    };
+  };
+
+  const commitValue = (nextValue: string, record = true) => {
+    if (readOnly) return;
+    const sanitizedValue = removePromptBlankLines(nextValue);
+    if (record && sanitizedValue !== committedValueRef.current) editHistory.record(readSnapshot());
+    committedValueRef.current = sanitizedValue;
+    setLocalValue(sanitizedValue);
+    onValueChange(sanitizedValue);
   };
 
   const isImeCompositionInput = (event: Event | null | undefined) => {
@@ -114,29 +149,53 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
   };
 
   const openExpanded = () => {
-    setDraft(localValue || '');
+    const original = readSnapshot();
+    expandedStartRef.current = original;
+    draftRef.current = original.text;
+    setDraft(original.text);
     setExpanded(true);
   };
 
-  const closeExpanded = () => {
+  const finishExpanded = (cancel: boolean) => {
+    const original = expandedStartRef.current;
+    if (!original) return;
+    expandedStartRef.current = null;
+    if (draftRef.current !== original.text) {
+      if (saveExpandedOnEdit) {
+        if (cancel) commitValue(original.text, false);
+        else editHistory.record(original);
+      } else if (!cancel) {
+        commitValue(draftRef.current);
+      }
+    }
     setExpanded(false);
     setFontSize(readFontSize());
     window.setTimeout(() => textareaRef.current?.focus(), 0);
   };
 
   const updateExpandedDraft = (nextValue: string) => {
-    setDraft(nextValue);
-    commitValue(nextValue);
-  };
-
-  const applyExpanded = () => {
-    commitValue(draft);
-    closeExpanded();
+    if (!expandedStartRef.current || readOnly) return;
+    const next = removePromptBlankLines(nextValue);
+    if (next === draftRef.current) return;
+    draftRef.current = next;
+    setDraft(next);
+    if (saveExpandedOnEdit) commitValue(next, false);
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (composingRef.current || event.nativeEvent.isComposing) {
       onKeyDown?.(event);
+      return;
+    }
+    const historyAction = !readOnly && promptHistoryAction(event);
+    if (historyAction) {
+      event.preventDefault();
+      event.stopPropagation();
+      const snapshot = editHistory.move(historyAction, readSnapshot());
+      if (snapshot) {
+        pendingSelectionRef.current = snapshot;
+        commitValue(snapshot.text, false);
+      }
       return;
     }
     if (matchesAnyShortcut(expandCombos, event.nativeEvent)) {
@@ -186,6 +245,7 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
       <textarea
         {...rest}
         ref={setTextareaRef}
+        wrap={rest.wrap ?? 'soft'}
         value={localValue}
         readOnly={readOnly}
         onBeforeInput={handleBeforeInput}
@@ -193,9 +253,16 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
         onCompositionEnd={handleCompositionEnd}
         onChange={(event) => {
           const nextValue = event.target.value;
-          setLocalValue(nextValue);
-          if (composingRef.current || isImeCompositionInput(event.nativeEvent)) return;
-          if (!readOnly) onValueChange(nextValue);
+          if (composingRef.current || isImeCompositionInput(event.nativeEvent)) {
+            setLocalValue(nextValue);
+            return;
+          }
+          const sanitizedValue = removePromptBlankLines(nextValue);
+          pendingSelectionRef.current = {
+            start: mapPromptBlankLineOffset(nextValue, event.target.selectionStart),
+            end: mapPromptBlankLineOffset(nextValue, event.target.selectionEnd),
+          };
+          commitValue(sanitizedValue);
         }}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
@@ -205,8 +272,10 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
           ...(templateEnabled ? { ...textareaStyle, paddingRight: textareaStyle?.paddingRight ?? 64 } : textareaStyle),
           fontSize: `${fontSize}px`,
           whiteSpace: 'pre-wrap',
-          overflowWrap: 'anywhere',
-          wordBreak: 'break-word',
+          overflowWrap: 'break-word',
+          wordBreak: 'normal',
+          overflowX: 'hidden',
+          overflowY: 'auto',
         }}
         spellCheck={false}
       />
@@ -285,8 +354,9 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
         title={title}
         value={draft}
         onValueChange={updateExpandedDraft}
-        onApply={applyExpanded}
-        onCancel={closeExpanded}
+        onClose={() => finishExpanded(!saveExpandedOnEdit)}
+        onCancel={() => finishExpanded(true)}
+        onApply={() => finishExpanded(false)}
         placeholder={typeof placeholder === 'string' ? placeholder : undefined}
         isDark={isDark}
         readOnly={!!readOnly}

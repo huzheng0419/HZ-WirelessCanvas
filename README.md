@@ -10,13 +10,55 @@ https://www.runninghub.cn/?inviteCode=rh-v1121
 My favorite girl Go YounJung
 # 争争的无限画布 · HZ-WirelessCanvas
 
-> AI 节点画布工作流工具 · Web + Electron 桌面端｜v2.1.7
+> AI 节点画布工作流工具 · Web + Electron 桌面端｜v2.1.41
 >
 > GitHub：<https://github.com/huzheng0419/HZ-WirelessCanvas>
 
 一个面向 AI 创作的 **节点式画布**：拖拽节点、连线编排、生成图像 / 视频 / 音频、调用 LLM、串接 RunningHub 工作流，叠加批量执行、智能对齐、打组、主题模板与终端日志。Web 浏览器和桌面端均可使用。
 
-![status](https://img.shields.io/badge/version-v2.1.7-brightgreen) ![node](https://img.shields.io/badge/node-%E2%89%A518-blue) ![react](https://img.shields.io/badge/react-19-61dafb) ![electron](https://img.shields.io/badge/electron-33-47848f) ![license](https://img.shields.io/badge/license-MIT-yellow)
+![status](https://img.shields.io/badge/version-v2.1.41-brightgreen) ![node](https://img.shields.io/badge/node-%E2%89%A518-blue) ![react](https://img.shields.io/badge/react-19-61dafb) ![electron](https://img.shields.io/badge/electron-33-47848f) ![license](https://img.shields.io/badge/license-MIT-yellow)
+
+---
+
+## 🧑‍💼 维护者 & 版本
+
+| 项 | 值 |
+|---|---|
+| 项目 | HZ-WirelessCanvas（争争的无限画布） |
+| 当前版本 | `v2.1.41` |
+| 维护者 | `HZ`（GitHub [huzheng0419](https://github.com/huzheng0419)）· 主作者署名 [T8mars](https://github.com/T8mars) |
+| 授权 | MIT |
+
+## 📝 版本与迭代日志（Changelog）
+
+> 完整逐版说明见 [`release-notes/`](./release-notes/)；版本号以 [`package.json`](./package.json) 为准。
+
+| 版本 | 摘要 |
+|---|---|
+| **v2.1.41**（当前） | 改善 Prompt 编辑、空白行处理和 `@` 素材引用 |
+| v2.1.40 | 顶栏「检查更新」点击后直接检查并显示结果 |
+| v2.1.39 | 聊天智能体内置 SD2.5V5，多素材上传预览显示各文件名 |
+| v2.1.38 | 修复「输出素材」节点的单视频轻量预览 |
+| v2.1.37 | 同步版本号，使用当前代码重新构建 Windows 安装程序 |
+| v2.1.36 | 同步版本号，使用当前代码重新构建 Windows 安装程序 |
+| v2.1.35 | 同步版本号，使用当前代码重新构建 Windows 安装程序 |
+| v2.1.34 | 更新版本号并重新打包 Windows 安装程序 |
+| v2.1.33 | Electron 安装包、加密后端和运行时归档同步 |
+| v2.1.30 | 更新版本并重新打包 Windows 安装程序 |
+| **v2.1.26** | 电影感生成在 LLM 余额或额度不足时自动切换已启用的备用 LLM |
+| **v2.1.25** | 天翼云 OBS 私域素材链路与验证；电影感 Skill 集成；LLM 空响应和节点渲染稳定性修复；主题持久化与 API 设置交互修复 |
+| v2.1.19 | xixiapi 视频 payload 统一与 Seedance 修复；Volcengine TOS 素材上传；自定义 LLM / Agent 模型；ImageV3 节点尺寸锁定；新增 xixiapi / volcengine / prompt / 视频等测试 |
+| v2.1.13 | 导演台分镜生图按提示词自动匹配项目资产（角色/场景/道具），命中的资产作为参考图自动带入生图 |
+| v2.1.12 | 发布版本号提升与打包状态同步 |
+| v2.1.11 | SD2.0 / SD2.5 高级来源默认火山引擎，可切换通用 / 火山 / xixiapi；修复 xixiapi 视频结果取回 |
+| v2.1.10 | 顶部常驻「检查更新」入口；不支持应用内更新时提示下载完整安装包 |
+| v2.1.9 | SD2.0 / SD2.5 默认显示 xixiapi 中转站；修正 Seedance 2.0/2.5 分组避免 HTTP 503；通用 / LLM / 智能体 BaseUrl 可留空 |
+| v2.1.8 | SD2.0 / SD2.5 移除随机种子输入；修复侧边栏改名收缩；确认安装包创建桌面快捷方式与一机一码本地激活 |
+| v2.1.7 | 默认画布打磨 |
+| v2.1.6 | 本版本线起点（内部初始发布） |
+| v2.1.0 | 提示词模板媒体套件 + Remote ComfyUI 高危开关 + Web / 后端 Docker 部署（source-only 发布） |
+
+> 更早的 v1.9.x / v2.0.x 明细见 [`release-notes/`](./release-notes/)。
 
 ---
 
@@ -46,13 +88,14 @@ My favorite girl Go YounJung
 - ⌨️ **自定义快捷键设置**（v1.9.1）：顶部工具栏 `?` 打开快捷键设置，可录制组合键、清空单项、单项 / 全部恢复默认；撤销、重做、复制粘贴、打组、画布定位、资源库和连线导航都走统一配置并本地持久化，冲突与浏览器保留键会即时提示
 - 🔔 **任务完成提示音**：顶部工具条可独立开关，默认开启；图像 / 视频 / SD2.0 / 音频 / LLM 任务成功完成后播放轻提示音，5 秒内最多响一次，和主题音乐通道分开，主题音乐静音时仍可提示
 - 📁 **跨平台本地路径默认值**：Windows 继续默认 `D:\zhenzhen`，macOS / Linux 默认 `~/zhenzhen`；旧版非 Windows 配置若仍是硬编码默认值会自动迁移，自定义路径不会被覆盖
-- 🏷️ **生成提示词 @ 素材提及 + 大编辑器**：图像 / 视频 / SD2.0 / 音频 / LLM / RunningHub / RH 钱包应用 / RH 超市文本参数可输入 `@` 选择当前上游素材，输入框内显示统一对齐的小预览 chip，提交时稳定解析为 `@image1` / `@video1` / `@audio1`；聚焦提示词框按 `Alt+Enter` 或点击放大按钮可打开全局大编辑器，`Ctrl+Enter` 完成、`Esc` 取消。
+- 🏷️ **生成提示词 @ 素材提及 + 大编辑器**：图像 / 视频 / SD2.0 / 音频 / LLM / RunningHub / RH 钱包应用 / RH 超市文本参数可输入 `@` 选择当前上游素材，输入框内显示统一对齐的小预览 chip。图像、视频、音频共用连续媒体编号，例如三张图、两段视频、一段音频为 `@image1 @image2 @image3 @video4 @video5 @audio6`；聚焦提示词框按 `Alt+Enter` 或点击放大按钮可打开全局大编辑器，`Ctrl+Enter` 完成、`Esc` 取消。
 - 🏅 **主题成就与有效时长**：按主题记录有效使用时长、特色节点事件、资源保存与工作流保存，解锁勋章和影片馆占位奖励；奖励影片素材未提供前会显示“待解锁 / 影片素材待提供”，不写入提示词、短链、Cookie 或资源 URL 等敏感内容。
 - 🧰 **ComfyUI / RH 工具箱 / 云上传增强**：ComfyUI 内置基础文生图样例和导入检查清单，后端把缺模型、缺节点、未启动、workflow 校验失败等错误转成可执行提示；默认只允许本机 ComfyUI，可信远端可通过单实例高危开关或 `T8_COMFYUI_ALLOW_REMOTE=1` 开启；RH 工具箱生成图像 / 视频 / 文本 / 音频快捷接入位；COS / OSS 上传失败会返回签名、权限、Bucket / Region、网络等结构化排查建议。
 - 📝 **文本节点自由缩放**：文本节点四角拖拽可独立调整宽高，输出端口固定贴合右侧中点，并在尺寸变化后刷新 ReactFlow internals，避免连线和端口脱离
 - 🔗 **RH 文本 NodeID 绑定**（v1.9.0）：文本节点可填写 RH 节点序号，RunningHub / RH 钱包应用 / RH 超市会按应用参数里的 RH nodeId 自动匹配上游文本；节点内也能手动选择绑定文本，冲突和错误序号会保留清晰状态提示
 - 🧩 **xyflow 12** 画布引擎：缩放、平移、连线、迷你地图、控制条、SPA 兜底
 - 📐 **对齐 / 整理防堆叠**（v1.9.6）：框选多个节点后使用左 / 中 / 右 / 上 / 中 / 下对齐时，会在节点原本同排或同列重叠严重的情况下自动沿垂直或水平轴排开；等距分布在空间不足时会扩展排布，混选组框时只整理普通节点，避免节点直接叠成一摞
+- 🧭 **一键整理画布**：按连线依赖从左到右自动排版，上游节点永远在下游节点左侧；无连线的独立节点按素材在左、生成居中、输出在右归类，组框成员随依赖重排、组框自动重新包围。可通过智能体对话或 MCP `canvas_tidy_layout` 触发，只移动位置、不删除不生成，规则见 [`docs/canvas-tidy-layout.md`](docs/canvas-tidy-layout.md)
 - 🔑 **四套独立 API Key 隔离**：贞贞工坊 / RunningHub / RH 钱包应用 / LLM —— 全部经后端代理脱敏，前端永远拿不到明文
 - 📈 **一键批量运行**：Kahn 拓扑排序串行触发可执行节点，进度可视化，支持中断
 - 🖼️ **图像编辑模态·五模式**：裁剪 / 蒙版 / 笔刷 / 网格 / 组合；非组合模式会按弹窗舞台真实可视尺寸完整显示原图，避免双击上传 / 输出素材编辑时上下被工具栏遮住；组合模式支持多图层拖拽 / 4 角同比缩放 + Shift 自由比例 + Alt 中心缩放 + 旋转 15° 吸附 + 50 深独立撤销栈
@@ -79,6 +122,94 @@ My favorite girl Go YounJung
 - 🎭 **公开主题设计规范**：见 [`docs/theme-design-guide.md`](docs/theme-design-guide.md)，用户可按规范制作、导入和分享更好看的主题画布
 - 🖥️ **终端日志面板**：底部抽屉式实时日志，对齐主项目 logBus 协议
 - 🛡️ **防空数据覆盖**：双层防护（前端 + 后端）保护已保存画布数据
+---
+
+## 🧷 MCP 严格素材引用
+
+Agent 需要保证参考素材、提示词 token 和画布上游节点一一对应时，使用 `canvas_prepare_video.references`，不要使用模糊的整批自动追加。
+
+```json
+{
+  "canvasId": "当前画布ID",
+  "promptTemplate": "陈默在客厅。人物参考 {{ref:character_陈默_正面_v001}}，空间参考 {{ref:scene_客厅_全景_v001}}，动作参考 {{ref:motion_走路_v001}}，声音参考 {{ref:voice_陈默_v001}}。",
+  "references": [
+    {"kind": "image", "sourceNodeId": "upload-chen", "assetId": "character_陈默_正面_v001", "referenceKey": "character_陈默_正面_v001", "role": "陈默身份"},
+    {"kind": "image", "sourceNodeId": "upload-room", "assetId": "scene_客厅_全景_v001", "referenceKey": "scene_客厅_全景_v001", "role": "客厅空间"},
+    {"kind": "video", "sourceNodeId": "upload-motion", "assetId": "motion_走路_v001", "referenceKey": "motion_走路_v001", "role": "动作参考"},
+    {"kind": "audio", "sourceNodeId": "upload-voice", "assetId": "voice_陈默_v001", "referenceKey": "voice_陈默_v001", "role": "声音参考"}
+  ],
+  "autoRun": false
+}
+```
+
+严格模式会执行以下检查：
+
+- 推荐使用`promptTemplate`和`{{ref:资产ID}}`，MCP按references顺序生成最终数字token。
+- `{{ref:资产ID}}`由Agent根据资产清单中的角色、文件名和用途选择；MCP负责校验和生成token，不猜测自然语言中的“陈默”应该对应哪张图。
+- 无法确定用户原有`@image1`具体指哪个资产时，Agent必须报告歧义，不能猜一个素材继续执行。
+- 严格模式默认拒绝只含手写数字token的`prompt`。只有人工确认映射完全正确时，才能显式设置`allowNumericPrompt: true`。
+- `promptTemplate`内出现手写`@image1/@video1/@audio1`会拒绝，避免沿用错误的旧数字。
+- 每个reference的稳定占位符必须进入模板；未知占位符和未使用reference会被拒绝。
+- 媒体编号跨类型连续。三张图、两段视频、一段音频必须是 `@image1 @image2 @image3 @video4 @video5 @audio6`。
+- 提示词缺少 token、存在额外 token 或 token 类型不符时，任务被拒绝。
+- references 中的每个素材都必须出现在提示词中。
+- 视频节点的上游只能连接本次 references 指定的素材。
+- 每个上游素材节点只能包含一个图像或一段视频/音频；含多素材的节点不能用于严格模式。
+- 严格模式容量与 SD2.5 对齐：图像 30、视频 10、音频 10。
+- 创建后会读回 `promptMentions`、上游媒体和连线，校验一致后才允许运行。
+
+每个可复用资产建议使用独立上传节点，并在节点 data 中保存稳定字段：
+
+```text
+label       素材｜character_陈默_正面_v001
+assetId     character_陈默_正面_v001
+assetRole   陈默身份、发型和深蓝西装
+assetSha256 图片内容指纹
+```
+
+文件夹不能作为一个参数直接导入。调用方先扫描目录和资产清单，再逐个导入缺失资产；已有资产通过 `assetId`、`sourceNodeId` 或素材 URL 复用。
+
+已有画布、素材集或需求不确定时，先调用 `canvas_validate_workflow`。严格视频节点存在未引用素材、悬空 token 或多素材上游节点时，校验返回错误。
+
+`canvas_get_outputs` 现在会返回首尾帧节点的 `firstFrameUrl`、`lastFrameUrl`。需要指定第 5 秒等精确时间截图时，可使用画布自带 FFmpeg，或等待后续 MCP 原生截帧工具。
+
+兼容保护：即使用户仍传旧`images`参数，只要提示词包含数字媒体token，MCP也会自动进入严格校验流程，不能绕过素材一一对应检查。
+
+### 高清锚点修复
+
+这里的首尾帧指每个正式组首镜和末镜的关键画面。三组5+5+3镜分别使用镜头1/5、6/10、11/13作为组首尾锚点。相邻组使用两张不同锚点图，再做连续性校验。
+
+低分辨率小样截图不能直接作为720p或1080p正式视频的首尾帧。先使用严格图像生成修复成2K：
+
+```json
+{
+  "canvasId": "当前画布ID",
+  "promptTemplate": "以 {{ref:frame_S15_start_lowres}} 为构图和姿态锚点。左侧人物陈默参考 {{ref:character_陈默_正面_西装_v001}}，右侧人物苏曼参考 {{ref:character_苏曼_正面_开衫_v001}}，场景参考 {{ref:scene_客厅_夜晚全景_v001}}。不得新增人物，不得交换左右位置，保持服装、动作和道具归属。",
+  "references": [
+    {"kind":"image","assetId":"frame_S15_start_lowres","referenceKey":"frame_S15_start_lowres"},
+    {"kind":"image","assetId":"character_陈默_正面_西装_v001","referenceKey":"character_陈默_正面_西装_v001"},
+    {"kind":"image","assetId":"character_苏曼_正面_开衫_v001","referenceKey":"character_苏曼_正面_开衫_v001"},
+    {"kind":"image","assetId":"scene_客厅_夜晚全景_v001","referenceKey":"scene_客厅_夜晚全景_v001"}
+  ],
+  "sizeLevel": "2K",
+  "aspectRatio": "16:9",
+  "imageNodeType": "image-v4",
+  "autoRun": false
+}
+```
+
+调用工具为`canvas_prepare_image`。修复结果必须先核对人物数量、左右位置、脸、发型、服装、动作、场景、道具和构图。通过后才能作为正式视频的`first_frame`或`last_frame`。
+
+正式视频references使用：
+
+```text
+providerRole=first_frame  高清首帧
+providerRole=last_frame   高清尾帧
+providerRole=reference    其他角色/场景/道具
+```
+
+低清截图只控制构图和姿态，角色资产负责身份。生成2K后确定性缩放到1280×720或1920×1080。
+
 ---
 
 ## 🚀 快速开始
@@ -266,12 +397,16 @@ T8-penguin-canvas/
 
 代理层会 **自动转存** 上游图像 / 视频 / 音频到 `output/`，前端永远拿到稳定的本地 `/files/output/*` URL。
 
+扩展平台的视频结果当前只持久化返回列表中的第一个视频。每镜一条视频的工作流不受影响；一次返回多视频时需要调用方按需拆分或另行保存。
+
 ---
 
 ## 📦 构建 / 部署
 
 ```powershell
 npm run type-check    # tsc --noEmit
+npm run lint          # ESLint 语法和正确性检查（使用 Node.js 24）
+npm test              # Node.js 24 运行测试
 npm run build         # tsc -b && vite build
 npm run preview       # 本地预览构建产物
 ```

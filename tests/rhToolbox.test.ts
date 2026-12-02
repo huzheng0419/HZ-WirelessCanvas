@@ -10,7 +10,6 @@ test('RH toolbox node is registered as a visible executable RH node', () => {
   const ports = readFileSync(new URL('../src/config/portTypes.ts', import.meta.url), 'utf8');
   const types = readFileSync(new URL('../src/types/canvas.ts', import.meta.url), 'utf8');
   const canvas = readFileSync(new URL('../src/components/Canvas.tsx', import.meta.url), 'utf8');
-  const actionBar = readFileSync(new URL('../src/components/NodeActionBar.tsx', import.meta.url), 'utf8');
   const loop = readFileSync(new URL('../src/components/nodes/LoopNode.tsx', import.meta.url), 'utf8');
 
   assert.match(registry, /type:\s*'rh-toolbox'[\s\S]*label:\s*'RH工具箱'[\s\S]*category:\s*'rh'/);
@@ -20,7 +19,6 @@ test('RH toolbox node is registered as a visible executable RH node', () => {
   assert.match(canvas, /'rh-toolbox': RHToolboxNode/);
   assert.match(canvas, /'rh-toolbox':\s*\{/);
   assert.match(canvas, /'rh-tools', 'rh-toolbox'/);
-  assert.match(actionBar, /'rh-tools', 'rh-toolbox'/);
   assert.match(loop, /'rh-tools', 'rh-toolbox'/);
 });
 

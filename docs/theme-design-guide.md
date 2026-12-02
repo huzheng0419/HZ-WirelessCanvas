@@ -340,6 +340,56 @@ SHIFT 划线断连也是主题的一部分。新增官方主题时，除了节�
 - 主题连线动效必须走 scoped 规范：普通连线只做静态主题化；只有选中边、悬停边、或与选中节点相连的边才能加 `.t8-edge-theme-active` 并启用虚线流动、运动球、气功波等动画。
 - `.t8-edge-theme-active` 也必须受 `html[data-t8-edge-motion="reduced"]`、`.t8-viewport-moving`、`.t8-node-dragging` 和 `prefers-reduced-motion` 控制；拖动画布、拖节点、系统减少动态效果时不得继续播放 `animateMotion`、filter 或无限动画。
 - 如果一次选中导致大量连线同时满足条件，应按 `DeletableEdge.tsx` 的 `DECORATIVE_EDGE_MOTION_LIMIT` 降级，只保留直接选中/悬停边的动效，不允许 36+ 条边一起跑。
+- **给按钮做 hover 位移/放大时，用独立属性 `translate` / `scale`，不要用 `transform` 简写。**
+  `transform` 是整条覆盖：`html[data-theme-visual=x] button:hover { transform: translateY(-1px) }`
+  的特异性远高于组件里的 Tailwind 工具类，会把 `-translate-x-1/2` 这类居中一起抹掉。
+  2026-11-04 就是这样踩的：剧本设定器中央的「融合题材」按钮在 hover 时横跳 60px
+  （正好半个自身宽度）。`translate` / `rotate` / `scale` 与 `transform` 是相乘关系，
+  不会互相覆盖；「不要动」应写 `scale: 1` 而不是 `transform: none`。
+  改了这类规则记得把 `translate` / `scale` 补进 `transition` 列表，否则动效会瞬跳。
+- **给 `button` 统一上皮肤（`background` / `border` / `color` 带 `!important`）时，必须同时补选中态。**
+  组件里的「选中」是靠 Tailwind 类表达的（`border-cyan-400/70 bg-cyan-400/10`），
+  在带 `!important` 的主题规则面前一律失效，后果是**选中和未选中长得一模一样**，
+  用户只会说「这个按钮点了没反应」，而实际状态是对的。2026-11-04 就踩了这个：
+  剧本设定器「剧本结构」里的三幕式/五幕式等按钮在 `neumorphism` 下完全看不出选中。
+  约定写法定为：
+
+  ```css
+  /* 与通用规则同构的选择器 + [data-active="true"]，靠多出的属性选择器提高特异性 */
+  html[data-theme-visual="x"] button:not(/* 与上面完全相同的排除项 */)[data-active="true"] { … }
+
+  /* 必须写在 :hover 之后 */
+  ```
+
+  两条约束不能省：**选择器要与通用规则同构**（否则压不过它）；
+  **必须排在 `:hover` 之后**（`hover` 常把 `color` 改成强调色，与本主题的选中填充同色系，
+  特异性相同时由顺序决定，写前面会导致「鼠标一停在选中项上文字就消失」）。
+  组件侧只需给有选中语义的控件加 `data-active={选中 || undefined}`。
+
+  注意「只压了 `color` / `border-color`、没压 `background`」的主题同样算在内。
+  这类主题的症状更隐蔽：选中时还有一点点背景色，看起来"能分辨"，但文字和边框纹丝不动，
+  放到浅色主题上就基本看不出差别。`fluent` 就是这样 —— 它给所有 button 上了
+  `color` 与 `border-color` 的 `!important`（`theme-fluent.css` 第 249 行），
+  2026-11-04 检查时实测「选中前后 `color` / `borderColor` 完全相同，只有背景从透明变成 10% 青」。
+  判断办法不是读 CSS，而是**实测**：点一下按钮，比较 `getComputedStyle` 的
+  `color` / `background` / `borderColor` 三项是否都变了。
+
+- **给 `button` 换了底色，就要一并接管「按钮内部的固定色文字」。**
+  深色卡片里常写死 `text-white`（剧本设定器底部胶囊的值文字就是这样）。主题把按钮刷成
+  浅底后，白字压上去只有 1.1–1.2:1，等于看不见；而默认深色主题下白字完全正确，
+  所以只看默认主题是发现不了的。
+  约定：组件把状态暴露成属性（`data-tab-value="set" | "auto"`），换底色的主题补一条
+
+  ```css
+  html[data-theme-visual="x"] [data-tab-value="set"] { color: var(--t8-text-main) !important; }
+  ```
+
+  用 `var(--t8-text-main)` 而不是写死深色：这个 token 跟着 light/dark 走，
+  深色模式下自动变浅字，不必按模式各写一条。
+  也不要改成「继承 button 的 `color`」：`fluent` 浅色模式给按钮设了深字却没换背景
+  （它假设按钮在浅面板上），继承后深字压在深色卡片上，同样看不见。
+  当前需要这条规则的是 `neumorphism` / `do-u-love-mi` / `romantic-comic`（会换底色那三套）。
+  实测 12 种「模板 × 模式」组合的对比度见 `tools/probe-episodes-real-theme.mjs`。
 
 ## 最小模板示例
 

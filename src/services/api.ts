@@ -5,8 +5,22 @@
 import type { AdvancedProviderConfig, ApiSettings, CanvasData, CanvasListItem, CloudUploadSummary, CloudUploadTargetConfig } from '../types/canvas';
 import type { ThemeTemplate } from '../theme/types';
 import type { MediaKind } from '../utils/mediaCollection';
+import { stripEmbeddedBase64MediaFromNodes } from '../utils/base64MediaCleanup';
+import { CanvasHttpError, retryCanvasTransport } from './canvasTransport';
 
 const BASE = '/api';
+
+/**
+ * 保存画布前的统一兜底：剔除节点 data 里内嵌的大体积 base64 媒体，避免画布 JSON 膨胀。
+ * 前端在展示时走的是转存后的本地文件地址（/files/output/*），base64 副本不参与展示，
+ * 因此可以安全丢弃。任何经由这里保存的数据都会被统一清理。
+ */
+function withSanitizedCanvasNodes(data: CanvasData): CanvasData {
+  if (!Array.isArray(data.nodes) || data.nodes.length === 0) return data;
+  const cleanedNodes = stripEmbeddedBase64MediaFromNodes(data.nodes);
+  if (cleanedNodes === data.nodes) return data;
+  return { ...data, nodes: cleanedNodes };
+}
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -15,13 +29,16 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     let errMsg = `HTTP ${res.status}`;
+    let code: string | undefined;
     try {
       const data = await res.json();
       errMsg = data.error || data.message || errMsg;
+      code = data.code;
     } catch {
       /* ignore */
     }
-    throw new Error(errMsg);
+    if (code === 'CANVAS_REVISION_CONFLICT') throw new CanvasSaveConflictError(errMsg);
+    throw new CanvasHttpError(res.status, errMsg);
   }
   return res.json();
 }
@@ -50,29 +67,53 @@ export async function createCanvas(name?: string): Promise<CanvasListItem> {
   return res.data;
 }
 
-export async function getCanvasData(id: string): Promise<CanvasData> {
-  const res = await request<{ success: boolean; data: CanvasData }>(`${BASE}/canvas/${id}`);
+export async function getCanvasData(id: string): Promise<CanvasData & { revision: number }> {
+  const res = await request<{ success: boolean; data: CanvasData & { revision: number } }>(`${BASE}/canvas/${id}`);
   return res.data;
 }
 
-export async function saveCanvasData(id: string, data: CanvasData, options?: { allowEmpty?: boolean }): Promise<void> {
-  const query = options?.allowEmpty ? '?allowEmpty=1' : '';
-  await request(`${BASE}/canvas/${id}${query}`, {
+export async function getCanvasUpdate(id: string, revision: number, signal: AbortSignal): Promise<(CanvasData & { revision: number }) | null> {
+  const response = await fetch(`${BASE}/canvas/${encodeURIComponent(id)}?afterRevision=${revision}`, { cache: 'no-store', signal });
+  if (response.status === 204 || response.status === 404) return null;
+  if (!response.ok) throw new Error(`同步画布失败 HTTP ${response.status}`);
+  const { data } = await response.json();
+  if (!Number.isSafeInteger(data?.revision) || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
+    throw new Error('后端未返回有效的画布更新');
+  }
+  return data;
+}
+
+export class CanvasSaveConflictError extends Error {}
+
+export async function saveCanvasData(
+  id: string,
+  data: CanvasData,
+  options: { revision: number; allowEmpty?: boolean },
+): Promise<CanvasData & { revision: number }> {
+  const query = options.allowEmpty ? '?allowEmpty=1' : '';
+  const payload = withSanitizedCanvasNodes(data);
+  const body = JSON.stringify({ ...payload, revision: options.revision });
+  const result = await retryCanvasTransport(() => request<{ success: boolean; revision: number }>(`${BASE}/canvas/${id}${query}`, {
     method: 'PUT',
-    body: JSON.stringify(data),
-  });
+    body,
+    signal: AbortSignal.timeout(10000),
+  }));
+  if (!Number.isSafeInteger(result.revision) || result.revision !== options.revision + 1) {
+    throw new Error('后端未返回本次保存的有效版本，请核对后端版本和画布状态');
+  }
+  return { ...payload, revision: result.revision };
 }
 
 export async function autoSaveCanvasData(
   id: string,
-  data: CanvasData,
+  data: CanvasData & { revision: number },
 ): Promise<{ path?: string; nodeCount?: number; edgeCount?: number }> {
   const res = await request<{
     success: boolean;
     data: { path?: string; nodeCount?: number; edgeCount?: number };
   }>(`${BASE}/canvas/${id}/auto-save`, {
     method: 'POST',
-    body: JSON.stringify(data),
+    body: JSON.stringify({ revision: data.revision }),
   });
   return res.data || {};
 }
@@ -90,6 +131,56 @@ export async function renameCanvas(id: string, name: string): Promise<CanvasList
     }
   );
   return res.data;
+}
+
+export type DirectorProjectRecord<T = Record<string, unknown>> = {
+  schemaVersion: number;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  history: Array<{ revision: number; savedAt: string; title: string }>;
+  project: T;
+};
+
+export type DirectorProjectSummary = {
+  id: string;
+  title: string;
+  updatedAt: string;
+  createdAt: string;
+  revision: number;
+  shotCount: number;
+};
+
+export async function listDirectorProjects(): Promise<DirectorProjectSummary[]> {
+  const response = await request<{ success: boolean; data: DirectorProjectSummary[] }>(`${BASE}/director-projects`);
+  return response.data || [];
+}
+
+export async function getDirectorProject<T = Record<string, unknown>>(id: string): Promise<DirectorProjectRecord<T> | null> {
+  const response = await fetch(`${BASE}/director-projects/${encodeURIComponent(id)}`);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`读取导演项目失败（HTTP ${response.status}）`);
+  const payload = await response.json();
+  return payload?.data || null;
+}
+
+export async function saveDirectorProject<T = Record<string, unknown>>(id: string, project: T): Promise<{ revision: number; createdAt: string; updatedAt: string }> {
+  const response = await request<{ success: boolean; data: { revision: number; createdAt: string; updatedAt: string } }>(
+    `${BASE}/director-projects/${encodeURIComponent(id)}`,
+    { method: 'PUT', body: JSON.stringify({ project }) },
+  );
+  return response.data;
+}
+
+export async function updateDirectorCanvasRun(id: string, shotId: string, run: Record<string, unknown>): Promise<void> {
+  await request(`${BASE}/director-projects/${encodeURIComponent(id)}/canvas-runs/${encodeURIComponent(shotId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(run),
+  });
+}
+
+export async function deleteDirectorProject(id: string): Promise<void> {
+  await request(`${BASE}/director-projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 // ========== 设置(三套通用 Key + 分类 Key) ==========
@@ -179,6 +270,8 @@ export interface AdvancedProviderTestResult {
   message?: string;
   error?: string;
   provider?: AdvancedProviderConfig;
+  imageModels?: string[];
+  videoModels?: string[];
 }
 
 export async function testAdvancedProvider(payload: {
@@ -345,6 +438,28 @@ export function testVolcengineAssetChain(payload?: {
   });
 }
 
+export interface CtyunPrivateAssetChainTestResult {
+  ok: boolean;
+  code: string;
+  providerId: string;
+  protocol: string;
+  objectKey?: string;
+  objectUrl?: string;
+  message?: string;
+  error?: string;
+}
+
+export function testCtyunPrivateAssetChain(payload: {
+  providerId?: string;
+  provider?: AdvancedProviderConfig;
+  timeoutMs?: number;
+}) {
+  return safeRequest<CtyunPrivateAssetChainTestResult>(`${BASE}/proxy/external/ctyun-private-assets/test-chain`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function createVolcengineAssetGroup(payload?: {
   groupName?: string;
   name?: string;
@@ -378,7 +493,7 @@ export function uploadAndCreateVolcengineAsset(payload: {
 export async function saveAssetToDisk(
   url: string,
   filename?: string,
-): Promise<{ ok: boolean; path?: string; exist?: boolean; error?: string }> {
+): Promise<{ ok: boolean; path?: string; exist?: boolean; error?: string; retryable?: boolean }> {
   try {
     if (!url) return { ok: false, error: 'empty url' };
     const res = await fetch(`${BASE}/files/save-to-disk`, {
@@ -388,11 +503,11 @@ export async function saveAssetToDisk(
     });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.success) {
-      return { ok: false, error: json?.error || `HTTP ${res.status}` };
+      return { ok: false, error: json?.error || `HTTP ${res.status}`, retryable: res.status >= 500 || res.status === 429 };
     }
     return { ok: true, path: json?.data?.path, exist: !!json?.data?.exist };
   } catch (e: any) {
-    return { ok: false, error: e?.message || String(e) };
+    return { ok: false, error: e?.message || String(e), retryable: true };
   }
 }
 
@@ -819,6 +934,26 @@ export interface ThemeTemplatesResponse {
 
 export function getThemeTemplates() {
   return safeRequest<ThemeTemplatesResponse>(`${BASE}/themes/templates`);
+}
+
+// ========== 内置主题定时解锁 (v2.1.4+) ==========
+
+export interface ThemeUnlockRecord {
+  unlocked: boolean;
+  usageSeconds: number;
+  thresholdSeconds: number;
+  remainingSeconds: number;
+}
+
+export function getThemeUnlockState() {
+  return safeRequest<Record<string, ThemeUnlockRecord>>(`${BASE}/themes/unlock`);
+}
+
+export function reportThemeUnlockUsage(id: string, deltaSeconds: number) {
+  return safeRequest<ThemeUnlockRecord>(`${BASE}/themes/unlock/report`, {
+    method: 'POST',
+    body: JSON.stringify({ id, deltaSeconds }),
+  });
 }
 
 export function importThemeTemplate(template: ThemeTemplate) {

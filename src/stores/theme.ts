@@ -4,8 +4,11 @@ import * as api from '../services/api';
 import {
   BUILT_IN_THEME_TEMPLATES,
   NEUMORPHISM_TEMPLATE_ID,
+  getVisibleBuiltInTemplates,
+  isGatedThemeTemplate,
   resolveThemeTemplate,
 } from '../theme/defaultTemplates';
+import { useThemeUnlockStore } from './themeUnlock';
 import type { LegacyThemeStyle, ThemeMode, ThemeTemplate } from '../theme/types';
 
 export type CanvasTheme = ThemeMode;
@@ -51,9 +54,11 @@ export const useThemeStore = create<ThemeState>()(
       toggleStyle: () =>
         set((state) => {
           const current = resolveThemeTemplate(state.templateId, get().customTemplates);
-          const builtInIds = BUILT_IN_THEME_TEMPLATES.map((t) => t.id);
+          // 仅从未解锁门控主题的可见内置模板里轮换
+          const visibleBuiltIns = getVisibleBuiltInTemplates((id) => useThemeUnlockStore.getState().isUnlocked(id));
+          const builtInIds = visibleBuiltIns.map((t) => t.id);
           const currentIdx = Math.max(0, builtInIds.indexOf(current.id));
-          const nextIdx = (currentIdx + 1) % builtInIds.length;
+          const nextIdx = (currentIdx + 1) % Math.max(1, builtInIds.length);
           const nextId = builtInIds[nextIdx] || NEUMORPHISM_TEMPLATE_ID;
           const tpl = resolveThemeTemplate(nextId, get().customTemplates);
           return {
@@ -66,6 +71,8 @@ export const useThemeStore = create<ThemeState>()(
         set({ templateId: tpl.id, style: tpl.legacyStyle });
       },
       setTemplate: (templateId, mode) => {
+        // 门控主题未解锁时不允许切换到它 (未解锁即不暴露, 也防止被绕过)
+        if (isGatedThemeTemplate(templateId) && !useThemeUnlockStore.getState().isUnlocked(templateId)) return;
         const tpl = resolveThemeTemplate(templateId, get().customTemplates);
         set({ templateId: tpl.id, style: tpl.legacyStyle, ...(mode ? { theme: mode } : {}) });
       },
@@ -134,7 +141,13 @@ export const useThemeStore = create<ThemeState>()(
         const p = (persisted || {}) as Partial<ThemeState>;
         const supportedIds = BUILT_IN_THEME_TEMPLATES.map((t) => t.id);
         const candidate = p.templateId || NEUMORPHISM_TEMPLATE_ID;
-        const templateId = supportedIds.includes(candidate) ? candidate : NEUMORPHISM_TEMPLATE_ID;
+        const unlockState = useThemeUnlockStore.getState();
+        // 门控主题未解锁时不允许从持久化状态恢复为当前主题
+        const templateId =
+          supportedIds.includes(candidate) &&
+          (!isGatedThemeTemplate(candidate) || !unlockState.loaded || unlockState.isUnlocked(candidate))
+            ? candidate
+            : NEUMORPHISM_TEMPLATE_ID;
         const tpl = BUILT_IN_THEME_TEMPLATES.find((item) => item.id === templateId);
         return {
           ...current,

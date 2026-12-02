@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { mapPromptBlankLineOffset } from '../src/utils/promptText.ts';
 
 function read(path: string) {
   return readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -17,18 +18,20 @@ test('prompt editor shortcut is registered globally', () => {
 test('shared prompt editor components expose modal, template, and font controls', () => {
   const modal = read('../src/components/PromptExpandModal.tsx');
   const textarea = read('../src/components/PromptTextarea.tsx');
-  const styles = read('../src/styles/index.css');
 
   assert.match(modal, /data-canvas-floating-ui="prompt-expand-editor"/);
   assert.match(modal, /PROMPT_EXPAND_FONT_SIZE_STORAGE_KEY/);
   assert.match(modal, /PROMPT_EXPAND_MIN_FONT_SIZE = 12/);
   assert.match(modal, /PROMPT_EXPAND_MAX_FONT_SIZE = 28/);
-  assert.match(modal, /type="range"/);
-  assert.match(modal, /aria-label="调整编辑字号"/);
-  assert.match(modal, /--prompt-expand-font-size/);
+  assert.match(modal, /adjustFontSize/);
+  assert.match(modal, /<Minus size=\{12\}/);
+  assert.match(modal, /<Plus size=\{12\}/);
+  assert.match(modal, /aria-label="缩小字号"/);
+  assert.match(modal, /aria-label="放大字号"/);
   assert.match(modal, /data-prompt-expand-font-target/);
+  assert.match(modal, /font-size:\s*\$\{fontSize\}px !important/);
   assert.match(modal, /Ctrl\+Enter 完成/);
-  assert.match(modal, /Esc 取消/);
+  assert.match(modal, /Esc 关闭/);
   assert.match(modal, /editorKind\?:\s*PromptExpandEditorKind/);
   assert.match(modal, /格式化 JSON/);
   assert.match(modal, /校验 JSON/);
@@ -44,7 +47,6 @@ test('shared prompt editor components expose modal, template, and font controls'
   assert.match(textarea, /isImeCompositionInput/);
   assert.match(textarea, /onBeforeInput=\{handleBeforeInput\}/);
   assert.match(textarea, /onCompositionEnd=\{handleCompositionEnd\}/);
-  assert.match(styles, /\[data-canvas-floating-ui="prompt-expand-editor"\] \[data-prompt-expand-font-target\]/);
 });
 
 test('mention prompt input keeps media mentions in expanded editor', () => {
@@ -60,6 +62,16 @@ test('mention prompt input keeps media mentions in expanded editor', () => {
   assert.match(mention, /isImeCompositionInput/);
   assert.match(mention, /onBeforeInput=\{\(event\) =>/);
   assert.match(mention, /if \(isImeCompositionInput\(event\.nativeEvent\)\) composingRef\.current = true/);
+  assert.match(mention, /willPatchMentionSpans/);
+  assert.match(mention, /focused && \(shouldSyncDom \|\| willPatchMentionSpans\)/);
+  assert.match(mention, /editorStateRef/);
+  assert.match(mention, /openFromCaret = \(text: string, caret: number, currentMentions: MediaMention\[\] = editorStateRef\.current\.mentions\)/);
+  assert.match(mention, /readRichEditor\(el, editorStateRef\.current\.mentions\)/);
+  assert.match(mention, /hasClipboardMediaFile\(e\.clipboardData\)/);
+  assert.match(mention, /hasClipboardImageHtml\(e\.clipboardData\)/);
+  assert.match(mention, /readClipboardPlainText\(e\.clipboardData\)/);
+  assert.match(mention, /insertPlainTextAtSelection\(localRef\.current, text\)/);
+  assert.doesNotMatch(mention, /execCommand\('insertText'/);
   assert.match(mention, /zIndex:\s*expandable \? 10050 : 10120/);
   assert.match(mention, /height:\s*expandable \? style\?\.height : '100%'/);
   assert.match(mention, /minHeight:\s*expandable \? \(style\?\.minHeight \?\? 56\) : '100%'/);
@@ -70,7 +82,87 @@ test('mention prompt input keeps media mentions in expanded editor', () => {
   assert.match(mention, /const content = document\.createElement\('span'\)/);
   assert.match(mention, /span\.replaceChildren\(content\)/);
   assert.match(mention, /expandable=\{false\}/);
-  assert.match(mention, /setDraftMentions\(nextMentions\)/);
+  assert.match(mention, /setExpandedDraft\(sanitized\)/);
+});
+
+test('prompt editors remove blank lines from pasted or typed text', () => {
+  const promptText = read('../src/utils/promptText.ts');
+  const modal = read('../src/components/PromptExpandModal.tsx');
+  const textarea = read('../src/components/PromptTextarea.tsx');
+  const mention = read('../src/components/nodes/MentionPromptInput.tsx');
+
+  assert.match(promptText, /removePromptBlankLines/);
+  assert.match(promptText, /\.filter\(\(line\) => line\.trim\(\)\.length > 0\)/);
+  assert.match(promptText, /removePromptBlankLinesWithRanges/);
+  assert.match(promptText, /mapPromptBlankLineOffset/);
+
+  assert.match(modal, /removePromptBlankLines\(nextValue\)/);
+  assert.match(textarea, /removePromptBlankLines\(nextValue\)/);
+  assert.match(textarea, /removePromptBlankLines\(value \|\| ''\)/);
+  assert.match(mention, /sanitizeMentionPrompt/);
+  assert.match(mention, /removePromptBlankLinesWithRanges\(value, mentions\)/);
+  assert.match(mention, /mapPromptBlankLineOffset\(nextValue, caret\)/);
+  assert.match(mention, /removePromptBlankLines\(readClipboardPlainText\(e\.clipboardData\)\)/);
+});
+
+test('queued local typing suppresses only an unchanged prop, and a newer prompt is applied after composition', () => {
+  const mention = read('../src/components/nodes/MentionPromptInput.tsx');
+  const sync = mention.slice(mention.indexOf('const propChanged ='), mention.indexOf('const mentionAtEnd ='));
+  assert.match(sync, /if \(focused && !propChanged && pendingLocalValue !== null/);
+  assert.match(sync, /lastAppliedValueRef.current = value/);
+  assert.match(sync, /lastLocalInputValueRef.current = null/);
+  const composing = mention.slice(mention.indexOf('onCompositionEnd={() =>'), mention.indexOf('onFocus={() =>'));
+  assert.match(composing, /if \(latestValueRef.current !== lastAppliedValueRef.current\) \{\s*setCompositionSync/);
+  assert.match(composing, /setCompositionSync[\s\S]*?return;\s*\}\s*handleEditorInput\(\)/);
+});
+
+test('prompt caret returns to the previous line when a line becomes empty', () => {
+  assert.equal(mapPromptBlankLineOffset('first\n\nlast', 6), 5);
+  assert.equal(mapPromptBlankLineOffset('first\n', 6), 5);
+  assert.equal(mapPromptBlankLineOffset('\nlast', 0), 0);
+});
+
+test('canvas paste lets media files create upload nodes even from prompt editors', () => {
+  const canvas = read('../src/components/Canvas.tsx');
+  const pasteBlock = canvas.slice(
+    canvas.indexOf('const onPaste = (e: ClipboardEvent) => {'),
+    canvas.indexOf("window.addEventListener('paste', onPaste, true);"),
+  );
+
+  assert.match(pasteBlock, /const files = collectCanvasMediaFiles\(e\.clipboardData\)/);
+  assert.match(pasteBlock, /hasClipboardMediaHint\(e\.clipboardData\)/);
+  assert.match(pasteBlock, /readSystemClipboardImageFile\(\)\.then/);
+  assert.match(pasteBlock, /if \(isTextEditingTarget\(pasteTarget\)\) return/);
+  assert.ok(
+    pasteBlock.indexOf('const files = collectCanvasMediaFiles') < pasteBlock.indexOf('isTextEditingTarget(pasteTarget)'),
+    'media files are collected before text-editing targets are ignored',
+  );
+});
+
+test('canvas Ctrl+V does not block the system paste event before media can be read', () => {
+  const canvas = read('../src/components/Canvas.tsx');
+  const keyBlock = canvas.slice(
+    canvas.indexOf("} else if (matchesAnyShortcut(shortcuts['canvas.paste'], e)) {"),
+    canvas.indexOf("} else if (matchesAnyShortcut(shortcuts['canvas.duplicate'], e)) {"),
+  );
+
+  assert.match(keyBlock, /internalPasteTimerRef\.current = window\.setTimeout/);
+  assert.doesNotMatch(keyBlock, /e\.preventDefault\(\)/);
+});
+
+test('electron exposes system clipboard image fallback for canvas paste', () => {
+  const preload = read('../electron/preload.cjs');
+  const main = read('../electron/main.cjs');
+  const types = read('../src/vite-env.d.ts');
+  const canvas = read('../src/components/Canvas.tsx');
+
+  assert.match(preload, /clipboard:\s*\{\s*readImage:\s*\(\) => ipcRenderer\.invoke\('t8pc:clipboard:read-image'\)/);
+  assert.match(main, /ipcMain\.handle\('t8pc:clipboard:read-image'/);
+  assert.match(main, /clipboard\.readImage\(\)/);
+  assert.match(main, /image\.toPNG\(\)/);
+  assert.match(types, /clipboard\?:\s*\{\s*readImage:/);
+  assert.match(canvas, /function readSystemClipboardImageFile/);
+  assert.match(canvas, /window\.t8pc\?\.clipboard/);
 });
 
 test('core generation nodes use expanded prompt editing', () => {
@@ -134,4 +226,22 @@ test('configuration JSON and list editors reuse expanded prompt editing', () => 
   assert.match(rhMaker, /readOnly/);
 
   assert.match(rhEditor, /title="RH 超市应用简介"/);
+});
+
+test('expanded prompts save during editing and restore their opening snapshot only on cancel', () => {
+  const plain = read('../src/components/PromptTextarea.tsx');
+  const rich = read('../src/components/nodes/MentionPromptInput.tsx');
+  const modal = read('../src/components/PromptExpandModal.tsx');
+
+  assert.match(plain, /saveExpandedOnEdit = editorKind === 'text'/);
+  assert.match(plain, /if \(saveExpandedOnEdit\) commitValue\(next, false\)/);
+  assert.match(plain, /if \(cancel\) commitValue\(original.text, false\)/);
+  assert.match(plain, /onClose=\{\(\) => finishExpanded\(!saveExpandedOnEdit\)\}/);
+  const richDraft = rich.slice(rich.indexOf('const updateExpandedDraft ='), rich.indexOf('const openExpanded ='));
+  assert.match(richDraft, /onChange\(sanitized.text, sanitized.mentions\)/);
+  assert.match(rich, /if \(cancel\) \{[\s\S]*?onChange\(original.text, original.mentions\)/);
+  assert.match(modal, /event.target === event.currentTarget\) onClose\(\)/);
+  assert.match(modal, /onClick=\{onCancel\}>\s*取消/);
+  assert.ok(rich.includes('onChange(snapshot.text, snapshot.mentions)'));
+  assert.ok(plain.includes('commitValue(snapshot.text, false)'));
 });

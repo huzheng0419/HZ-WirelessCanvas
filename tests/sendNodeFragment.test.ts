@@ -51,7 +51,7 @@ test('instantiateSendNodeFragment remaps edge endpoints and preserves relative l
     ],
   );
   assert.equal(cloned.nodes.every((node) => node.selected === true), true);
-  assert.equal((cloned.nodes[0].data as any).label, '图片V4');
+  assert.equal((cloned.nodes[0].data as any).label, '图像生成');
   assert.equal((cloned.nodes[1].data as any).label, '角度控制V2');
   assert.deepEqual(cloned.edges, [
     {

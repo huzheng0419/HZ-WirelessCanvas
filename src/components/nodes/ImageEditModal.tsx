@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { useThemeStore } from '../../stores/theme';
 import { opCrop, opGridCrop, uploadDataUrl, uploadFileBlob } from '../../services/imageOps';
+import { fitImageCropAspectRatio, type ImageCropBox } from '../../utils/imageCrop';
 
 /**
  * ImageEditModal
@@ -64,6 +65,7 @@ interface Props {
   onClose: () => void;
   /** 产物 urls 注入到外部 (在 OutputNode 中创建 N 个新 OutputNode) */
   onProduce: (urls: string[], meta: ImageEditProduceMeta) => void;
+  initialMode?: EditMode;
 }
 
 type EditMode = 'crop' | 'mask' | 'brush' | 'grid' | 'compose';
@@ -113,16 +115,22 @@ interface Line {
   type: 'h' | 'v';
   pos: number; // 0..1 fraction of natural size
 }
-interface CropBox {
-  x: number; // 0..1
-  y: number;
-  w: number;
-  h: number;
-}
-
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const EDIT_STAGE_PADDING = 32;
 const EDIT_STAGE_MIN_PREVIEW = 180;
+const DEFAULT_CROP: ImageCropBox = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+const CROP_RATIO_PRESETS = [
+  { value: 'free', label: '自由比例', ratio: null },
+  { value: 'original', label: '原图比例', ratio: null },
+  { value: '1:1', label: '1:1', ratio: 1 },
+  { value: '16:9', label: '16:9', ratio: 16 / 9 },
+  { value: '9:16', label: '9:16', ratio: 9 / 16 },
+  { value: '4:3', label: '4:3', ratio: 4 / 3 },
+  { value: '3:4', label: '3:4', ratio: 3 / 4 },
+  { value: '3:2', label: '3:2', ratio: 3 / 2 },
+  { value: '2:3', label: '2:3', ratio: 2 / 3 },
+  { value: '21:9', label: '21:9', ratio: 21 / 9 },
+];
 
 // 计算切割矩形 (natural 像素), 兼容 等分 / 自定义 两个模式
 function computeRects(
@@ -179,13 +187,14 @@ function computeRects(
   return rects;
 }
 
-const ImageEditModal = ({ srcUrl, onClose, onProduce }: Props) => {
+const ImageEditModal = ({ srcUrl, onClose, onProduce, initialMode = 'crop' }: Props) => {
   const { theme } = useThemeStore();
   const isDark = theme === 'dark';
 
-  const [mode, setMode] = useState<EditMode>('crop');
+  const [mode, setMode] = useState<EditMode>(initialMode);
   const [gridMode, setGridMode] = useState<GridSubMode>('preset');
-  const [crop, setCrop] = useState<CropBox>({ x: 0.1, y: 0.1, w: 0.8, h: 0.8 });
+  const [crop, setCrop] = useState<ImageCropBox>(DEFAULT_CROP);
+  const [cropRatio, setCropRatio] = useState('free');
   const [rows, setRows] = useState(3);
   const [cols, setCols] = useState(3);
   const [gap, setGap] = useState(0);
@@ -195,6 +204,15 @@ const ImageEditModal = ({ srcUrl, onClose, onProduce }: Props) => {
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const cropAspectRatio = cropRatio === 'original'
+    ? naturalSize ? naturalSize.w / naturalSize.h : null
+    : CROP_RATIO_PRESETS.find((preset) => preset.value === cropRatio)?.ratio ?? null;
+
+  useEffect(() => {
+    if (cropAspectRatio && naturalSize) {
+      setCrop((current) => fitImageCropAspectRatio(current, naturalSize, cropAspectRatio));
+    }
+  }, [cropAspectRatio, naturalSize]);
 
   // ---- mask / brush ----
   const [maskStrokes, setMaskStrokes] = useState<DrawStroke[]>([]);
@@ -331,9 +349,9 @@ const ImageEditModal = ({ srcUrl, onClose, onProduce }: Props) => {
         onClose();
         return;
       }
-      // 避免 input/textarea 输入时拦截
+      // 避免表单输入时拦截
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea') return;
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         undo();
@@ -385,7 +403,7 @@ const ImageEditModal = ({ srcUrl, onClose, onProduce }: Props) => {
     mode: 'move' | 'tl' | 'tr' | 'bl' | 'br';
     startX: number;
     startY: number;
-    startCrop: CropBox;
+    startCrop: ImageCropBox;
     rect: DOMRect;
   } | null>(null);
 
@@ -408,7 +426,7 @@ const ImageEditModal = ({ srcUrl, onClose, onProduce }: Props) => {
     if (!ctx) return;
     const dx = (e.clientX - ctx.startX) / ctx.rect.width;
     const dy = (e.clientY - ctx.startY) / ctx.rect.height;
-    setCrop((c) => {
+    setCrop(() => {
       let { x, y, w, h } = ctx.startCrop;
       if (ctx.mode === 'move') {
         x = clamp(x + dx, 0, 1 - w);
@@ -434,7 +452,10 @@ const ImageEditModal = ({ srcUrl, onClose, onProduce }: Props) => {
         x = nx;
         y = ny;
       }
-      return { x, y, w, h };
+      const nextCrop = { x, y, w, h };
+      return ctx.mode !== 'move' && cropAspectRatio && naturalSize
+        ? fitImageCropAspectRatio(nextCrop, naturalSize, cropAspectRatio, ctx.mode)
+        : nextCrop;
     });
   };
   const endCropDrag = () => {
@@ -1581,11 +1602,27 @@ const ImageEditModal = ({ srcUrl, onClose, onProduce }: Props) => {
         >
           {mode === 'crop' && (
             <>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ color: subText }}>裁剪比例</span>
+                <select
+                  aria-label="裁剪比例"
+                  value={cropRatio}
+                  onChange={(e) => setCropRatio(e.target.value)}
+                  disabled={!naturalSize || busy}
+                  style={{ ...inputStyle, width: 108, colorScheme: isDark ? 'dark' : 'light' }}
+                >
+                  {CROP_RATIO_PRESETS.map((preset) => (
+                    <option key={preset.value} value={preset.value}>{preset.label}</option>
+                  ))}
+                </select>
+              </label>
               <span style={{ color: subText }}>框尺寸</span>
               <strong>{cropPxLabel}</strong>
               <button
                 style={btnBase}
-                onClick={() => setCrop({ x: 0.1, y: 0.1, w: 0.8, h: 0.8 })}
+                onClick={() => setCrop(cropAspectRatio && naturalSize
+                  ? fitImageCropAspectRatio(DEFAULT_CROP, naturalSize, cropAspectRatio)
+                  : { ...DEFAULT_CROP })}
               >
                 <RotateCcw size={13} /> 重置
               </button>

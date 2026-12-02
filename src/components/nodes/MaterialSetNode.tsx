@@ -440,13 +440,11 @@ const MaterialSetNode = ({ id, data, selected }: NodeProps) => {
 
   return (
     <div
-      className="relative rounded-xl border-2 transition-colors"
+      className="relative flex flex-col rounded-xl border-2 transition-colors"
       style={{
-        width: 320,
-        minHeight: 220,
-        background: isDark ? 'rgba(20,20,22,.94)' : 'rgba(255,255,255,.96)',
-        borderColor: selected ? accent : isDark ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.12)',
-        color: isDark ? '#fff' : '#111827',
+        background: 'var(--t8-bg-node)',
+        borderColor: selected ? accent : 'var(--t8-border)',
+        color: 'var(--t8-text-main)',
         boxShadow: selected ? `0 0 0 1px ${accent}, 0 14px 30px ${accent}22` : undefined,
         backdropFilter: 'blur(8px)',
       }}
@@ -501,7 +499,7 @@ const MaterialSetNode = ({ id, data, selected }: NodeProps) => {
         </button>
       </div>
 
-      <div className="space-y-2 p-2.5" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="nowheel min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5" onMouseDown={(e) => e.stopPropagation()}>
         <div className="grid grid-cols-4 gap-1">
           {(['image', 'video', 'audio', 'text'] as MaterialSetKind[]).map((k) => (
             <button

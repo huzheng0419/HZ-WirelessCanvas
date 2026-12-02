@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "prompt_sha256": "6e9fa5e12abe8094ea9d1f9a54670157301d6ec14db2a39b50aeb48cd66575c5",
+  "contract_sha256": "04def5b4466b760598d156a71bd0c834ca92e96a802a81a6778e22a3c87acd76",
+  "facts": [
+    {
+      "id": "F1",
+      "status": "pass",
+      "note": "第一镜交代递出、接稳和松手的顺序。",
+      "evidence": [{"group": 1, "shot": 1, "quote": "乙接稳书后，甲松开双手。"}]
+    },
+    {
+      "id": "F2",
+      "status": "pass",
+      "note": "第二镜承接乙已经接稳的状态，书由桌面承托后乙才松手。",
+      "evidence": [{"group": 1, "shot": 2, "quote": "乙双手托着接稳的书，缓缓放到桌上。"}]
+    }
+  ],
+  "state_tracks": [
+    {
+      "id": "T1",
+      "status": "pass",
+      "note": "书从甲的双手交给乙，再落到桌面，每次转移都有接触和承托。",
+      "steps": [
+        {"group": 1, "shot": 1, "quote": "乙接稳书后，甲松开双手。", "before": "甲双手托书", "after": "乙双手托书", "cause": "乙托稳书底后甲松手"},
+        {"group": 1, "shot": 2, "quote": "书放平后，乙才收回双手。", "before": "乙双手托书", "after": "书平放在桌面", "cause": "书底接触桌面并放平后乙收手"}
+      ]
+    }
+  ],
+  "checks": [
+    {"id": "source_fidelity", "status": "pass", "note": "交接和放书各占指定4秒，台词由甲发出且保留句号。", "evidence": [{"group": 1, "shot": 1, "quote": "说：{给你。}"}, {"group": 1, "shot": 2, "quote": "乙双手托着接稳的书，缓缓放到桌上。"}]},
+    {"id": "state_causality", "status": "pass", "note": "每次松手前，都建立了下一个支撑点。", "evidence": [{"group": 1, "shot": 1, "quote": "乙接稳书后，甲松开双手。"}, {"group": 1, "shot": 2, "quote": "书放平后，乙才收回双手。"}]},
+    {"id": "visibility", "status": "pass", "note": "桌侧机位能看到双手接书，第二镜用桌侧近景保留书底与桌面的接触。", "evidence": [{"group": 1, "shot": 1, "quote": "从木桌侧边看两人"}, {"group": 1, "shot": 2, "quote": "从桌边斜看乙的双手和木桌。"}]},
+    {"id": "negative_scope", "status": "pass", "note": "本组无负面提示词，正文用正向可见的动作限定放书顺序。", "evidence": [{"group": 1, "shot": 2, "quote": "书放平后，乙才收回双手。"}]}
+  ]
+}

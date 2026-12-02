@@ -63,13 +63,15 @@ const DEFAULT: ApiSettings = {
   preferences: { theme: 'dark', language: 'zh-CN' },
 };
 
-export const useApiKeysStore = create<ApiKeysState>((set) => ({
+export const useApiKeysStore = create<ApiKeysState>((set, get) => ({
   settings: DEFAULT,
   loading: false,
   error: null,
   loaded: false,
 
   async load() {
+    // StrictMode and remounts must not create an unbounded settings request loop.
+    if (get().loading || get().loaded) return;
     set({ loading: true, error: null });
     try {
       const data = await api.getSettings();
@@ -79,7 +81,8 @@ export const useApiKeysStore = create<ApiKeysState>((set) => ({
         loaded: true,
       });
     } catch (e: any) {
-      set({ loading: false, error: e?.message || '加载设置失败' });
+      // Complete the initial attempt even when the backend is unavailable.
+      set({ loading: false, loaded: true, error: e?.message || '加载设置失败' });
     }
   },
 

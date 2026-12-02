@@ -464,7 +464,45 @@ export const VIDEO_MODELS: VideoModelDef[] = [
     supportImages: true,
     maxRefImages: 3,
   },
+  {
+    id: 'seedance-2.5',
+    label: 'Seedance 2.5',
+    kind: 'seedance',
+    provider: 'zhenzhen',
+    description: 'Doubao Seedance 2.5：文生、图生、参考视频/音频与片段续写',
+    apiModelOptions: [{ value: 'doubao-seedance-2-5-260628', label: 'doubao-seedance-2-5-260628' }],
+    ratios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+    defaultRatio: '16:9',
+    durations: Array.from({ length: 27 }, (_, index) => index + 4),
+    defaultDuration: 8,
+    resolutions: ['480p', '720p', '1080p'],
+    defaultResolution: '720p',
+    supportImages: true,
+    maxRefImages: 30,
+  },
 ];
+
+export const SD25_MODEL_ID = 'doubao-seedance-2-5-260628';
+export const SD20_RATIO_OPTIONS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', '9:21', 'adaptive'];
+export const SD25_RATIO_OPTIONS = ['adaptive', '16:9', '4:3', '1:1', '3:4', '9:16', '21:9'];
+export const VIDEO_SEEDANCE_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'];
+
+export type SeedanceVersion = '2.0' | '2.5' | 'ctyun';
+
+export function resolveSeedanceVersion(type: string | undefined, data: Record<string, unknown>): SeedanceVersion {
+  if (type === 'cd-video' || data.seedanceVersion === 'ctyun') return 'ctyun';
+  if (type === 'seedance-2-5' || data.seedanceVersion === '2.5' || data.model === SD25_MODEL_ID) return '2.5';
+  return '2.0';
+}
+
+export function resolveVideoModel(mainId: unknown, model: unknown): VideoModelDef {
+  if (mainId) return VIDEO_MODELS.find((item) => item.id === mainId) || VIDEO_MODELS[0];
+  if (typeof model !== 'string') return VIDEO_MODELS[0];
+  if (/^sora-2(?:-\d{4}-\d{2}-\d{2})?$/.test(model)) {
+    return VIDEO_MODELS.find((item) => item.id === 'sora-2') || VIDEO_MODELS[0];
+  }
+  return VIDEO_MODELS.find((item) => item.id === model || item.apiModelOptions.some((option) => option.value === model)) || VIDEO_MODELS[0];
+}
 
 // Suno 版本下拉选项（完全对齐主项目 gpt-image-2-web 的 SUNO_MV_MAP）。
 // value 将被原样发送给后端。

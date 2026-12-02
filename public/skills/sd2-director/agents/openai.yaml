@@ -1,0 +1,5 @@
+interface:
+  display_name: "Seedance 短剧分镜导演"
+  short_description: "小说剧本转即梦视频分镜，并依次生成角色卡、场景资产与白底道具提示词"
+  default_prompt: "使用 $seedance-script-director 将我的中文小说或短剧脚本转成即梦/Seedance 2.0 视频分镜提示词，并按需要继续生成角色卡、场景空镜和白底道具提示词。"
+

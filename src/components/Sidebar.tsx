@@ -16,8 +16,6 @@ import {
 } from 'lucide-react';
 import { NODE_GROUPS } from '../config/nodeRegistry';
 
-// vite.config.ts 中通过 define 注入的编译期常量（与 package.json version 同步）
-declare const __APP_VERSION__: string;
 import type { NodeMeta, NodeType } from '../types/canvas';
 import { useThemeStore } from '../stores/theme';
 import { useCanvasStore } from '../stores/canvas';
@@ -43,10 +41,11 @@ const FLUENT_ICON_OVERRIDES: Record<string, string> = {
   output: 'PanelBottomOpen',
   text: 'TextCursorInput',
   image: 'Images',
-  'image-v3': 'WandSparkles',
   video: 'Clapperboard',
   seedance: 'Film',
   'seedance-2-5': 'Film',
+  'cd-video': 'Film',
+  'video-gen': 'Film',
   audio: 'AudioLines',
   llm: 'Sparkles',
   runninghub: 'Workflow',
@@ -82,6 +81,53 @@ const FLUENT_ICON_OVERRIDES: Record<string, string> = {
   'llm-prop-extract': 'PackageSearch',
 };
 
+const DO_U_LOVE_MI_ICON_OVERRIDES: Record<string, string> = {
+  upload: 'PawPrint',
+  'material-set': 'Flower2',
+  output: 'Cat',
+  text: 'MessageCircleHeart',
+  image: 'Cat',
+  'image-v4': 'Cat',
+  video: 'PawPrint',
+  seedance: 'Cat',
+  'seedance-2-5': 'Cat',
+  'cd-video': 'PawPrint',
+  'video-gen': 'Cat',
+  audio: 'Heart',
+  llm: 'Sparkles',
+  runninghub: 'Citrus',
+  'runninghub-wallet': 'Coffee',
+  'rh-tools': 'Cookie',
+  'rh-toolbox': 'PawPrint',
+  'drawing-board': 'Flower',
+  'image-compare': 'ScanHeart',
+  'frame-pair': 'BookHeart',
+  loop: 'Cherry',
+  'pick-from-set': 'Fish',
+  'text-split': 'MessageSquareHeart',
+  resize: 'Maximize',
+  combine: 'Layers3',
+  'grid-crop': 'Flower2',
+  'grid-editor': 'PanelsTopLeft',
+  idea: 'Heart',
+  bp: 'Map',
+  relay: 'Route',
+  'remove-ai-watermark': 'ShieldX',
+  cinematic: 'Cat',
+  'video-motion': 'PawPrint',
+  'multi-angle-visual': 'Compass',
+  'pose-master': 'Cat',
+  'aggregate-parser': 'Network',
+  'panorama-3d': 'Orbit',
+  'llm-director': 'Sparkles',
+  'llm-script-breakdown': 'WandSparkles',
+  'seedance-script-director-agent': 'Cat',
+  'llm-storyboard-review': 'BadgeCheck',
+  'llm-character-extract': 'Cat',
+  'llm-scene-extract': 'MapPinned',
+  'llm-prop-extract': 'PackageSearch',
+};
+
 const getSidebarNodeTooltip = (description: string) =>
   description
     .replace(/^复刻\s+FEICAI\s+RunningHub\s*/i, '')
@@ -105,6 +151,7 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [keyword, setKeyword] = useState('');
   const [isHovered, setIsHovered] = useState(false);
+  const [isFocusWithin, setIsFocusWithin] = useState(false);
 
   // 画布管理(整合到节点侧边栏顶部)
   const canvases = useCanvasStore(s => s.canvases);
@@ -119,11 +166,13 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const sidebarExpanded = isHovered || editingId !== null;
+  const sidebarExpanded = isHovered || editingId !== null || isFocusWithin;
+  const isDoULoveMi = currentTemplate.visuals?.style === 'do-u-love-mi';
 
   const handleSidebarBlur = (event: FocusEvent<HTMLDivElement>) => {
     const nextTarget = event.relatedTarget as Node | null;
     if (!nextTarget || !event.currentTarget.contains(nextTarget)) {
+      setIsFocusWithin(false);
       if (!editingId) setIsHovered(false);
     }
   };
@@ -159,15 +208,26 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
   const toggle = (key: string) => setCollapsed((s) => ({ ...s, [key]: !s[key] }));
 
   const renderNode = (n: NodeMeta) => {
-    const iconName = currentTemplate.visuals?.iconPack === 'fluent' ? FLUENT_ICON_OVERRIDES[n.type] || n.icon : n.icon;
+    const iconName = isDoULoveMi
+      ? DO_U_LOVE_MI_ICON_OVERRIDES[n.type] || 'PawPrint'
+      : currentTemplate.visuals?.iconPack === 'fluent'
+        ? FLUENT_ICON_OVERRIDES[n.type] || n.icon
+        : n.icon;
     const Icon = (Icons as any)[iconName] || (Icons as any)[n.icon] || Icons.Box;
+    const fixedThemeAccent =
+      n.type === 'runninghub-wallet'
+        ? 'var(--t8-secondary)'
+        : n.type === 'runninghub' || n.type === 'rh-tools'
+          ? 'var(--t8-accent)'
+          : '';
     const colorHex = COLOR_HEX[n.color] || COLOR_HEX.slate;
-    const nodeStyle = { '--node-accent': colorHex } as CSSProperties;
+    const nodeAccent = fixedThemeAccent || colorHex;
+    const nodeStyle = { '--node-accent': nodeAccent } as CSSProperties;
     const iconStyle = {
-      '--node-accent': colorHex,
-      background: `color-mix(in srgb, ${colorHex} 24%, transparent)`,
-      color: colorHex,
-      boxShadow: `0 0 0 1px ${colorHex}55 inset, 0 0 14px ${colorHex}44`,
+      '--node-accent': nodeAccent,
+      background: `color-mix(in srgb, ${nodeAccent} 24%, transparent)`,
+      color: nodeAccent,
+      boxShadow: `0 0 0 1px color-mix(in srgb, ${nodeAccent} 34%, transparent) inset, 0 0 14px color-mix(in srgb, ${nodeAccent} 26%, transparent)`,
     } as CSSProperties;
     return (
       <button
@@ -175,6 +235,7 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
         onClick={() => onAddNode(n.type)}
         title={getSidebarNodeTooltip(n.description)}
         style={nodeStyle}
+        data-theme-node-type={n.type}
         className={`t8-sidebar-node w-full text-left flex items-center gap-2 px-2 py-1.5 text-xs transition-all duration-300 ease-out rounded-lg backdrop-blur-xl border border-white/10 origin-left will-change-transform ${
           isDark
             ? 'bg-zinc-900/30 hover:bg-zinc-800/50 text-zinc-200 hover:-translate-y-2 hover:scale-[1.02] hover:shadow-xl hover:shadow-black/40 hover:border-white/20'
@@ -182,7 +243,7 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
         }`}
       >
         <span
-          className={`w-7 h-7 flex items-center justify-center flex-shrink-0 rounded-lg transition-all duration-300`}
+          className={`t8-sidebar-node-icon w-7 h-7 flex items-center justify-center flex-shrink-0 rounded-lg transition-all duration-300`}
           style={iconStyle}
         >
           <Icon size={15} className="transition-transform duration-300" />
@@ -215,9 +276,12 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
       }`}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => {
-        if (!editingId) setIsHovered(false);
+        if (!editingId && !isFocusWithin) setIsHovered(false);
       }}
-      onFocus={() => setIsHovered(true)}
+      onFocus={() => {
+        setIsFocusWithin(true);
+        setIsHovered(true);
+      }}
       onBlur={handleSidebarBlur}
     >
       {/* 画布管理(可折叠) */}
@@ -410,6 +474,10 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
               type="text"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
+              onCompositionStart={(e) => e.stopPropagation()}
+              onCompositionEnd={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              onKeyUp={(e) => e.stopPropagation()}
               placeholder="搜索节点..."
               className={`flex-1 bg-transparent outline-none text-xs ${
                 isDark
@@ -455,19 +523,6 @@ export default function Sidebar({ onAddNode }: SidebarProps) {
           </div>
         )}
       </div>
-
-      {/* 底部版本信息 */}
-      {sidebarExpanded && (
-        <div
-          className={`px-3 py-2 border-t text-[10px] ${
-            isDark
-              ? 'border-white/10 text-white/30'
-              : 'border-black/10 text-zinc-400'
-          }`}
-        >
-          T8-penguin-canvas · v{__APP_VERSION__}
-        </div>
-      )}
     </div>
   );
 }

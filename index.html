@@ -4,397 +4,137 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/hz-logo.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>HZ Wireless Canvas</title>
+    <title>RUIJIANG SHU ZI</title>
     <style>
+      @font-face {
+        font-family: "Geist Pixel Circle";
+        src: url("/fonts/GeistPixel-Circle.woff2") format("woff2");
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+      }
+
+      :root {
+        --bg: #000000;
+        --text: #ffffff;
+        --muted: #8e8e8e;
+        --nav-text: #2e2e2e;
+        --pill-dark: #28282a;
+        --sign-in-text: #c8c8c8;
+        --nav-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+        --trust-bg: #28282a;
+        --trust-border: rgba(255, 255, 255, 0.4);
+        --trust-text: #c4c2c3;
+        --font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        --font-display: "Geist Pixel Circle", "Segoe UI", monospace;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
       html,
       body,
       #root {
         width: 100%;
         height: 100%;
+        min-height: 100vh;
+        min-height: 100dvh;
         margin: 0;
       }
 
       body {
-        background: #f4ead5;
-        color: #201713;
         overflow: hidden;
-        font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        text-rendering: geometricPrecision;
       }
 
       .t8-boot-screen {
         position: relative;
-        flex: 1 1 auto;
-        width: 100%;
-        min-width: 0;
-        min-height: 100%;
-        overflow: hidden;
-        background: #f4ead5;
-      }
-
-      .t8-boot-art {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        object-position: center;
-        user-select: none;
-        -webkit-user-drag: none;
-      }
-
-      .t8-boot-progress-shell {
-        position: absolute;
-        left: 50%;
-        bottom: clamp(44px, 7.4vh, 86px);
-        display: grid;
-        grid-template-columns: auto minmax(140px, 1fr) auto;
-        align-items: center;
-        gap: 18px;
-        width: min(760px, 48vw);
-        min-width: 420px;
-        padding: 11px 18px;
-        border: 1px solid rgba(83, 72, 51, 0.32);
-        border-radius: 999px;
-        background: rgba(255, 249, 232, 0.88);
-        box-shadow:
-          0 18px 48px rgba(86, 60, 24, 0.14),
-          inset 0 1px 0 rgba(255, 255, 255, 0.86);
-        backdrop-filter: blur(10px);
-        transform: translateX(-50%);
-      }
-
-      .t8-boot-progress-label,
-      .t8-boot-progress-percent {
-        color: rgba(43, 33, 22, 0.82);
-        font-size: 15px;
-        font-weight: 800;
-        line-height: 1;
-        white-space: nowrap;
-      }
-
-      .t8-boot-progress-track {
-        position: relative;
-        height: 13px;
-        border: 1px solid rgba(91, 79, 55, 0.16);
-        border-radius: 999px;
-        background: rgba(245, 235, 209, 0.92);
-        overflow: hidden;
-      }
-
-      .t8-boot-progress-fill {
-        display: block;
-        width: 42%;
-        height: 100%;
-        min-width: 90px;
-        border-radius: inherit;
-        background: linear-gradient(90deg, #51beb8, #76d7c8, #e4c268);
-        box-shadow: 0 0 18px rgba(81, 190, 184, 0.42);
-        animation: t8BootProgress 1.7s cubic-bezier(.45, 0, .2, 1) infinite;
-      }
-
-      .t8-boot-progress-spark {
-        position: absolute;
-        top: 50%;
-        width: 12px;
-        height: 12px;
-        border-radius: 50%;
-        background: #ffffff;
-        box-shadow:
-          0 0 0 3px rgba(118, 215, 200, 0.35),
-          0 0 18px rgba(228, 194, 104, 0.72);
-        transform: translate(-50%, -50%);
-        animation: t8BootSpark 1.7s cubic-bezier(.45, 0, .2, 1) infinite;
-      }
-
-      @media (max-width: 560px) {
-        .t8-boot-art {
-          object-position: center;
-        }
-
-        .t8-boot-progress-shell {
-          bottom: 34px;
-          width: calc(100vw - 32px);
-          min-width: 0;
-          grid-template-columns: 1fr;
-          gap: 8px;
-          border-radius: 18px;
-        }
-
-        .t8-boot-progress-percent {
-          display: none;
-        }
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .t8-boot-progress-fill,
-        .t8-boot-progress-spark {
-          animation: none;
-        }
-      }
-
-      @keyframes t8BootProgress {
-        0% {
-          transform: translateX(-115%);
-        }
-        70%,
-        100% {
-          transform: translateX(245%);
-        }
-      }
-
-      @keyframes t8BootSpark {
-        0% {
-          left: 0%;
-          opacity: 0;
-        }
-        12%,
-        78% {
-          opacity: 1;
-        }
-        100% {
-          left: 100%;
-          opacity: 0;
-        }
-      }
-      .t8-boot-screen {
-        display: grid;
-        place-items: center;
         isolation: isolate;
-        background:
-          radial-gradient(circle at 50% 42%, rgba(191, 231, 255, 0.48), transparent 28%),
-          radial-gradient(circle at 18% 18%, rgba(224, 245, 255, 0.9), transparent 34%),
-          linear-gradient(180deg, #ffffff 0%, #f8fcff 58%, #eef8ff 100%);
-      }
-
-      .t8-boot-screen::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        z-index: -3;
-        background-image:
-          linear-gradient(rgba(112, 190, 238, 0.2) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(112, 190, 238, 0.2) 1px, transparent 1px),
-          linear-gradient(rgba(112, 190, 238, 0.1) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(112, 190, 238, 0.1) 1px, transparent 1px);
-        background-size: 72px 72px, 72px 72px, 18px 18px, 18px 18px;
-        mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.92), rgba(0, 0, 0, 0.48));
-      }
-
-      .t8-boot-screen::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        z-index: -2;
-        background:
-          linear-gradient(110deg, transparent 0 28%, rgba(255, 255, 255, 0.72) 44%, transparent 62%),
-          radial-gradient(circle at 50% 100%, rgba(95, 180, 232, 0.16), transparent 42%);
-        animation: t8BootGlassSweep 5.6s ease-in-out infinite;
-      }
-
-      .t8-boot-art {
-        display: none;
-      }
-
-      .t8-boot-scene {
-        position: relative;
-        width: min(760px, calc(100vw - 36px));
-        min-height: min(520px, calc(100vh - 170px));
         display: grid;
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
         place-items: center;
+        overflow: hidden;
+        background: var(--bg);
       }
 
-      .t8-boot-ripple,
-      .t8-boot-ripple::before,
-      .t8-boot-ripple::after {
+      .t8-boot-bg {
         position: absolute;
-        width: min(420px, 72vw);
-        aspect-ratio: 1;
-        border: 1px solid rgba(94, 184, 239, 0.35);
-        border-radius: 50%;
-        box-shadow:
-          inset 0 0 34px rgba(186, 229, 255, 0.32),
-          0 0 42px rgba(125, 211, 252, 0.2);
-        animation: t8BootRipple 3.2s ease-out infinite;
-      }
-
-      .t8-boot-ripple::before,
-      .t8-boot-ripple::after {
-        content: "";
         inset: 0;
-        width: auto;
-        animation: t8BootRipple 3.2s ease-out infinite;
+        z-index: 0;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 50% 45%, rgba(38, 72, 98, 0.32), transparent 48%),
+          var(--bg);
       }
 
-      .t8-boot-ripple::before {
-        animation-delay: 1.05s;
-      }
-
-      .t8-boot-ripple::after {
-        animation-delay: 2.1s;
-      }
-
-      .t8-boot-glass-card {
+      .t8-boot-headline {
         position: relative;
-        width: min(180px, calc(100vw - 54px));
-        padding: 34px;
-        border: 1px solid rgba(120, 194, 238, 0.38);
-        border-radius: 30px;
-        background: rgba(255, 255, 255, 0.56);
-        box-shadow:
-          0 24px 80px rgba(92, 167, 217, 0.18),
-          inset 0 1px 0 rgba(255, 255, 255, 0.86),
-          inset 0 -1px 0 rgba(94, 184, 239, 0.12);
-        backdrop-filter: blur(22px) saturate(1.28);
-        -webkit-backdrop-filter: blur(22px) saturate(1.28);
+        z-index: 1;
+        max-width: min(900px, calc(100vw - 28px));
+        margin: 0;
+        overflow: hidden;
+        color: var(--text);
+        font-family: var(--font-display);
+        font-size: clamp(34px, 8vw, 104px);
+        font-style: normal;
+        font-weight: 400;
+        letter-spacing: -0.04em;
+        line-height: 1.12;
         text-align: center;
+        white-space: nowrap;
+        opacity: 0;
+        transform: translateY(14px);
+        animation: t8BootHeadlineFade 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
       }
 
-      .t8-boot-mark {
-        width: 96px;
-        height: 96px;
-        display: grid;
-        place-items: center;
-        margin: 0 auto;
-        border: 1px solid rgba(85, 180, 238, 0.34);
-        border-radius: 28px;
-        background:
-          radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.95), transparent 35%),
-          linear-gradient(145deg, rgba(230, 248, 255, 0.84), rgba(255, 255, 255, 0.42));
-        box-shadow:
-          0 18px 44px rgba(93, 173, 226, 0.2),
-          inset 0 0 28px rgba(166, 225, 255, 0.42);
-      }
-
-      .t8-boot-mark span {
-        color: #2186c7;
-        font-size: 48px;
-        font-weight: 900;
-        line-height: 1;
-        text-shadow: 0 0 24px rgba(88, 191, 255, 0.44);
-      }
-
-      .t8-boot-orbit {
-        position: absolute;
-        inset: 10%;
-        z-index: -1;
-        border: 1px dashed rgba(75, 170, 230, 0.22);
-        border-radius: 50%;
-        animation: t8BootOrbit 18s linear infinite;
-      }
-
-      .t8-boot-progress-shell {
-        width: min(620px, calc(100vw - 40px));
-        min-width: 0;
-        border-color: rgba(116, 193, 238, 0.35);
-        background: rgba(255, 255, 255, 0.58);
-        box-shadow:
-          0 18px 48px rgba(92, 167, 217, 0.14),
-          inset 0 1px 0 rgba(255, 255, 255, 0.88);
-        backdrop-filter: blur(18px) saturate(1.24);
-        -webkit-backdrop-filter: blur(18px) saturate(1.24);
-      }
-
-      .t8-boot-progress-label,
-      .t8-boot-progress-percent {
-        color: rgba(23, 52, 74, 0.82);
-      }
-
-      .t8-boot-progress-track {
-        border-color: rgba(99, 184, 237, 0.24);
-        background: rgba(234, 247, 255, 0.86);
-      }
-
-      .t8-boot-progress-fill {
-        background: linear-gradient(90deg, rgba(125, 211, 252, 0.18), #9bdfff, #d9f5ff);
-        box-shadow: 0 0 20px rgba(68, 179, 239, 0.42);
-      }
-
-      .t8-boot-progress-spark {
-        background: #ffffff;
-        box-shadow:
-          0 0 0 4px rgba(125, 211, 252, 0.28),
-          0 0 24px rgba(68, 179, 239, 0.62);
-      }
-
-      @keyframes t8BootRipple {
-        0% {
-          opacity: 0;
-          transform: scale(0.46);
-        }
-        18% {
-          opacity: 0.76;
-        }
-        100% {
-          opacity: 0;
-          transform: scale(1.28);
-        }
-      }
-
-      @keyframes t8BootGlassSweep {
-        0%,
-        100% {
-          opacity: 0.34;
-          transform: translateX(-10%);
-        }
-        50% {
-          opacity: 0.78;
-          transform: translateX(10%);
-        }
-      }
-
-      @keyframes t8BootOrbit {
+      @keyframes t8BootHeadlineFade {
         to {
-          transform: rotate(360deg);
+          opacity: 1;
+          transform: translateY(0);
         }
       }
 
-      @media (max-width: 560px) {
-        .t8-boot-scene {
-          min-height: calc(100vh - 154px);
+      @media (max-width: 720px) {
+        .t8-boot-headline {
+          font-size: clamp(34px, 13vw, 72px);
+          letter-spacing: -0.08em;
+          line-height: 1.05;
         }
+      }
 
-        .t8-boot-glass-card {
-          width: 144px;
-          padding: 28px;
-          border-radius: 24px;
-        }
-
-        .t8-boot-mark {
-          width: 82px;
-          height: 82px;
-          border-radius: 24px;
+      @media (max-width: 420px) {
+        .t8-boot-headline {
+          font-size: clamp(30px, 13vw, 54px);
+          letter-spacing: -0.09em;
+          line-height: 1.04;
         }
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .t8-boot-screen::after,
-        .t8-boot-ripple,
-        .t8-boot-ripple::before,
-        .t8-boot-ripple::after,
-        .t8-boot-orbit {
+        .t8-boot-headline {
           animation: none;
+          opacity: 1;
+          transform: none;
         }
       }
     </style>
   </head>
   <body>
     <div id="root">
-      <div class="t8-boot-screen" role="status" aria-label="&#27491;&#22312;&#25171;&#24320;&#30011;&#24067;&#24037;&#20316;&#21488;">
-        <div class="t8-boot-scene" aria-hidden="true">
-          <div class="t8-boot-ripple"></div>
-          <div class="t8-boot-orbit"></div>
-          <div class="t8-boot-glass-card">
-            <div class="t8-boot-mark"><span>HZ</span></div>
-          </div>
+      <div class="t8-boot-screen" role="status" aria-label="HZ-CANVAS">
+        <div class="t8-boot-bg" aria-hidden="true">
         </div>
-        <div class="t8-boot-progress-shell" aria-hidden="true">
-          <span class="t8-boot-progress-label">正在启动 HZ 无线画布...</span>
-          <div class="t8-boot-progress-track">
-            <span class="t8-boot-progress-fill"></span>
-            <span class="t8-boot-progress-spark"></span>
-          </div>
-          <span class="t8-boot-progress-percent">Loading</span>
-        </div>
+        <h1 class="t8-boot-headline">HZ-CANVAS</h1>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

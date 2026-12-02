@@ -3,6 +3,7 @@
 @import './theme-rh.css';
 @import './theme-fluent.css';
 @import './theme-romantic-comic.css';
+@import './theme-do-u-love-mi.css';
 
 @tailwind base;
 @tailwind components;
@@ -242,6 +243,19 @@ html[data-theme-template] .t8-agent-panel__empty {
   color: var(--t8-text-muted, rgba(248, 250, 252, 0.68)) !important;
 }
 
+/* @菜单里的素材缩略图：跟随主题，避免浅色主题下白色边框/背景看不见 */
+html[data-theme-template] .t8-agent-panel__mention-material {
+  background: color-mix(in srgb, var(--t8-bg-panel, #111827) 88%, transparent) !important;
+  border-color: var(--t8-border, rgba(255, 255, 255, 0.16)) !important;
+  color: var(--t8-text-main, #f8fafc) !important;
+}
+
+html[data-theme-template] .t8-agent-panel__mention-material:hover,
+html[data-theme-template] .t8-agent-panel__mention-material--active {
+  border-color: var(--t8-border-strong, var(--t8-accent, #38bdf8)) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--t8-accent, #38bdf8) 38%, transparent) !important;
+}
+
 html[data-theme-template] .t8-agent-panel__accent-icon,
 html[data-theme-template] .t8-agent-panel__badge {
   background: color-mix(in srgb, var(--t8-accent, #38bdf8) 18%, var(--t8-bg-panel-elevated, #1f2937)) !important;
@@ -316,10 +330,84 @@ html[data-theme-template] .t8-agent-assistant-button {
   }
 }
 
-.t8-image-v4-editor-pop {
+.t8-image-v4-editor-pop,
+.t8-seedance-editor-pop,
+.t8-llm-prompt-editor-pop {
   transform-origin: 50% 0;
   animation: t8ImageV4EditorJelly 420ms cubic-bezier(0.2, 1.35, 0.32, 1) both;
   will-change: transform, opacity;
+}
+
+/* SD / CD 视频浮层编辑器：跟随当前主题令牌，不保留深色硬编码控件。 */
+.t8-seedance-editor {
+  color: var(--t8-text-main);
+}
+
+.t8-seedance-editor [class*='text-white'],
+.t8-seedance-editor [class*='text-zinc-'] {
+  color: var(--t8-text-main) !important;
+}
+
+.t8-seedance-editor :where(input, textarea, select, [contenteditable='true']) {
+  background: var(--t8-bg-panel-muted) !important;
+  color: var(--t8-text-main) !important;
+  border-color: var(--t8-border) !important;
+}
+
+.t8-seedance-editor option {
+  background: var(--t8-bg-panel-elevated) !important;
+  color: var(--t8-text-main) !important;
+}
+
+.t8-seedance-editor :where([class*='border-white/'], [class*='border-zinc-']) {
+  border-color: var(--t8-border) !important;
+}
+
+.t8-seedance-editor :where([class*='bg-white/'], [class*='bg-zinc-']) {
+  background-color: var(--t8-bg-panel-muted) !important;
+}
+
+.t8-seedance-editor :where(button[class*='bg-fuchsia'], button[class*='bg-rose'], button[class*='bg-cyan']) {
+  background: var(--t8-accent) !important;
+  border-color: var(--t8-border-strong) !important;
+  color: var(--t8-accent-text) !important;
+}
+
+.t8-seedance-editor :where([class*='text-fuchsia'], [class*='text-rose'], [class*='text-cyan']) {
+  color: var(--t8-accent) !important;
+}
+
+.t8-seedance-editor button:where([class*='bg-fuchsia'], [class*='bg-rose'], [class*='bg-cyan']) {
+  color: var(--t8-accent-text) !important;
+}
+
+.t8-video-node :where(input, textarea, select, [contenteditable='true']) {
+  background: var(--t8-bg-panel-muted) !important;
+  color: var(--t8-text-main) !important;
+  border-color: var(--t8-border) !important;
+}
+
+.t8-video-node option {
+  background: var(--t8-bg-panel-elevated) !important;
+  color: var(--t8-text-main) !important;
+}
+
+.t8-video-node :where([class*='text-white'], [class*='text-zinc-']) {
+  color: var(--t8-text-main) !important;
+}
+
+.t8-video-node :where([class*='border-white/'], [class*='border-zinc-']) {
+  border-color: var(--t8-border) !important;
+}
+
+.t8-video-node :where([class*='bg-white/'], [class*='bg-zinc-']) {
+  background-color: var(--t8-bg-panel-muted) !important;
+}
+
+.t8-video-node :where(button[class*='bg-rose'], button[class*='bg-fuchsia'], button[class*='bg-cyan']) {
+  background: var(--t8-accent) !important;
+  border-color: var(--t8-border-strong) !important;
+  color: var(--t8-accent-text) !important;
 }
 
 @keyframes t8ConnectionPanPulse {
@@ -624,6 +712,233 @@ html[data-theme-visual] .t8-canvas-shell::after,
 .t8-canvas-shell .react-flow__node {
   isolation: isolate;
   overflow: visible !important;
+}
+
+.t8-canvas-shell {
+--t8-libtv-media-node-width: 436px;
+--t8-libtv-media-node-height: 350px;
+}
+
+.t8-canvas-shell .t8-standard-node-frame {
+  width: var(--t8-libtv-media-node-width);
+  height: var(--t8-libtv-media-node-height);
+  position: relative;
+  overflow: visible;
+  box-sizing: border-box;
+}
+
+.t8-canvas-shell .t8-standard-node-content {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: visible;
+}
+
+.t8-canvas-shell .t8-standard-node-content > :first-child {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  box-sizing: border-box;
+}
+
+.t8-canvas-shell .react-flow__node-image-v4,
+.t8-canvas-shell .react-flow__node-seedance,
+.t8-canvas-shell .react-flow__node-seedance-2-5,
+.t8-canvas-shell .react-flow__node-cd-video,
+.t8-canvas-shell .react-flow__node-video-gen,
+.t8-canvas-shell .react-flow__node-upload,
+.t8-canvas-shell .react-flow__node-output,
+.t8-canvas-shell .react-flow__node-material-set {
+  --t8-libtv-media-node-width: 622px;
+  --t8-libtv-media-node-height: 350px;
+}
+
+.t8-canvas-shell .react-flow__node-image-v4,
+.t8-canvas-shell .react-flow__node-image,
+.t8-canvas-shell .react-flow__node-text,
+.t8-canvas-shell .react-flow__node-text-v2,
+.t8-canvas-shell .react-flow__node-video,
+.t8-canvas-shell .react-flow__node-seedance,
+.t8-canvas-shell .react-flow__node-seedance-2-5,
+.t8-canvas-shell .react-flow__node-cd-video,
+.t8-canvas-shell .react-flow__node-video-gen,
+.t8-canvas-shell .react-flow__node-audio,
+.t8-canvas-shell .react-flow__node-llm,
+.t8-canvas-shell .react-flow__node-runninghub,
+.t8-canvas-shell .react-flow__node-runninghub-wallet,
+.t8-canvas-shell .react-flow__node-output,
+.t8-canvas-shell .react-flow__node-upload,
+.t8-canvas-shell .react-flow__node-material-set {
+  width: var(--t8-libtv-media-node-width) !important;
+  height: var(--t8-libtv-media-node-height) !important;
+}
+
+.t8-libtv-node-card {
+  width: var(--t8-libtv-media-node-width);
+  height: var(--t8-libtv-media-node-height);
+  border-radius: var(--t8-radius-node, 12px);
+  /* LibTV cards stay neutral even when the canvas theme uses blue/glass nodes. */
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: #000;
+  color: #f7f7f7;
+  box-sizing: border-box;
+  overflow: visible;
+}
+
+/* Single-media output cards are edge-to-edge: no theme padding or image max-size can reintroduce a border. */
+.t8-upload-image-filename {
+  /* Match the centered, object-contained image inside each grid cell. */
+  --upload-fit-width: min(100cqw, calc(100cqh * var(--upload-image-ratio, 1.778)));
+  --upload-fit-height: min(100cqh, calc(100cqw / var(--upload-image-ratio, 1.778)));
+  top: calc((100cqh - var(--upload-fit-height)) / 2 + 4px);
+  left: calc((100cqw - var(--upload-fit-width)) / 2 + 4px);
+  max-width: min(calc(var(--upload-fit-width) - 8px), calc((100cqw + var(--upload-fit-width)) / 2 - 32px));
+}
+
+.t8-output-media-card {
+  overflow: hidden !important;
+}
+
+.t8-output-media-card > .t8-output-media-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  padding: 0 !important;
+  gap: 0 !important;
+}
+
+.t8-output-media-card .t8-output-media-content,
+.t8-output-media-card .t8-output-media-image,
+.t8-output-media-card .t8-output-image-preview {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.t8-output-media-card .t8-output-media-image img,
+.t8-output-media-card .t8-output-media-image video {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: cover !important;
+}
+
+.t8-libtv-node-title {
+  position: absolute;
+  left: 1px;
+  top: -24px;
+  z-index: 20;
+  display: flex;
+  max-width: calc(var(--t8-libtv-media-node-width) - 2px);
+  height: 18px;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  color: var(--t8-text-muted, rgb(145, 145, 145));
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.t8-libtv-node-title button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.t8-libtv-node-title input {
+  min-width: 0;
+  flex: 1;
+}
+
+.t8-looping-video,
+.t8-looping-video-media,
+.t8-looping-video-placeholder {
+  border-radius: 0 !important;
+}
+
+.t8-looping-video {
+  background: var(--t8-bg-node, #000);
+}
+
+.t8-looping-video-media {
+  background-color: var(--t8-bg-node, #000);
+}
+
+.t8-looping-video-placeholder,
+.t8-looping-video-placeholder:hover {
+  background-color: var(--t8-bg-node, #000) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--t8-text-main, #fff) !important;
+  transform: none !important;
+}
+
+/* Keep the play target above the drag surface while leaving the rest of the card draggable. */
+.t8-output-video-player > .t8-looping-video-placeholder {
+  inset: 50% auto auto 50%;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50% !important;
+  background-color: rgba(0, 0, 0, .65) !important;
+  color: #fff !important;
+  translate: -50% -50%;
+  z-index: 4;
+}
+
+.t8-output-video-player > .t8-looping-video-placeholder:is(:hover, :focus-visible) {
+  background-color: rgba(0, 0, 0, .85) !important;
+}
+
+.t8-output-video-player > .t8-looping-video-placeholder .t8-looping-video-label {
+  display: none;
+}
+
+.t8-looping-video-label {
+  border-radius: 0 !important;
+  background-color: color-mix(in srgb, var(--t8-bg-node, #000) 55%, transparent) !important;
+  color: var(--t8-text-main, #fff) !important;
+}
+
+html[data-video-theater="true"] #root :where(*, *::before, *::after) {
+  animation-play-state: paused !important;
+  transition-duration: 0ms !important;
+}
+
+html[data-video-theater="true"] :where(
+  .react-flow__edge-path,
+  .react-flow__connection-path,
+  .t8-edge-yyh-red-segment,
+  .t8-edge-pass-ball,
+  .t8-edge-soccer-ball,
+  .t8-agent-assistant-button,
+  .t8-theme-music-disc
+) {
+  animation: none !important;
+  filter: none !important;
+}
+
+html[data-video-theater="true"] #root :where([class*="backdrop-blur"], .t8-panel, .t8-card, .t8-node, .t8-node-action-bar) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+}
+
+html[data-video-theater="true"] video:not([data-video-theater-player]) {
+  visibility: hidden !important;
+}
+
+html[data-video-theater="true"] [data-canvas-floating-ui="fullscreen-video-viewer"] video {
+  visibility: visible !important;
+  contain: paint;
+  transform: translateZ(0);
 }
 
 .t8-canvas-shell .react-flow__node-groupBox {
@@ -965,18 +1280,6 @@ html[data-theme-visual] .t8-canvas-shell .t8-control-rail .react-flow__controls,
 
 .t8-output-node {
   color: var(--t8-text-main) !important;
-}
-
-.t8-output-node .t8-output-frame {
-  background: var(--t8-bg-node) !important;
-  border-color: var(--t8-border) !important;
-  color: var(--t8-text-main) !important;
-  box-shadow: var(--t8-shadow-panel) !important;
-}
-
-.t8-output-node .t8-output-header {
-  background: var(--t8-bg-node-header) !important;
-  border-color: var(--t8-border) !important;
 }
 
 .t8-output-node :where(.text-white, [class*="text-white/"], [class*="text-zinc-"]) {
@@ -1620,6 +1923,22 @@ html[data-t8-edge-motion="reduced"] .t8-edge-soccer-ball,
   transition: none !important;
 }
 
+.t8-canvas-shell.t8-large-canvas .react-flow__edge-path {
+  stroke-dasharray: none !important;
+}
+
+.t8-canvas-shell.t8-edges-hidden .react-flow__edges,
+.t8-canvas-shell.t8-edges-hidden .react-flow__edgelabel-renderer {
+  display: none;
+}
+
+.t8-canvas-shell.t8-large-canvas.t8-viewport-moving .t8-libtv-node-card,
+.t8-canvas-shell.t8-large-canvas.t8-node-dragging .t8-libtv-node-card {
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 
 /* === Edge flow glow: flowing light from source → target === */
 @keyframes t8EdgeFlowDash {
@@ -2013,7 +2332,8 @@ html[data-theme-visual="op"] .t8-group-box__handle {
 
 .t8-image-preview-popover {
   position: fixed;
-  z-index: 9500;
+  /* Keep hover previews above floating Prompt editors. */
+  z-index: 10110;
   overflow: hidden;
   pointer-events: none;
   border: 1px solid var(--t8-border-strong, var(--t8-border, #334155));
@@ -2379,11 +2699,6 @@ html[data-theme-visual] .react-flow__edge-path {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .t8-image-v4-editor-pop {
-    animation: none !important;
-    transform: none !important;
-  }
-
   .t8-agent-assistant-button,
   .t8-agent-assistant-button::before,
   .t8-agent-assistant-button::after,
@@ -2398,4 +2713,134 @@ html[data-theme-visual] .react-flow__edge-path {
 textarea {
   scrollbar-width: auto;
   scrollbar-color: rgba(255,255,255,.18) transparent;
+}
+
+/* Native range thumbs back the LibTV segment timeline in embedded browsers.
+   The inputs stay visually transparent while their thumbs remain draggable. */
+.timeline-native-range {
+  pointer-events: none;
+  touch-action: none;
+}
+
+.timeline-native-range::-webkit-slider-runnable-track,
+.timeline-native-playhead::-webkit-slider-runnable-track {
+  height: 100%;
+  background: transparent;
+}
+
+.timeline-native-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 100%;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.timeline-native-range::-moz-range-track,
+.timeline-native-playhead::-moz-range-track {
+  height: 100%;
+  background: transparent;
+}
+
+.timeline-native-range::-moz-range-thumb {
+  width: 12px;
+  height: 100%;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.timeline-native-playhead {
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.timeline-native-playhead::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  cursor: ew-resize;
+}
+
+.timeline-native-playhead::-moz-range-thumb {
+  width: 14px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  cursor: ew-resize;
+}
+/* Reliable canvas lazy-loading screen. Keep this self-contained: the previous
+   version depended on a missing image and rendered as an empty black page. */
+.t8-boot-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: radial-gradient(circle at 50% 44%, #153047 0%, #080b10 48%, #050608 100%);
+  color: #f4f7fb;
+}
+
+.t8-boot-spinner {
+  width: 38px;
+  height: 38px;
+  border: 2px solid rgb(103 232 249 / 22%);
+  border-top-color: rgb(103 232 249 / 95%);
+  border-radius: 9999px;
+  animation: t8-boot-spin 0.8s linear infinite;
+}
+
+.t8-boot-progress-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  min-width: min(320px, calc(100vw - 48px));
+}
+
+.t8-boot-progress-label {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.t8-boot-progress-track {
+  width: 100%;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 10%);
+}
+
+.t8-boot-progress-fill {
+  display: block;
+  width: 45%;
+  height: 100%;
+  border-radius: inherit;
+  background: #67e8f9;
+  animation: t8-boot-progress 1.2s ease-in-out infinite;
+}
+
+.t8-boot-progress-percent {
+  color: rgb(161 161 170);
+  font-size: 12px;
+}
+
+@keyframes t8-boot-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes t8-boot-progress {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(260%); }
 }

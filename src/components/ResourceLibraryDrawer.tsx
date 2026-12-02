@@ -66,7 +66,7 @@ type WorkflowPreview = NonNullable<ResourceItem['workflowPreview']>;
 
 function workflowNodeColor(type: string) {
   if (type === 'image' || type === 'edit') return '#fbbf24';
-  if (type === 'video' || type === 'seedance' || type === 'seedance-2-5') return '#fb7185';
+  if (type === 'video' || type === 'seedance' || type === 'seedance-2-5' || type === 'cd-video' || type === 'video-gen') return '#fb7185';
   if (type === 'audio') return '#a78bfa';
   if (type === 'llm') return '#86efac';
   if (type === 'output') return '#f97316';
@@ -78,7 +78,7 @@ function workflowNodeColor(type: string) {
 function workflowNodeShortLabel(type: string, label: string) {
   if (type === 'image') return '图';
   if (type === 'video') return '视';
-  if (type === 'seedance' || type === 'seedance-2-5') return 'SD';
+  if (type === 'seedance' || type === 'seedance-2-5' || type === 'cd-video' || type === 'video-gen') return 'SD';
   if (type === 'audio') return '音';
   if (type === 'llm') return 'AI';
   if (type === 'output') return '出';
@@ -519,8 +519,6 @@ export default function ResourceLibraryDrawer({ open, onClose, onInsertMaterial 
                       src={item.fileUrl}
                       muted
                       className="resource-media w-full h-full object-cover transition-transform duration-200"
-                      onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
-                      onMouseLeave={(e) => { e.currentTarget.pause(); e.currentTarget.currentTime = 0; }}
                     />
                   )}
                   {item.kind === 'audio' && (

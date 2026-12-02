@@ -65,6 +65,27 @@ export const useTaskCompletionSoundStore = create<TaskCompletionSoundState>()(
   ),
 );
 
+function scheduleAudioWarmup() {
+  if (typeof window === 'undefined' || !useTaskCompletionSoundStore.getState().enabled) return;
+  const warmup = () => {
+    if (!useTaskCompletionSoundStore.getState().enabled) return;
+    // 空闲时仅创建设备，用户提交时再解锁播放，避免设备初始化阻塞提交。
+    void primeTaskCompletionToneAudio({ resume: false }).catch((error) => {
+      console.warn('[task-completion-sound] unable to warm up audio', error);
+    });
+  };
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(warmup, { timeout: 2000 });
+  } else {
+    window.setTimeout(warmup, 0);
+  }
+}
+
+scheduleAudioWarmup();
+useTaskCompletionSoundStore.subscribe((state, previous) => {
+  if (state.enabled && !previous.enabled) scheduleAudioWarmup();
+});
+
 export const taskCompletionSound = {
   primeAudio: () => useTaskCompletionSoundStore.getState().primeAudio(),
   notifyComplete: (nodeId: string, fallbackNodeType?: string, now?: number) =>

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clock3, Globe2, Image as ImageIcon, Library, Maximize2, Music, Plus, RefreshCw, Search, Video, X } from 'lucide-react';
+import { Clock3, Globe2, Image as ImageIcon, Library, Maximize2, Music, PlayCircle, Plus, RefreshCw, Search, Video, X } from 'lucide-react';
 import { useThemeStore } from '../stores/theme';
 import * as api from '../services/api';
 import type { GenerationHistoryItem, GenerationHistoryKind } from '../services/api';
+import { useVideoTheaterMode } from '../hooks/useVideoTheaterMode';
 import LoopingVideo from './LoopingVideo';
 import SmartImage from './SmartImage';
 import FullscreenImageViewer from './FullscreenImageViewer';
@@ -52,6 +53,8 @@ export default function GenerationHistoryDrawer({ open, onClose, onInsertItem }:
   const [msg, setMsg] = useState('');
   const [fullscreenItem, setFullscreenItem] = useState<GenerationHistoryItem | null>(null);
   const [fullscreenVideoItem, setFullscreenVideoItem] = useState<GenerationHistoryItem | null>(null);
+  const [activeVideoPreviewId, setActiveVideoPreviewId] = useState<string | null>(null);
+  useVideoTheaterMode(Boolean(fullscreenVideoItem));
 
   const load = useCallback(async () => {
     if (!open) return;
@@ -197,7 +200,15 @@ export default function GenerationHistoryDrawer({ open, onClose, onInsertItem }:
               key={item.id}
               className={`overflow-hidden transition-transform ${isDark ? 'rounded-lg border border-white/10 bg-white/[0.04]' : 'rounded-lg border border-black/10 bg-black/[0.03]'}`}
             >
-              <div className="relative h-28 overflow-hidden bg-black/80">
+              <div
+                className="relative h-28 overflow-hidden bg-black/80"
+                onMouseEnter={() => {
+                  if (item.kind === 'video') setActiveVideoPreviewId(item.id);
+                }}
+                onMouseLeave={() => {
+                  if (item.kind === 'video') setActiveVideoPreviewId((current) => (current === item.id ? null : current));
+                }}
+              >
                 {(item.kind === 'image' || item.kind === 'panorama') && (
                   <>
                     <SmartImage src={item.thumbUrl || item.fileUrl} alt={item.title} className="h-full w-full object-cover object-top" draggable={false} thumbSize={320} />
@@ -217,17 +228,31 @@ export default function GenerationHistoryDrawer({ open, onClose, onInsertItem }:
                 )}
                 {item.kind === 'video' && (
                   <>
-                    <LoopingVideo
-                      src={item.fileUrl}
-                      muted
-                      className="h-full w-full object-cover"
-                      onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
-                      onMouseLeave={(e) => { e.currentTarget.pause(); e.currentTarget.currentTime = 0; }}
-                    />
+                    {activeVideoPreviewId === item.id ? (
+                      <LoopingVideo
+                        src={item.fileUrl}
+                        muted
+                        autoPlay
+                        playsInline
+                        preload="metadata"
+                        className="h-full w-full object-cover"
+                        onLoadedMetadata={(event) => {
+                          event.currentTarget.play().catch(() => {});
+                        }}
+                      />
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[radial-gradient(circle_at_center,rgba(251,113,133,.24),rgba(0,0,0,.92)_62%)] text-white">
+                        <PlayCircle size={32} className="drop-shadow" />
+                        <span className="rounded-full bg-black/50 px-2 py-0.5 text-[10px] font-semibold text-white/80">
+                          悬停预览
+                        </span>
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={(event) => {
                         event.stopPropagation();
+                        setActiveVideoPreviewId(null);
                         setFullscreenVideoItem(item);
                       }}
                       className="nodrag nopan t8-btn t8-mini-icon-button absolute right-1.5 top-1.5 z-10 h-7 w-7 rounded-full bg-black/60 p-0 text-white shadow-md hover:bg-black/75"
@@ -320,8 +345,11 @@ export default function GenerationHistoryDrawer({ open, onClose, onInsertItem }:
           <div className="flex min-h-0 flex-1 items-center justify-center bg-[radial-gradient(circle_at_center,rgba(255,255,255,.08),transparent_42%)] p-4" onClick={(event) => event.stopPropagation()}>
             <video
               src={fullscreenVideoItem.fileUrl}
+              data-video-theater-player
               controls
               autoPlay
+              playsInline
+              preload="auto"
               className="max-h-full max-w-full rounded-lg bg-black shadow-2xl"
             />
           </div>

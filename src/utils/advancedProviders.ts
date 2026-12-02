@@ -1,4 +1,4 @@
-﻿import type { AdvancedProviderConfig, AdvancedProviderSummary, CanvasProviderSource } from '../types/canvas';
+import type { AdvancedProviderConfig, AdvancedProviderSummary, CanvasProviderSource } from '../types/canvas';
 
 const MASKED_RE = /^\*{2,}/;
 
@@ -217,9 +217,61 @@ export interface AdvancedProviderSelection {
   available: boolean;
 }
 
-const IMAGE_PROTOCOLS = new Set(['openai-compatible', 'modelscope', 'volcengine', 'comfyui', 'jimeng-cli']);
-const VIDEO_PROTOCOLS = new Set(['openai-compatible', 'volcengine', 'jimeng-cli', 'xixiapi']);
+const IMAGE_PROTOCOLS = new Set(['openai-compatible', 'modelscope', 'volcengine', 'comfyui', 'jimeng-cli', 'xixiapi', 'aistarslab', 'codex-cli', 'doubao-cli']);
+const VIDEO_PROTOCOLS = new Set(['openai-compatible', 'volcengine', 'ctyun', 'ecloud', 'jimeng-cli', 'xixiapi', 'aistarslab']);
 const LLM_PROTOCOLS = new Set(['openai-compatible', 'modelscope', 'volcengine']);
+
+export const CODEX_IMAGE_PROVIDER_ID = 'codex-image-cli';
+export const DOUBAO_IMAGE_PROVIDER_ID = 'doubao-image-cli';
+export const DOUBAO_SEEDREAM_55_SKILL = 'seedream-55';
+export const DOUBAO_SEEDREAM_55_IMAGE_SOURCE = {
+  providerId: DOUBAO_IMAGE_PROVIDER_ID,
+  imageV4ProviderId: DOUBAO_IMAGE_PROVIDER_ID,
+  providerSource: 'doubao-cli',
+  providerModel: DOUBAO_SEEDREAM_55_SKILL,
+} as const;
+export const SEEDREAM_40_MODEL = 'doubao-seedream-4-0-250828';
+export const SEEDREAM_55_MODEL = 'doubao-seedream-5-5-261028';
+export const SEEDREAM_55_IMAGE_SOURCE = {
+  providerId: 'volcengine',
+  imageV4ProviderId: 'volcengine',
+  providerSource: 'volcengine',
+  providerModel: SEEDREAM_55_MODEL,
+} as const;
+const CODEX_IMAGE_PROVIDER: AdvancedProviderConfig = {
+  id: CODEX_IMAGE_PROVIDER_ID,
+  label: 'Codex CLI',
+  protocol: 'codex-cli',
+  enabled: true,
+  imageModels: ['Codex 内置生图'],
+};
+const DOUBAO_IMAGE_PROVIDER: AdvancedProviderConfig = {
+  id: DOUBAO_IMAGE_PROVIDER_ID,
+  label: '豆包 CLI',
+  protocol: 'doubao-cli',
+  enabled: true,
+  imageModels: ['豆包内置生图', DOUBAO_SEEDREAM_55_SKILL],
+};
+
+export function canvasImageProviders(providers: AdvancedProviderConfig[] | undefined): AdvancedProviderConfig[] {
+  const available = advancedProvidersForNode(providers, 'image')
+    .filter((provider) => provider.id !== CODEX_IMAGE_PROVIDER_ID && provider.id !== DOUBAO_IMAGE_PROVIDER_ID);
+  return [...available.map((provider) => provider.id === 'volcengine' && provider.protocol === 'volcengine'
+    ? {
+      ...provider,
+      label: '豆包 Seedream（火山方舟）',
+      imageModels: uniqueCompact([...(provider.imageModels || []), SEEDREAM_55_MODEL, SEEDREAM_40_MODEL]),
+      defaults: { imageModel: SEEDREAM_55_MODEL, ...provider.defaults },
+    }
+    : provider), CODEX_IMAGE_PROVIDER, DOUBAO_IMAGE_PROVIDER];
+}
+
+export function imageProviderModelLabel(model: string): string {
+  if (model === DOUBAO_SEEDREAM_55_SKILL) return 'Seedream 5.5 技能';
+  if (model === SEEDREAM_55_MODEL) return 'Seedream 5.5';
+  if (model === SEEDREAM_40_MODEL) return 'Seedream 4.0';
+  return model;
+}
 
 const FALLBACK_MODELS: Record<AdvancedProviderNodeKind, Partial<Record<string, string[]>>> = {
   image: {
@@ -230,7 +282,7 @@ const FALLBACK_MODELS: Record<AdvancedProviderNodeKind, Partial<Record<string, s
       'Qwen/Qwen-Image-Edit-2511',
       'black-forest-labs/FLUX.2-klein-9B',
     ],
-    volcengine: ['doubao-seedream-4-0-250828'],
+    volcengine: [SEEDREAM_55_MODEL, SEEDREAM_40_MODEL],
     'jimeng-cli': [
       'seedream-4.7',
       'seedream-4.6',
@@ -239,6 +291,7 @@ const FALLBACK_MODELS: Record<AdvancedProviderNodeKind, Partial<Record<string, s
       'jimeng-image-2k',
       'jimeng-image-4k',
     ],
+    xixiapi: ['gpt-image-1', 'gpt-image-2'],
   },
   video: {
     'openai-compatible': [],
@@ -251,6 +304,15 @@ const FALLBACK_MODELS: Record<AdvancedProviderNodeKind, Partial<Record<string, s
       'doubao-seedance-1-0-pro-250528',
       'doubao-seedance-1-0-lite-t2v-250428',
       'doubao-seedance-1-0-lite-i2v-250428',
+    ],
+    ctyun: [
+      'cdance2.0-0813',
+      'cdance2.0-0611',
+      'cdance2.0-fast-0611',
+      'cdance2.0-mini-0611',
+    ],
+    ecloud: [
+      'doubao-seedance-2.0',
     ],
     'jimeng-cli': [
       'seedance2.0fast_vip',

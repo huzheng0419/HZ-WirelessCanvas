@@ -6,6 +6,7 @@ const config = require('./config');
 const { startFigmaBridgeOnAppStart } = require('./utils/figmaBridge');
 
 const app = express();
+const JSON_BODY_LIMIT = '200mb';
 
 // ========== middleware ==========
 const LOCAL_ORIGIN_RE = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/;
@@ -14,8 +15,8 @@ app.use(cors({
     cb(null, !origin || LOCAL_ORIGIN_RE.test(origin));
   },
 }));
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use(express.json({ limit: JSON_BODY_LIMIT }));
+app.use(express.urlencoded({ extended: true, limit: JSON_BODY_LIMIT }));
 
 // access log (skip static file requests to avoid console.log overhead)
 const LOG_VERBOSE = process.env.T8_LOG_VERBOSE === '1';
@@ -62,7 +63,11 @@ const cloudUploadsRouter = require('./routes/cloudUploads');
 const volcengineAssetsRouter = require('./routes/volcengineAssets');
 const parseHubRouter = require('./routes/parseHub');
 const director3dV2Router = require('./routes/director3dV2');
+const directorProjectsRouter = require('./routes/directorProjects');
 const historyRouter = require('./routes/history');
+const mcpRouter = require('./routes/mcp');
+const scriptRouter = require('./routes/script');
+const { createAgentSkillRouter } = require('./routes/agentSkills');
 const { registerLocalExtensions } = require('./extensions/localExtensions');
 
 app.use('/api/canvas', canvasRouter);
@@ -80,7 +85,11 @@ app.use('/api/cloud-uploads', cloudUploadsRouter);
 app.use('/api/volcengine-assets', volcengineAssetsRouter);
 app.use('/api/parsehub', parseHubRouter);
 app.use('/api/director3d-v2', director3dV2Router);
+app.use('/api/director-projects', directorProjectsRouter);
 app.use('/api/history', historyRouter);
+app.use('/api/mcp', mcpRouter);
+app.use('/api/script', scriptRouter);
+app.use('/api/agent-skills', createAgentSkillRouter(config.DATA_DIR));
 registerLocalExtensions(app, { config, express, logger: console });
 
 // ========== frontend static ==========
@@ -104,6 +113,13 @@ if (config.FRONTEND_DIST && fs.existsSync(config.FRONTEND_DIST)) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.sendFile(path.join(config.FRONTEND_DIST, 'index.html'));
   });
+} else {
+  // 没有 dist/ 时上面整块都不会注册，表现是**每个页面都 404**，日志里一个字都没有 ——
+  // 排查时会误以为服务没起来。真实踩过：启动脚本把 dist 挪走重建、重建中途失败，
+  // 后端就在没有 dist 的情况下起来了。这里明确喊一声，别让人对着 404 猜。
+  console.warn('[frontend] dist 目录不存在，静态页面不会托管（每个页面都会 404）');
+  console.warn(`[frontend] 期望路径: ${config.FRONTEND_DIST}`);
+  console.warn('[frontend] 先跑一次 scripts/run-canvas.ps1 重建前端，或直接用 11422 的 vite dev');
 }
 
 // ========== start ==========

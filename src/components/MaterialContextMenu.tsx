@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BookmarkPlus, CloudUpload, FolderPlus, Library, Plus, X } from 'lucide-react';
-import { useThemeStore } from '../stores/theme';
+import { BookmarkPlus, CloudUpload, Copy, Download, FolderPlus, Library, Plus, X } from 'lucide-react';
+import { fileNameFromUrl } from '../utils/mediaCollection';
 import { useCanvasStore } from '../stores/canvas';
 import * as api from '../services/api';
 import type { CloudUploadTargetConfig } from '../types/canvas';
@@ -20,6 +20,7 @@ interface MenuState {
   url?: string;
   previewUrl?: string;
   sourceNodeId?: string;
+  outputImage?: boolean;
   title?: string;
   materialSetKind?: ResourceMaterialSetKind;
   materialSetItems?: NonNullable<Parameters<typeof api.addResourceSet>[0]['materialSetItems']>;
@@ -48,9 +49,7 @@ function normalizePromptTemplateKind(value: string | null, fallback: PromptTempl
 }
 
 export default function MaterialContextMenu() {
-  const { theme, style } = useThemeStore();
   const activeCanvasId = useCanvasStore((s) => s.activeId);
-  const isDark = theme === 'dark';
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [categories, setCategories] = useState<ResourceCategory[]>([]);
   const [cloudTargets, setCloudTargets] = useState<CloudUploadTargetConfig[]>([]);
@@ -97,6 +96,7 @@ export default function MaterialContextMenu() {
         url,
         previewUrl: source.getAttribute('data-drag-preview') || url,
         sourceNodeId: source.getAttribute('data-drag-node-id') || '',
+        outputImage: !!source.closest('[data-output-image-actions]'),
         title: source.getAttribute('data-resource-title') || source.getAttribute('alt') || baseName(url),
         promptTemplateKind: normalizePromptTemplateKind(
           source.getAttribute('data-prompt-template-kind'),
@@ -264,31 +264,22 @@ export default function MaterialContextMenu() {
 
   if (!menu) return null;
 
-  const itemCls = `w-full text-left px-3 py-2 text-[12px] flex items-center gap-2 ${
-    isDark ? 'text-zinc-100 hover:bg-white/10' : 'text-zinc-800 hover:bg-black/5'
-  }`;
+  const itemCls = 't8-context-menu__item';
+  const menuTop = Math.max(8, Math.min(menu.y, window.innerHeight - 360));
 
   return (
     <div
       data-resource-context-menu
-      className="fixed z-[80] overflow-hidden"
+      className="t8-context-menu fixed z-[80] overflow-y-auto"
       style={{
         left: Math.min(menu.x, window.innerWidth - 240),
-        top: Math.min(menu.y, window.innerHeight - 360),
+        top: menuTop,
+        maxHeight: window.innerHeight - menuTop - 8,
         width: 220,
-        background: isDark ? 'rgba(20,20,22,.98)' : 'rgba(255,255,255,.98)',
-        color: isDark ? '#fff' : '#18181b',
-        border: `1px solid ${isDark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.1)'}`,
-        borderRadius: 8,
-        boxShadow: '0 18px 50px rgba(0,0,0,.35)',
       }}
     >
       <div
-        className="px-3 py-2 text-[11px] font-semibold flex items-center gap-2"
-        style={{
-          borderBottom: `1px solid ${isDark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'}`,
-          background: 'transparent',
-        }}
+        className="t8-context-menu__header"
       >
         <Library size={13} />
         <span className="flex-1 truncate">{menu.kind === 'set' ? '保存素材集' : '加入资源库'}</span>
@@ -297,20 +288,47 @@ export default function MaterialContextMenu() {
         </button>
       </div>
       {menu.kind === 'image' && menu.previewUrl && (
-        <div className="h-24 bg-black overflow-hidden">
+        <div className="h-24 bg-[var(--t8-bg-panel-muted)] overflow-hidden">
           <SmartImage src={menu.previewUrl} className="w-full h-full object-cover" draggable={false} thumbSize={320} />
         </div>
       )}
       {menu.kind === 'set' && (
-        <div className={`px-3 py-2 text-[11px] ${isDark ? 'bg-white/5 text-white/65' : 'bg-black/5 text-zinc-600'}`}>
+        <div className="px-3 py-2 text-[11px] bg-[var(--t8-bg-panel-muted)] text-[var(--t8-text-muted)]">
           {menu.title || '素材集'} · {menu.materialSetItems?.length || 0} 项
+        </div>
+      )}
+      {menu.outputImage && menu.url && (
+        <div className="py-1">
+          <button
+            className={itemCls}
+            disabled={!menu.sourceNodeId}
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('penguin:copy-output-node', {
+                detail: { nodeId: menu.sourceNodeId, canvasId: activeCanvasId },
+              }));
+              close();
+            }}
+          >
+            <Copy size={12} />
+            <span>复制节点</span>
+          </button>
+          <a
+            className={itemCls}
+            href={menu.url}
+            download={fileNameFromUrl(menu.url)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Download size={12} />
+            <span>下载图片</span>
+          </a>
         </div>
       )}
       {menu.kind !== 'set' && (
         <div
           className="py-1"
           style={{
-            borderBottom: `1px solid ${isDark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'}`,
+            borderBottom: 'var(--t8-context-menu-divider, 1px solid var(--t8-border))',
           }}
         >
           <button className={itemCls} onClick={saveToPromptTemplate}>
@@ -318,7 +336,7 @@ export default function MaterialContextMenu() {
             <span className="truncate">保存到提示词模板库</span>
           </button>
           {!menu.promptTemplatePrompt && (
-            <div className={`px-3 pb-1 text-[10px] ${isDark ? 'text-white/45' : 'text-zinc-500'}`}>
+            <div className="px-3 pb-1 text-[10px] text-[var(--t8-text-dim)]">
               未检测到来源提示词时会询问补充。
             </div>
           )}
@@ -340,15 +358,15 @@ export default function MaterialContextMenu() {
         <div
           className="py-1"
           style={{
-            borderTop: `1px solid ${isDark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'}`,
+            borderTop: 'var(--t8-context-menu-divider, 1px solid var(--t8-border))',
           }}
         >
-          <div className={`px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 ${isDark ? 'text-white/65' : ''}`}>
+          <div className="px-3 py-1.5 text-[10px] font-bold flex items-center gap-1.5 text-[var(--t8-text-muted)]">
             <CloudUpload size={12} />
             <span>上传到云端</span>
           </div>
           {cloudTargets.length === 0 ? (
-            <div className={`px-3 pb-2 text-[11px] ${isDark ? 'text-white/55' : 'text-zinc-500'}`}>
+            <div className="px-3 pb-2 text-[11px] text-[var(--t8-text-dim)]">
               未启用云端目标，请先到 API 设置中配置。
             </div>
           ) : (
@@ -371,7 +389,7 @@ export default function MaterialContextMenu() {
         </div>
       )}
       {message && (
-        <div className={`px-3 py-2 text-[11px] ${isDark ? 'border-t border-white/10 text-white/70' : 'border-t border-black/10 text-zinc-600'}`}>
+        <div className="px-3 py-2 text-[11px] border-t border-[var(--t8-border)] text-[var(--t8-text-muted)]">
           {message}
           {cloudResult?.url && (
             <div className="mt-1 truncate" title={cloudResult.url}>

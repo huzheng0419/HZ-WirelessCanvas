@@ -38,7 +38,7 @@ import { placeBatchNodes, rectOf, type Rect as PlacementRect } from '../../utils
 const EXEC_TYPES_EXACT = new Set<string>([
   'image', 'edit',
   'multi-angle-3d', 'panorama-720', 'penguin-portrait',
-  'video', 'seedance', 'audio', 'llm', 'runninghub', 'runninghub-wallet',
+  'video', 'seedance', 'seedance-2-5', 'cd-video', 'video-gen', 'audio', 'llm', 'runninghub', 'runninghub-wallet',
     // v1.2.10.1: RH 工具节点 (循环器中作为 EXEC 使用)
     'rh-tools', 'rh-toolbox',
   'resize', 'upscale', 'grid-crop', 'grid-editor', 'remove-bg', 'combine',

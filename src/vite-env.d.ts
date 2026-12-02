@@ -88,6 +88,16 @@ interface Window {
       updater?: T8UpdaterStatus;
     }>;
     openExternal: (url: string) => Promise<{ success: boolean; message?: string }>;
+    clipboard?: {
+      readImage: () => Promise<{
+        success: boolean;
+        dataUrl?: string;
+        mime?: string;
+        name?: string;
+        size?: number;
+        message?: string;
+      }>;
+    };
     parseAuth?: {
       login: (profileId: string) => Promise<T8ParseAuthResult>;
       getCookie: (profileId: string) => Promise<T8ParseAuthResult>;

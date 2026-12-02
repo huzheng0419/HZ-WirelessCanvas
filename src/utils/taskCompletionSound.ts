@@ -1,5 +1,5 @@
 export const COMPLETION_SOUND_THROTTLE_MS = 5000;
-export const COMPLETION_SOUND_ELIGIBLE_NODE_TYPES = ['image', 'video', 'seedance', 'seedance-2-5', 'audio', 'llm'] as const;
+export const COMPLETION_SOUND_ELIGIBLE_NODE_TYPES = ['image', 'video', 'seedance', 'seedance-2-5', 'cd-video', 'video-gen', 'audio', 'llm'] as const;
 
 export interface CompletionSoundGateState {
   enabled: boolean;
@@ -88,20 +88,20 @@ function getAudioContextCtor() {
   return AudioContextCtor as (new () => AudioContext) | undefined;
 }
 
-async function getOrCreateCompletionAudioContext(): Promise<AudioContext | null> {
+async function getOrCreateCompletionAudioContext(resume = true): Promise<AudioContext | null> {
   const AudioContextCtor = getAudioContextCtor();
   if (!AudioContextCtor) return null;
   if (!completionAudioContext || completionAudioContext.state === 'closed') {
     completionAudioContext = new AudioContextCtor();
   }
-  if (completionAudioContext.state === 'suspended') {
+  if (resume && completionAudioContext.state === 'suspended') {
     await completionAudioContext.resume();
   }
   return completionAudioContext;
 }
 
-export async function primeTaskCompletionToneAudio(): Promise<void> {
-  await getOrCreateCompletionAudioContext();
+export async function primeTaskCompletionToneAudio({ resume = true }: { resume?: boolean } = {}): Promise<void> {
+  await getOrCreateCompletionAudioContext(resume);
 }
 
 export async function playTaskCompletionTone(): Promise<void> {

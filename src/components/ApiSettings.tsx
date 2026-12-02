@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, CloudUpload, Download, ExternalLink, Eye, Ey
 import { useApiKeysStore, FIXED_ZHENZHEN_BASE, RH_BASE } from '../stores/apiKeys';
 import { useThemeStore } from '../stores/theme';
 import type { AdvancedProviderConfig, AdvancedProviderProtocol, ApiSettings, CloudUploadProvider, CloudUploadTargetConfig } from '../types/canvas';
-import { getRawSettings, testAdvancedProvider, testCloudUploadTarget, testSettingsKey, testVolcengineAssetChain } from '../services/api';
+import { getRawSettings, testAdvancedProvider, testCloudUploadTarget, testCtyunPrivateAssetChain, testSettingsKey, testVolcengineAssetChain } from '../services/api';
 import {
   advancedProviderSummary as summarizeAdvancedProviderForm,
   normalizeModelscopeLoraStrength,
@@ -91,10 +91,13 @@ const ADVANCED_PROVIDER_LABELS: Record<string, string> = {
   'openai-compatible': 'OpenAI 兼容',
   modelscope: 'ModelScope',
   volcengine: '火山引擎',
+  ctyun: '天翼云 Seedance',
+  ecloud: '移动云 Seedance',
   agnes: 'Agnes AI',
   comfyui: 'ComfyUI',
   'jimeng-cli': '即梦 CLI',
   xixiapi: 'xixiapi 中转站',
+  aistarslab: 'AIStarsLab',
 };
 
 const ADVANCED_PROVIDER_GUIDES: Record<string, {
@@ -111,7 +114,7 @@ const ADVANCED_PROVIDER_GUIDES: Record<string, {
     description: '适合接入你自己的中转站、One API、New API 或其他兼容 /v1/chat/completions、/v1/images/generations、/v1/videos/generations 的服务。',
     nodeScopes: ['图像节点', '视频节点', 'LLM 节点'],
     connectionHint: 'Base URL 填到 /v1 这一层，例如 https://api.example.com/v1；Key 留空会保留后端已保存的密钥。',
-    modelHint: '每行一个模型名。只填你确实要在节点里选择的模型，空白时会使用内置兜底示例。',
+    modelHint: '每行一个模型名。只填你确实要在节点里选择的模型；空白时节点下拉为空。',
     baseUrlPlaceholder: 'https://api.example.com/v1',
     keyLabel: 'API Key / Token',
   },
@@ -132,6 +135,24 @@ const ADVANCED_PROVIDER_GUIDES: Record<string, {
     modelHint: '图像、视频、聊天模型分别按火山控制台里的模型接入点填写，每行一个。Seedance2.0 / Seedance2.0 Fast 如果未在方舟控制台开通，提交会返回 ModelNotOpen / HTTP 404。',
     baseUrlPlaceholder: 'https://ark.cn-beijing.volces.com/api/v3',
     keyLabel: '方舟 Ark API Key（生成用，不是 AK/SK）',
+  },
+  ctyun: {
+    subtitle: '接入天翼云边缘 AI 网关 Seedance 2.0',
+    description: '用于“CD视频”节点，通过天翼云边缘 AI 网关创建并轮询 Seedance 视频任务。网关可自动代上传公网素材 URL，也可以直接使用 asset:// 素材 ID。',
+    nodeScopes: ['CD视频节点'],
+    connectionHint: 'Base URL 默认使用 https://ai.ctaigw.cn/v1；API Key 在天翼云边缘 AI 网关控制台的“密钥管理”中创建。Seedance 模型需要先完成 BCP 受理和后台加白。',
+    modelHint: '模型 ID 严格区分大小写。默认提供 cdance2.0-0611、cdance2.0-fast-0611、cdance2.0-mini-0611。',
+    baseUrlPlaceholder: 'https://ai.ctaigw.cn/v1',
+    keyLabel: '天翼云 AI 网关 API Key',
+  },
+  ecloud: {
+    subtitle: '接入移动云 AICC-Doubao-Seedance 2.0',
+    description: '用于 SD2.0 节点，通过移动云非加密 RESTful API 创建并轮询 Seedance 2.0 视频任务，支持文本、图片、视频和音频参考。',
+    nodeScopes: ['SD2.0 节点'],
+    connectionHint: 'Base URL 默认使用 https://zhenze-huhehaote.cmecloud.cn/api/v3；API Key 使用移动云控制台密钥管理中的 Bearer Token。',
+    modelHint: '文档当前模型别名为 doubao-seedance-2.0，移动云响应会解析为实际模型名。后续有新模型时每行追加模型 ID 即可。',
+    baseUrlPlaceholder: 'https://zhenze-huhehaote.cmecloud.cn/api/v3',
+    keyLabel: '移动云 API Key',
   },
   agnes: {
     subtitle: '接入 Agnes AI 免费模型 API',
@@ -166,7 +187,38 @@ const ADVANCED_PROVIDER_GUIDES: Record<string, {
     baseUrlPlaceholder: 'https://xixiapi.com',
     keyLabel: 'xixiapi API Key',
   },
+  aistarslab: {
+    subtitle: '接入 AIStarsLab 图片与视频统一生成接口',
+    description: '图片 V4、SD2.0、SD2.5、CD 视频和通用视频节点均可使用。提交本地图片、音频或视频时会自动预上传并使用返回的公网 URL。',
+    nodeScopes: ['图片 V4', 'SD2.0', 'SD2.5', 'CD视频', '视频节点'],
+    connectionHint: 'Base URL 使用 https://api.video.aistarslab.com/openapi；填入 AIStarsLab API Key 后点击“测试连接”即可同步当前账号可用模型。',
+    modelHint: '点击“测试连接”同步模型与线路。若同名模型出现在多条线路中，列表会显示“线路::模型”以避免提交到错误线路。',
+    baseUrlPlaceholder: 'https://api.video.aistarslab.com/openapi',
+    keyLabel: 'AIStarsLab API Key',
+  },
 };
+
+// 兼容旧版已保存的高级来源列表：即使设置是在 AIStarsLab 卡片加入前保存的，
+// 前端也会补出该卡片，用户无需删除或重建现有配置。
+const AISTARSLAB_PROVIDER_CARD: AdvancedProviderConfig = {
+  id: 'aistarslab',
+  label: 'AIStarsLab',
+  protocol: 'aistarslab',
+  baseUrl: 'https://api.video.aistarslab.com/openapi',
+  enabled: false,
+  apiKey: '',
+  imageModels: [],
+  videoModels: [],
+  chatModels: [],
+  defaults: {},
+};
+
+function ensureAistarslabProviderCard(providers: AdvancedProviderConfig[]): AdvancedProviderConfig[] {
+  const list = Array.isArray(providers) ? providers : [];
+  return list.some((provider) => provider.id === 'aistarslab' || provider.protocol === 'aistarslab')
+    ? list
+    : [...list, { ...AISTARSLAB_PROVIDER_CARD }];
+}
 
 const MODELSCOPE_TOKEN_URLS = {
   cn: 'https://www.modelscope.cn/my/access/token',
@@ -361,9 +413,9 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
       setKeyTestStatus({});
       setClassifiedOpen(false);
       setAdvancedOpen(false);
-      const providers = Array.isArray((settings as any)?.advancedProviders)
+      const providers = ensureAistarslabProviderCard(Array.isArray((settings as any)?.advancedProviders)
         ? ((settings as any).advancedProviders as AdvancedProviderConfig[])
-        : [];
+        : []);
       setAdvancedProvidersInput(providers);
       setActiveAdvancedProviderId(providers[0]?.id || '');
       setAdvancedSecretShows({});
@@ -477,6 +529,15 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
             || (isMaskedKeyValue(provider.volcengineConfig.secretAccessKey) ? '' : provider.volcengineConfig.secretAccessKey),
         }
         : provider.volcengineConfig,
+      ctyunOosConfig: provider.ctyunOosConfig
+        ? {
+          ...provider.ctyunOosConfig,
+          accessKeyId: rawProvider.ctyunOosConfig?.accessKeyId
+            || (isMaskedKeyValue(provider.ctyunOosConfig.accessKeyId) ? '' : provider.ctyunOosConfig.accessKeyId),
+          secretAccessKey: rawProvider.ctyunOosConfig?.secretAccessKey
+            || (isMaskedKeyValue(provider.ctyunOosConfig.secretAccessKey) ? '' : provider.ctyunOosConfig.secretAccessKey),
+        }
+        : provider.ctyunOosConfig,
     };
   });
 
@@ -846,6 +907,7 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
     return `${value.length} 位 · ${value.slice(0, 4)}...${value.slice(-4)}`;
   };
   const volcAssetTestStatusKey = (providerId: string) => `${providerId}:volcengine-assets`;
+  const ctyunAssetTestStatusKey = (providerId: string) => `${providerId}:ctyun-private-assets`;
   const getAdvancedSecretValue = (provider: AdvancedProviderConfig | null | undefined, field: AdvancedSecretField) => {
     if (!provider) return '';
     if (field === 'apiKey') return provider.apiKey || '';
@@ -985,12 +1047,21 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
 
   const updateAdvancedProviderNested = (
     id: string,
-    key: 'modelscopeConfig' | 'volcengineConfig' | 'comfyuiConfig' | 'jimengConfig',
+    key: 'modelscopeConfig' | 'volcengineConfig' | 'comfyuiConfig' | 'jimengConfig' | 'ctyunOosConfig',
     patch: Record<string, any>,
   ) => {
+    const normalizedPatch = { ...patch };
+    if (key === 'ctyunOosConfig') {
+      if (Object.prototype.hasOwnProperty.call(normalizedPatch, 'accessKeyId')) {
+        normalizedPatch.hasAccessKeyId = false;
+      }
+      if (Object.prototype.hasOwnProperty.call(normalizedPatch, 'secretAccessKey')) {
+        normalizedPatch.hasSecretAccessKey = false;
+      }
+    }
     setAdvancedProvidersInput((prev) => prev.map((provider) => (
       provider.id === id
-        ? { ...provider, [key]: { ...(provider as any)[key], ...patch } }
+        ? { ...provider, [key]: { ...(provider as any)[key], ...normalizedPatch } }
         : provider
     )));
     setAdvancedDirty(true);
@@ -1000,6 +1071,25 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
     setAdvancedTestStatus((prev) => ({ ...prev, [provider.id]: { loading: true } }));
     try {
       const result = await testAdvancedProvider({ provider, dryRun: false });
+      if (result.ok && provider.protocol === 'aistarslab') {
+        const imageModels = Array.isArray(result.imageModels) ? result.imageModels : [];
+        const videoModels = Array.isArray(result.videoModels) ? result.videoModels : [];
+        setAdvancedProvidersInput((prev) => prev.map((item) => (
+          item.id === provider.id
+            ? {
+                ...item,
+                imageModels,
+                videoModels,
+                defaults: {
+                  ...(item.defaults || {}),
+                  ...(imageModels[0] ? { imageModel: imageModels[0] } : {}),
+                  ...(videoModels[0] ? { videoModel: videoModels[0] } : {}),
+                },
+              }
+            : item
+        )));
+        setAdvancedDirty(true);
+      }
       setAdvancedTestStatus((prev) => ({
         ...prev,
         [provider.id]: {
@@ -1047,6 +1137,33 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
               ? `${step ? `${step} 失败：` : ''}当前保存的 AK/SK 已交给火山官方签名器验证，但火山仍返回签名不匹配。请点 AK/SK 眼睛核对真实值，尤其是 SK 是否和 FEICAI 完全一致。`
               : `${step ? `${step} 失败：` : ''}${result.error || '私域链路验证失败'}`,
           },
+        }));
+      }
+    } catch (e: any) {
+      setAdvancedTestStatus((prev) => ({
+        ...prev,
+        [statusKey]: { ok: false, message: e?.message || '私域链路验证失败' },
+      }));
+    }
+  };
+
+  const handleTestCtyunPrivateAssetChain = async (provider: AdvancedProviderConfig) => {
+    const statusKey = ctyunAssetTestStatusKey(provider.id);
+    setAdvancedTestStatus((prev) => ({ ...prev, [statusKey]: { loading: true } }));
+    try {
+      const result = await testCtyunPrivateAssetChain({ provider });
+      if (result.success) {
+        setAdvancedTestStatus((prev) => ({
+          ...prev,
+          [statusKey]: {
+            ok: true,
+            message: `私域链路可用${result.data?.objectKey ? `，测试对象：${result.data.objectKey}` : ''}`,
+          },
+        }));
+      } else {
+        setAdvancedTestStatus((prev) => ({
+          ...prev,
+          [statusKey]: { ok: false, message: result.error || '私域链路验证失败' },
         }));
       }
     } catch (e: any) {
@@ -1491,6 +1608,7 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
     const isComfy = provider.protocol === 'comfyui';
     const isJimeng = provider.protocol === 'jimeng-cli';
     const isVolc = provider.protocol === 'volcengine';
+    const isCtyun = provider.protocol === 'ctyun';
     const isModelScope = provider.protocol === 'modelscope';
     const isAgnes = (provider.protocol as string) === 'agnes';
     const sectionCls = isPixel
@@ -1505,6 +1623,7 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
       ? 't8-api-settings-guide border p-3 text-[11px] leading-relaxed'
       : 't8-api-settings-guide rounded-lg border p-3 text-[11px] leading-relaxed';
     const volcAssetStatus = isVolc ? advancedTestStatus[volcAssetTestStatusKey(provider.id)] : null;
+    const ctyunAssetStatus = isCtyun ? advancedTestStatus[ctyunAssetTestStatusKey(provider.id)] : null;
     const smallPillCls = isPixel
       ? 't8-api-settings-pill inline-flex items-center px-1.5 py-0.5 border text-[10px] font-bold'
       : 't8-api-settings-pill inline-flex items-center rounded px-1.5 py-0.5 border text-[10px] font-semibold';
@@ -1781,7 +1900,7 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
             }
           >
             <TestTube2 size={12} />
-            {advancedTestStatus[provider.id]?.loading ? '测试中...' : '测试连接'}
+            {advancedTestStatus[provider.id]?.loading ? '同步中...' : (provider.protocol === 'aistarslab' ? '同步模型' : '测试连接')}
           </button>
         </div>
 
@@ -1938,6 +2057,107 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
                 </div>
               </div>
             )}
+          </AdvancedProviderFormBlock>
+        )}
+
+        {isCtyun && (
+          <AdvancedProviderFormBlock
+            className={formBlockCls}
+            labelClassName={labelCls}
+            hintClassName={hintCls}
+            title="天翼云 OBS 桶（参考素材托管）"
+            note="用于把本地/Base64 参考素材上传到天翼云对象存储桶，拿到公网/预签名 URL 给网关。仅当参考素材为本地/Base64 时需要；公网 URL 与 asset:// 无需此配置。"
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="block">
+                <span className={labelCls}>桶名称</span>
+                <input
+                  type="text"
+                  value={provider.ctyunOosConfig?.bucket || ''}
+                  onChange={(e) => updateAdvancedProviderNested(provider.id, 'ctyunOosConfig', { bucket: e.target.value })}
+                  placeholder="例如 ruijiangshuzi"
+                  className={fieldInputCls}
+                />
+              </label>
+              <label className="block">
+                <span className={labelCls}>Endpoint</span>
+                <input
+                  type="text"
+                  value={provider.ctyunOosConfig?.endpoint || ''}
+                  onChange={(e) => updateAdvancedProviderNested(provider.id, 'ctyunOosConfig', { endpoint: e.target.value })}
+                  placeholder="例如 obs.cn-ahwh1.ctyun.cn"
+                  className={fieldInputCls}
+                />
+              </label>
+              <label className="block">
+                <span className={labelCls}>Region</span>
+                <input
+                  type="text"
+                  value={provider.ctyunOosConfig?.region || 'cn-ahwh1'}
+                  onChange={(e) => updateAdvancedProviderNested(provider.id, 'ctyunOosConfig', { region: e.target.value })}
+                  placeholder="例如 cn-ahwh1"
+                  className={fieldInputCls}
+                />
+              </label>
+            </div>
+            <label className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2">
+              <input
+                type="checkbox"
+                checked={provider.ctyunOosConfig?.presign !== false}
+                onChange={(e) => updateAdvancedProviderNested(provider.id, 'ctyunOosConfig', { presign: e.target.checked })}
+                className="h-4 w-4 accent-cyan-400"
+              />
+              <span className={hintCls}>使用预签名 URL（桶无需公开读，推荐）；取消则要求桶公开读</span>
+            </label>
+            <label className="block">
+              <span className={labelCls}>Access Key ID（AK）</span>
+              <input
+                type="password"
+                value={provider.ctyunOosConfig?.hasAccessKeyId ? '' : provider.ctyunOosConfig?.accessKeyId || ''}
+                onChange={(e) => updateAdvancedProviderNested(provider.id, 'ctyunOosConfig', { accessKeyId: e.target.value })}
+                placeholder={provider.ctyunOosConfig?.hasAccessKeyId ? '已保存，留空保持不变 / 输入新值覆盖' : '输入天翼云对象存储 AccessKey ID'}
+                autoComplete="off"
+                className={fieldInputCls}
+              />
+            </label>
+            <label className="block">
+              <span className={labelCls}>Secret Access Key（SK）</span>
+              <input
+                type="password"
+                value={provider.ctyunOosConfig?.hasSecretAccessKey ? '' : provider.ctyunOosConfig?.secretAccessKey || ''}
+                onChange={(e) => updateAdvancedProviderNested(provider.id, 'ctyunOosConfig', { secretAccessKey: e.target.value })}
+                placeholder={provider.ctyunOosConfig?.hasSecretAccessKey ? '已保存，留空保持不变 / 输入新值覆盖' : '输入天翼云对象存储 Secret Access Key'}
+                autoComplete="off"
+                className={fieldInputCls}
+              />
+            </label>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => handleTestCtyunPrivateAssetChain(provider)}
+                disabled={!!ctyunAssetStatus?.loading}
+                className={
+                  isPixel
+                    ? 't8-api-settings-secondary-btn px-btn flex items-center gap-2 disabled:opacity-60'
+                    : 't8-api-settings-secondary-btn px-3 py-2 text-xs rounded-md border flex items-center gap-2 disabled:opacity-60'
+                }
+                title="验证 OBS 上传和预签名 URL 读取链路"
+              >
+                {ctyunAssetStatus?.loading ? <Loader2 size={13} className="animate-spin" /> : <TestTube2 size={13} />}
+                验证私域链路
+              </button>
+              {ctyunAssetStatus?.message && (
+                <div
+                  className={`text-[11px] leading-relaxed rounded-md border px-2.5 py-2 ${
+                    ctyunAssetStatus.ok
+                      ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/25'
+                      : 'text-red-300 bg-red-500/10 border-red-500/25'
+                  }`}
+                >
+                  {ctyunAssetStatus.message}
+                </div>
+              )}
+            </div>
           </AdvancedProviderFormBlock>
         )}
 
@@ -2749,7 +2969,7 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
               spellCheck={false}
             />
             <div className={`text-[11px] leading-relaxed ${hintCls}`}>
-              保存后，对应的 LLM / 智能体模型下拉会自动出现这些模型；空白时使用内置兜底模型。
+              保存后，对应的 LLM / 智能体模型下拉只显示这里填写的模型；留空时不会注入默认模型。
             </div>
           </div>
         )}
@@ -2769,9 +2989,10 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm ${
+      className={`fixed inset-0 z-[10070] flex items-center justify-center backdrop-blur-sm ${
         isPixel ? 'px-modal-mask' : 'bg-black/60'
       }`}
+      style={{ zIndex: 10070 }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

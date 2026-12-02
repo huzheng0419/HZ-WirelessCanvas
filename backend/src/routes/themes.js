@@ -97,6 +97,75 @@ async function getThemeDir(options = {}) {
   return dir;
 }
 
+// ===== 内置主题定时解锁 =====
+// 应用前台累计使用达到阈值后永久解锁该内置主题；状态保存在独立文件，独立于 settings.json。
+const THEME_UNLOCK_THRESHOLD_SECONDS = Number(config.THEME_UNLOCK_THRESHOLD_SECONDS) || 10 * 60;
+const GATED_THEME_IDS = new Set((config.GATED_THEME_IDS || []).map(safeId));
+
+async function loadThemeUnlockState() {
+  try {
+    try { await fsp.access(config.THEME_UNLOCK_FILE); } catch (_) { return {}; }
+    const raw = await fsp.readFile(config.THEME_UNLOCK_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function saveThemeUnlockState(state) {
+  try {
+    await fsp.mkdir(path.dirname(config.THEME_UNLOCK_FILE), { recursive: true });
+    await fsp.writeFile(config.THEME_UNLOCK_FILE, JSON.stringify(state, null, 2), 'utf-8');
+  } catch (e) {
+    console.warn('[themes] theme unlock state is not writable:', config.THEME_UNLOCK_FILE, e?.message || e);
+  }
+}
+
+function unlockRecordView(record = {}) {
+  const usageSeconds = Math.max(0, Math.floor(Number(record.usageSeconds) || 0));
+  const unlocked = Boolean(record.unlocked) || usageSeconds >= THEME_UNLOCK_THRESHOLD_SECONDS;
+  return {
+    unlocked,
+    usageSeconds,
+    thresholdSeconds: THEME_UNLOCK_THRESHOLD_SECONDS,
+    remainingSeconds: unlocked ? 0 : Math.max(0, THEME_UNLOCK_THRESHOLD_SECONDS - usageSeconds),
+  };
+}
+
+function unlockStateView(state) {
+  const view = {};
+  for (const id of GATED_THEME_IDS) view[id] = unlockRecordView(state[id]);
+  return view;
+}
+
+// 汇报应用前台累计使用的增量秒数，达到阈值后永久解锁。
+router.post('/unlock/report', async (req, res) => {
+  try {
+    const id = safeId(req.body?.id || '');
+    if (!GATED_THEME_IDS.has(id)) return res.status(400).json({ success: false, error: 'Unknown gated theme id' });
+    const delta = Math.max(0, Math.floor(Number(req.body?.deltaSeconds) || 0));
+    const state = await loadThemeUnlockState();
+    const prev = unlockRecordView(state[id]);
+    const usageSeconds = prev.usageSeconds + delta;
+    const unlocked = Boolean(prev.unlocked) || usageSeconds >= THEME_UNLOCK_THRESHOLD_SECONDS;
+    state[id] = { usageSeconds, unlocked };
+    await saveThemeUnlockState(state);
+    res.json({ success: true, data: unlockRecordView(state[id]) });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e?.message || String(e) });
+  }
+});
+
+// 读取所有门控主题的解锁状态（供前端初始化隐藏/展示）。
+router.get('/unlock', async (_req, res) => {
+  try {
+    res.json({ success: true, data: unlockStateView(await loadThemeUnlockState()) });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e?.message || String(e) });
+  }
+});
+
 function safeId(value) {
   return String(value || '')
     .trim()

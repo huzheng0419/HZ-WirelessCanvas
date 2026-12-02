@@ -13,10 +13,10 @@ const IN_PROGRESS_STATUSES = new Set([
   'unknown',
 ]);
 const SUCCESS_STATUSES = new Set([
-  'completed', 'succeeded', 'success', 'SUCCESS', 'done',
+  'completed', 'succeeded', 'success', 'SUCCESS', 'done', 'finished',
 ]);
 const FAILURE_STATUSES = new Set([
-  'failed', 'failure', 'FAILURE', 'error', 'rejected', 'cancelled', 'canceled',
+  'failed', 'failure', 'FAILURE', 'error', 'rejected', 'cancelled', 'canceled', 'timeout',
 ]);
 
 const RESULT_URL_KEYS = new Set([
@@ -33,6 +33,10 @@ const RESULT_URL_ARRAY_KEYS = new Set([
 ]);
 
 const TASK_ID_KEYS = ['task_id', 'id', 'request_id', 'video_id'];
+const GEMINI_IMAGE_MODELS = new Set([
+  'gemini-3-pro-image-preview',
+  'gemini-3.1-flash-image-preview',
+]);
 
 function generationTimeoutMs(value) {
   const n = Number(value);
@@ -42,6 +46,13 @@ function generationTimeoutMs(value) {
 
 function cleanBaseUrl(value) {
   return String(value || '').trim().replace(/\/+$/, '') || XIXIAPI_BASE_URL;
+}
+
+function cleanGeminiBaseUrl(value) {
+  const baseUrl = cleanBaseUrl(value);
+  if (/\/v1beta$/i.test(baseUrl)) return baseUrl;
+  if (/\/v1$/i.test(baseUrl)) return baseUrl.replace(/\/v1$/i, '/v1beta');
+  return `${baseUrl}/v1beta`;
 }
 
 function cleanApiKey(value) {
@@ -60,12 +71,304 @@ function validateProvider(provider) {
   return { ok: true, baseUrl, apiKey };
 }
 
+function xixiapiOpenAIProvider(provider, defaults = {}) {
+  const baseUrl = cleanBaseUrl(provider?.baseUrl);
+  const v1BaseUrl = /\/v1$/i.test(baseUrl) ? baseUrl : `${baseUrl}/v1`;
+  return {
+    ...provider,
+    protocol: 'xixiapi',
+    baseUrl: v1BaseUrl,
+    defaults: {
+      ...(provider?.defaults || {}),
+      ...defaults,
+    },
+  };
+}
+
 function bearerHeaders(provider) {
   return {
     Accept: 'application/json',
     Authorization: `Bearer ${cleanApiKey(provider?.apiKey)}`,
     'Content-Type': 'application/json',
   };
+}
+
+function isGeminiImageModel(model) {
+  return GEMINI_IMAGE_MODELS.has(String(model || '').trim().toLowerCase());
+}
+
+function dataUrlParts(value) {
+  const match = String(value || '').trim().match(/^data:([^;,]+);base64,(.+)$/is);
+  if (!match) return null;
+  return {
+    mimeType: match[1] || 'image/png',
+    data: match[2] || '',
+  };
+}
+
+function imageRefValue(item) {
+  if (typeof item === 'string') return item;
+  return item?.source || item?.xixiReferenceSource || item?.url || item?.imageUrl || item?.value || item?.src || '';
+}
+
+async function imageInlinePart(provider, item, options = {}) {
+  const source = String(imageRefValue(item) || '').trim();
+  if (!source) return null;
+  const resolved = await resolveMediaRef(source, { target: 'data-url', baseUrl: options.baseUrl });
+  const dataUrl = resolved?.dataUrl || '';
+  const parsed = dataUrlParts(dataUrl);
+  if (parsed?.data) {
+    return { inlineData: parsed };
+  }
+  const url = resolved?.url || source;
+  if (/^https?:\/\//i.test(url)) {
+    const res = await openaiCompatible.fetchWithTimeout(url, {
+      method: 'GET',
+      timeoutMs: generationTimeoutMs(options.timeoutMs),
+      fetchImpl: options.fetchImpl,
+    });
+    if (!res.ok) throw new Error(`xixiapi Gemini 参考图下载失败：HTTP ${res.status}`);
+    const mimeType = String(typeof res.headers?.get === 'function' ? res.headers.get('content-type') : '')
+      .split(';')[0]
+      .trim()
+      || 'image/png';
+    if (!/^image\//i.test(mimeType)) throw new Error(`xixiapi Gemini 参考图不是图片：${mimeType}`);
+    const data = Buffer.from(await res.arrayBuffer()).toString('base64');
+    return { inlineData: { mimeType, data } };
+  }
+  throw new Error('xixiapi Gemini 参考图必须能转换为 base64 图片。');
+}
+
+function geminiImageSize(input = {}, params = {}) {
+  const explicit = String(params.imageSize || params.image_size || params.sizeLevel || input.image_size || input.sizeLevel || '').trim();
+  if (/^(1K|2K|4K)$/i.test(explicit)) return explicit.toUpperCase();
+  const size = String(input.size || params.size || '').trim();
+  const match = size.match(/^(\d+)x(\d+)$/i);
+  if (match) {
+    const maxSide = Math.max(Number(match[1]), Number(match[2]));
+    if (maxSide > 2048) return '4K';
+    if (maxSide > 1024) return '2K';
+  }
+  return '1K';
+}
+
+function geminiAspectRatio(input = {}, params = {}) {
+  const ratio = String(params.aspectRatio || params.aspect_ratio || input.aspectRatio || input.aspect_ratio || input.ratio || '').trim();
+  if (!ratio || /^(auto|adaptive|原图比例)$/i.test(ratio)) return '';
+  return ratio;
+}
+
+async function generateGeminiImage(provider, input = {}, model, options = {}) {
+  const prompt = String(input.prompt || '').trim();
+  if (!prompt) {
+    return { ok: false, code: 'missing_prompt', providerId: provider.id, protocol: 'xixiapi', error: '请输入图片提示词。' };
+  }
+  const providerParams = input.providerParams && typeof input.providerParams === 'object' ? input.providerParams : {};
+  const refs = [
+    ...(Array.isArray(input.assetImages) ? input.assetImages : []),
+    ...(Array.isArray(input.images || input.referenceImages || input.reference_images)
+      ? (input.images || input.referenceImages || input.reference_images)
+      : []),
+  ];
+  const parts = [{
+    text: [
+      '你是图片生成模型。请根据下面提示词直接生成一张图片，必须在响应中返回图片数据；不要只写文字说明、设定解析、分镜或提示词改写。',
+      prompt,
+    ].join('\n\n'),
+  }];
+  try {
+    for (const ref of refs.slice(0, 10)) {
+      const part = await imageInlinePart(provider, ref, options);
+      if (part) parts.push(part);
+    }
+  } catch (e) {
+    return { ok: false, code: 'invalid_reference', providerId: provider.id, protocol: 'xixiapi', error: e?.message || 'xixiapi Gemini 参考图处理失败。' };
+  }
+  const imageConfig = {
+    imageSize: geminiImageSize(input, providerParams),
+  };
+  const aspectRatio = geminiAspectRatio(input, providerParams);
+  if (aspectRatio) imageConfig.aspectRatio = aspectRatio;
+  const body = {
+    contents: [{ role: 'user', parts }],
+    generationConfig: {
+      responseModalities: ['TEXT', 'IMAGE'],
+      imageConfig,
+    },
+  };
+  try {
+    const res = await openaiCompatible.fetchWithTimeout(
+      `${cleanGeminiBaseUrl(provider?.baseUrl)}/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: bearerHeaders(provider),
+        body: JSON.stringify(body),
+        timeoutMs: generationTimeoutMs(options.timeoutMs),
+        fetchImpl: options.fetchImpl,
+      },
+    );
+    const raw = await responseJson(res);
+    if (!res.ok) {
+      const message = xixiapiErrorMessage(raw);
+      return {
+        ok: false,
+        code: 'http_error',
+        providerId: provider.id,
+        protocol: 'xixiapi',
+        error: `xixiapi Gemini 图片生成失败：HTTP ${res.status}${message ? `，${message}` : ''}`,
+        raw,
+      };
+    }
+    const imageUrls = openaiCompatible.extractImageUrls(raw, cleanBaseUrl(provider?.baseUrl));
+    if (!imageUrls.length) {
+      return { ok: false, code: 'empty_image', providerId: provider.id, protocol: 'xixiapi', error: 'xixiapi Gemini 没有返回图片数据。', raw };
+    }
+    return { ok: true, kind: 'image', code: 'completed', providerId: provider.id, protocol: 'xixiapi', model, imageUrls, raw };
+  } catch (e) {
+    return {
+      ok: false,
+      code: e?.name === 'AbortError' ? 'timeout' : 'network_error',
+      providerId: provider.id,
+      protocol: 'xixiapi',
+      error: networkErrorMessage(e, 'xixiapi Gemini 图片生成失败。'),
+    };
+  }
+}
+
+function imageEditExtension(mimeType) {
+  const subtype = String(mimeType || 'image/png').split(';')[0].split('/')[1] || 'png';
+  return subtype.toLowerCase().replace('jpeg', 'jpg') || 'png';
+}
+
+async function imageEditFilePart(provider, item, index, options = {}) {
+  const source = String(imageRefValue(item) || '').trim();
+  if (!source) return null;
+  const resolved = await resolveMediaRef(source, { target: 'data-url', baseUrl: options.baseUrl });
+  const dataUrl = resolved?.dataUrl || '';
+  const parsed = dataUrlParts(dataUrl);
+  if (parsed?.data) {
+    return {
+      bytes: Buffer.from(parsed.data, 'base64'),
+      mimeType: parsed.mimeType || 'image/png',
+      filename: `reference-${index + 1}.${imageEditExtension(parsed.mimeType)}`,
+    };
+  }
+  const url = resolved?.url || source;
+  if (/^https?:\/\//i.test(url)) {
+    const res = await openaiCompatible.fetchWithTimeout(url, {
+      method: 'GET',
+      timeoutMs: generationTimeoutMs(options.timeoutMs),
+      fetchImpl: options.fetchImpl,
+    });
+    if (!res.ok) throw new Error(`xixiapi 参考图下载失败：HTTP ${res.status}`);
+    const mimeType = String(typeof res.headers?.get === 'function' ? res.headers.get('content-type') : '')
+      .split(';')[0]
+      .trim()
+      || 'image/png';
+    if (!/^image\//i.test(mimeType)) throw new Error(`xixiapi 参考图不是图片：${mimeType}`);
+    return {
+      bytes: Buffer.from(await res.arrayBuffer()),
+      mimeType,
+      filename: `reference-${index + 1}.${imageEditExtension(mimeType)}`,
+    };
+  }
+  throw new Error('xixiapi 参考图必须能转换为图片文件。');
+}
+
+async function generateOpenAIImageEdit(provider, input = {}, model, options = {}) {
+  const prompt = String(input.prompt || '').trim();
+  if (!prompt) {
+    return { ok: false, code: 'missing_prompt', providerId: provider.id, protocol: 'xixiapi', error: '请输入图片提示词。' };
+  }
+  const refs = [
+    ...(Array.isArray(input.assetImages) ? input.assetImages : []),
+    ...(Array.isArray(input.images || input.referenceImages || input.reference_images)
+      ? (input.images || input.referenceImages || input.reference_images)
+      : []),
+  ];
+  const fd = new FormData();
+  fd.append('model', model);
+  fd.append('prompt', prompt);
+  if (input.n != null) fd.append('n', String(Number(input.n) || 1));
+  if (input.size) fd.append('size', String(input.size));
+  if (input.quality) fd.append('quality', String(input.quality));
+  try {
+    for (let i = 0; i < refs.length; i += 1) {
+      const part = await imageEditFilePart(provider, refs[i], i, options);
+      if (part) fd.append('image', new Blob([part.bytes], { type: part.mimeType }), part.filename);
+    }
+  } catch (e) {
+    return { ok: false, code: 'invalid_reference', providerId: provider.id, protocol: 'xixiapi', error: e?.message || 'xixiapi 参考图处理失败。' };
+  }
+  const editProvider = xixiapiOpenAIProvider(provider, {
+    imageEditEndpoint: provider?.defaults?.imageEditEndpoint || provider?.defaults?.image_edit_endpoint || '/images/edits',
+  });
+  const url = openaiCompatible.providerEndpointUrl(editProvider, '/images/edits', ['imageEditEndpoint', 'image_edit_endpoint']);
+  try {
+    const res = await openaiCompatible.fetchWithTimeout(url, {
+      method: 'POST',
+      headers: uploadHeaders(provider),
+      body: fd,
+      timeoutMs: generationTimeoutMs(options.timeoutMs),
+      fetchImpl: options.fetchImpl,
+    });
+    const raw = await responseJson(res);
+    if (!res.ok) {
+      const message = xixiapiErrorMessage(raw);
+      return {
+        ok: false,
+        code: 'http_error',
+        providerId: provider.id,
+        protocol: 'xixiapi',
+        error: `xixiapi 图片参考生成失败：HTTP ${res.status}${message ? `，${message}` : ''}`,
+        raw,
+      };
+    }
+    const imageUrls = openaiCompatible.extractImageUrls(raw, cleanBaseUrl(provider?.baseUrl));
+    if (!imageUrls.length) {
+      return { ok: false, code: 'empty_image', providerId: provider.id, protocol: 'xixiapi', error: 'xixiapi 图片参考生成没有返回图片。', raw };
+    }
+    return { ok: true, kind: 'image', code: 'completed', providerId: provider.id, protocol: 'xixiapi', model, imageUrls, raw };
+  } catch (e) {
+    return {
+      ok: false,
+      code: e?.name === 'AbortError' ? 'timeout' : 'network_error',
+      providerId: provider.id,
+      protocol: 'xixiapi',
+      error: networkErrorMessage(e, 'xixiapi 图片参考生成失败。'),
+    };
+  }
+}
+
+async function generateImage(provider, input = {}, options = {}) {
+  const validation = validateProvider(provider);
+  if (!validation.ok) return { ...validation, providerId: provider?.id || '', protocol: 'xixiapi' };
+  let model;
+  try {
+    model = selectedModel(input.model || input.providerModel, provider.imageModels, provider?.defaults?.imageModel || 'gpt-image-1');
+  } catch (e) {
+    return { ok: false, code: 'invalid_model', providerId: provider.id, protocol: 'xixiapi', error: e.message };
+  }
+  if (isGeminiImageModel(model)) {
+    return generateGeminiImage(provider, input, model, options);
+  }
+  const refs = [
+    ...(Array.isArray(input.assetImages) ? input.assetImages : []),
+    ...(Array.isArray(input.images || input.referenceImages || input.reference_images)
+      ? (input.images || input.referenceImages || input.reference_images)
+      : []),
+  ].filter(Boolean);
+  if (refs.length) {
+    return generateOpenAIImageEdit(provider, input, model, options);
+  }
+  return openaiCompatible.generateImage(
+    xixiapiOpenAIProvider(provider, {
+      imageModel: model,
+      imageGenerationEndpoint: provider?.defaults?.imageGenerationEndpoint || provider?.defaults?.image_generation_endpoint || '/images/generations',
+    }),
+    input,
+    options,
+  );
 }
 
 function uploadHeaders(provider) {
@@ -138,9 +441,20 @@ function xixiapiErrorMessage(raw) {
     raw?.error?.message ||
     raw?.message ||
     raw?.detail ||
+    raw?.fail_reason ||
+    raw?.failReason ||
+    raw?.error_detail ||
+    raw?.errorDetail ||
+    raw?.data?.error?.message ||
+    raw?.data?.message ||
+    raw?.data?.fail_reason ||
+    raw?.data?.failReason ||
+    raw?.data?.error_detail ||
+    raw?.data?.errorDetail ||
     raw?.error ||
     '',
   ).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(success|succeeded|completed|done|finished)$/i.test(message)) return '';
   if (message) return message.slice(0, 300);
   return '';
 }
@@ -172,6 +486,30 @@ function isSeedance25Model(model) {
 
 function isSeedanceVideoModel(model) {
   return /seedance/i.test(String(model || ''));
+}
+
+function isNoResolutionSeedanceModel(model) {
+  const text = String(model || '');
+  return /seedance[-_.\s]*2[-_.\s]*0.*(?:900|svip)|满血|滿血/i.test(text);
+}
+
+function isSeedance20NineHundredModel(model) {
+  return /seedance[-_.\s]*2[-_.\s]*0.*900/i.test(String(model || ''));
+}
+
+function normalizedModelName(model) {
+  return String(model || '').trim().toLowerCase().replace(/[\s_]+/g, '-');
+}
+
+function isZhi168CleanVideoModel(model) {
+  const text = normalizedModelName(model);
+  return text.includes('seedance2.5-1080p')
+    || text.includes('seedance-2.5-1080p')
+    || text.includes('seedance2.0-1080p-15s')
+    || text.includes('seedance-2.0-1080p-15s')
+    || text.includes('seedance2.0-fast1080p-15s')
+    || text.includes('seedance-2.0-fast1080p-15s')
+    || text.includes('kling-o3-1080p-15s');
 }
 
 function isGrokVideoModel(model) {
@@ -206,13 +544,7 @@ function xixiapiVideoDuration(value) {
 function xixiapiRequestDuration(model, value) {
   let duration = xixiapiVideoDuration(value);
   if (duration === -1) duration = 5;
-  if (
-    !isSeedanceVideoModel(model)
-    &&
-    /seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(String(model || ''))
-  ) {
-    duration = Math.max(5, Math.min(15, duration));
-  }
+  if (isSeedance20NineHundredModel(model)) duration = 15;
   return duration;
 }
 
@@ -221,28 +553,6 @@ function xixiapiSizeFromRatio(value) {
   if (ratio === '9:16') return '720x1280';
   if (ratio === '1:1') return '1024x1024';
   return '1280x720';
-}
-
-function seedanceSubmitFallbackModel(provider, currentModel) {
-  const current = String(currentModel || '').trim();
-  const candidates = [];
-  const append = (value) => {
-    const model = String(value || '').trim();
-    if (!model || model === current || !isSeedanceVideoModel(model) || candidates.includes(model)) return;
-    candidates.push(model);
-  };
-  for (const model of Array.isArray(provider?.videoModels) ? provider.videoModels : []) append(model);
-  append(provider?.defaults?.videoModel);
-  return candidates.sort((a, b) => {
-    const score = (value) => {
-      const text = String(value || '').toLowerCase();
-      if (/720p.*8.*14|8.*14.*720p/.test(text)) return 0;
-      if (text.includes('720p')) return 1;
-      if (text.includes('2.5') || text.includes('2-5')) return 2;
-      return 3;
-    };
-    return score(a) - score(b);
-  })[0] || '';
 }
 
 function shouldRetrySeedanceSubmit(res, raw) {
@@ -261,6 +571,175 @@ async function responseJson(res) {
   } catch {
     return { message: text };
   }
+}
+
+function buildReferencePayloadLikeOriginal({
+  model,
+  prompt,
+  input = {},
+  providerParams = {},
+  duration,
+  imageUrls = [],
+  videoUrls = [],
+  audioUrls = [],
+  isSeedance25 = false,
+}) {
+  const body = {
+    model,
+    prompt,
+    seconds: String(duration),
+    duration: Number(duration),
+  };
+
+  const inputRatio = input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio;
+  if (inputRatio) body.aspect_ratio = String(inputRatio);
+
+  const resolution = isNoResolutionSeedanceModel(model)
+    ? ''
+    : String(input.resolution || providerParams.resolution || '').trim().toLowerCase();
+  if (resolution) body.resolution = resolution;
+
+  if (input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
+
+  const imageLimit = isSeedance25 ? 30 : 9;
+  if (imageUrls.length) {
+    const base64Images = imageUrls.filter((u) => /^data:image\//i.test(u)).slice(0, imageLimit);
+    const httpImages = imageUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, imageLimit);
+    const images = [...httpImages, ...base64Images].slice(0, imageLimit);
+    if (images.length) body.images = images;
+  }
+
+  const videoLimit = isSeedance25 ? 10 : 3;
+  if (!isSeedance20NineHundredModel(model) && videoUrls.length) {
+    const httpVideos = videoUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, videoLimit);
+    if (httpVideos.length) body.videos = httpVideos;
+  }
+
+  const audioLimit = isSeedance25 ? 10 : 3;
+  if (!isSeedance20NineHundredModel(model) && audioUrls.length) {
+    const httpAudios = audioUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, audioLimit);
+    if (httpAudios.length) body.audios = httpAudios;
+  }
+
+  const frameMode = String(providerParams.frameMode || input.frameMode || 'auto').trim().toLowerCase();
+  if (imageUrls.length > 0) {
+    if (frameMode === 'first') {
+      body.start_frame = imageUrls[0];
+    } else if (frameMode === 'firstlast' && imageUrls.length >= 2) {
+      body.start_frame = imageUrls[0];
+      body.end_frame = imageUrls[1];
+    }
+  }
+
+  return body;
+}
+
+function buildVideoSubmitBody({
+  model,
+  prompt,
+  input = {},
+  providerParams = {},
+  duration,
+  imageUrls = [],
+  videoUrls = [],
+  audioUrls = [],
+}) {
+  const isUnifiedSeedance = isSeedanceVideoModel(model);
+  const isCleanVideoPayload = isZhi168CleanVideoModel(model);
+  const useSimpleVideoPayload = isUnifiedSeedance || isCleanVideoPayload;
+  const isSeedance25 = isSeedance25Model(model) || isCleanVideoPayload;
+  const body = useSimpleVideoPayload ? { model, prompt } : {
+    group: seedanceModelGroup(model),
+    model,
+    prompt,
+  };
+
+  body.seconds = String(duration);
+  body.duration = useSimpleVideoPayload ? duration : String(duration);
+
+  const inputRatio = input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio;
+  if (isCleanVideoPayload) {
+    body.aspect_ratio = String(inputRatio || '16:9');
+  } else if (isUnifiedSeedance) {
+    body.size = String(input.size || providerParams.size || '').trim() || xixiapiSizeFromRatio(inputRatio);
+  } else if (inputRatio) {
+    body.aspect_ratio = String(inputRatio);
+  }
+
+  let resolution = String(input.resolution || providerParams.resolution || '').trim().toLowerCase();
+  if (isCleanVideoPayload && normalizedModelName(model).includes('1080p')) resolution = '1080p';
+  if (isNoResolutionSeedanceModel(model)) resolution = '';
+  if (isUnifiedSeedance && !isNoResolutionSeedanceModel(model) && !/^(480p|720p|1080p)$/i.test(resolution)) {
+    resolution = '720p';
+  }
+  if (resolution) body.resolution = resolution;
+
+  if (isGrokVideoModel(model) && !isCleanVideoPayload) {
+    const ratio = String(body.aspect_ratio || input.ratio || providerParams.ratio || '16:9');
+    const size = String(input.size || providerParams.size || '').trim()
+      || (ratio === '9:16' ? '720x1280' : ratio === '1:1' ? '1024x1024' : '1280x720');
+    body.size = size;
+    if (resolution) body.resolution_name = resolution;
+  }
+
+  if (!useSimpleVideoPayload && input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
+
+  const imageLimit = isSeedance25 ? 30 : 9;
+  if (imageUrls.length) {
+    const base64Images = imageUrls.filter((u) => /^data:image\//i.test(u)).slice(0, imageLimit);
+    const httpImages = imageUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, imageLimit);
+    if (useSimpleVideoPayload) {
+      const images = [...httpImages, ...base64Images].slice(0, imageLimit);
+      if (images.length) body.images = images;
+    } else {
+      if (base64Images.length) body.images_base64 = base64Images;
+      if (httpImages.length) body.image_urls = httpImages;
+      if (!base64Images.length && !httpImages.length) body.image_urls = imageUrls.slice(0, imageLimit);
+    }
+  }
+
+  const allowVideoAudioRefs = !isSeedance20NineHundredModel(model);
+  const videoLimit = isSeedance25 ? 10 : 3;
+  if (allowVideoAudioRefs && videoUrls.length) {
+    const httpVideos = videoUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, videoLimit);
+    const inlineVideos = videoUrls.filter((u) => /^data:video\//i.test(u)).slice(0, videoLimit);
+    if (isCleanVideoPayload) {
+      const videos = [...httpVideos, ...inlineVideos].slice(0, videoLimit);
+      if (videos.length) body.video_urls = videos;
+    } else if (isUnifiedSeedance) {
+      if (httpVideos.length) body.videos = httpVideos;
+    } else {
+      if (httpVideos.length) body.reference_videos = httpVideos;
+      if (inlineVideos.length) body.video_urls = inlineVideos;
+    }
+  }
+
+  const audioLimit = isSeedance25 ? 10 : 3;
+  if (allowVideoAudioRefs && audioUrls.length) {
+    const httpAudios = audioUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, audioLimit);
+    const inlineAudios = audioUrls.filter((u) => /^data:audio\//i.test(u)).slice(0, audioLimit);
+    if (isCleanVideoPayload) {
+      const audios = [...httpAudios, ...inlineAudios].slice(0, audioLimit);
+      if (audios.length) body.audio_urls = audios;
+    } else if (isUnifiedSeedance) {
+      if (httpAudios.length) body.audios = httpAudios;
+    } else {
+      if (httpAudios.length) body.audio_urls = httpAudios;
+      if (inlineAudios.length) body.audios_base64 = inlineAudios;
+    }
+  }
+
+  const frameMode = String(providerParams.frameMode || input.frameMode || 'auto').trim().toLowerCase();
+  if (!useSimpleVideoPayload && imageUrls.length > 0) {
+    if (frameMode === 'first') {
+      body.start_frame = imageUrls[0];
+    } else if (frameMode === 'firstlast' && imageUrls.length >= 2) {
+      body.start_frame = imageUrls[0];
+      body.end_frame = imageUrls[1];
+    }
+  }
+
+  return { body, isUnifiedSeedance, isSeedance25, useSimpleVideoPayload };
 }
 
 function xixiapiContentUrl(provider, taskId) {
@@ -290,13 +769,20 @@ async function extractVideoFromContentResponse(provider, taskId, options = {}) {
       redirect: 'follow',
     },
   );
-  if (!contentRes.ok) return null;
+  if (!contentRes.ok) {
+    await responseJson(contentRes);
+    return null;
+  }
 
   const contentType = String(
     typeof contentRes.headers?.get === 'function' ? contentRes.headers.get('content-type') : '',
   ).toLowerCase();
   if (contentType.includes('application/json') || contentType.includes('text/json')) {
     const raw = await responseJson(contentRes);
+    const status = extractStatus(raw);
+    if (FAILURE_STATUSES.has(status) || xixiapiErrorMessage(raw)) {
+      throw new Error(`xixiapi 视频 content 返回失败：${xixiapiErrorMessage(raw) || status}`);
+    }
     const videoUrl = extractResultUrl(raw, provider);
     if (videoUrl && !isProtectedContentUrl(videoUrl, provider, taskId)) {
       return { raw, videoUrls: [videoUrl] };
@@ -508,15 +994,16 @@ async function pollVideoTask(provider, taskId, options = {}) {
 
     const status = extractStatus(raw);
     if (SUCCESS_STATUSES.has(status)) {
-      const videoUrl = extractResultUrl(raw, provider);
-      if (videoUrl && !isProtectedContentUrl(videoUrl, provider, taskId)) return { raw, videoUrls: [videoUrl] };
-      // Try content download endpoint
+      // xixiapi 最稳的回填入口是 /v1/videos/{task_id}/content，优先用它保存本地资产。
       try {
         const contentResult = await extractVideoFromContentResponse(provider, taskId, options);
         if (contentResult?.videoUrls?.length) return contentResult;
-      } catch {
-        // content download failed, continue polling
+      } catch (e) {
+        const message = String(e?.message || '');
+        if (/失败|failed|failure|error|cancel/i.test(message)) throw e;
       }
+      const videoUrl = extractResultUrl(raw, provider);
+      if (videoUrl && !isProtectedContentUrl(videoUrl, provider, taskId)) return { raw, videoUrls: [videoUrl] };
       // If we still don't have a URL, throw
       if (i < maxPoll - 3) continue; // give a few more polls
       throw new Error('xixiapi 视频任务完成但未返回视频地址。');
@@ -524,7 +1011,7 @@ async function pollVideoTask(provider, taskId, options = {}) {
 
     if (FAILURE_STATUSES.has(status)) {
       const data = raw?.data && typeof raw.data === 'object' ? raw.data : raw;
-      throw new Error(data?.message || data?.error?.message || raw?.message || 'xixiapi 视频任务失败。');
+      throw new Error(xixiapiErrorMessage(data) || xixiapiErrorMessage(raw) || 'xixiapi 视频任务失败。');
     }
 
     // If not in any known status set and we have a result URL, treat as success
@@ -561,8 +1048,6 @@ async function createVideoTask(provider, input = {}, options = {}) {
     return { ok: false, code: 'invalid_model', providerId: provider.id, protocol: 'xixiapi', error: e.message };
   }
 
-  const isUnifiedSeedance = isSeedanceVideoModel(model);
-  const isSeedance25 = isUnifiedSeedance || isSeedance25Model(model);
   let imageUrls = [];
   let audioUrls = [];
   let videoUrls = [];
@@ -575,8 +1060,8 @@ async function createVideoTask(provider, input = {}, options = {}) {
         ? (input.images || input.referenceImages || input.reference_images)
         : []),
     ];
-    const videoInputs = isUnifiedSeedance ? [] : (input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || []);
-    const audioInputs = isUnifiedSeedance ? [] : (input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || []);
+    const videoInputs = input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || input.video_urls || [];
+    const audioInputs = input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || [];
 
     imageUrls = await resolveMediaItems(provider, imageInputs, 'image', uploadedReferenceUrls, uploadState, options);
     videoUrls = await resolveMediaItems(provider, videoInputs, 'video', uploadedReferenceUrls, uploadState, options);
@@ -588,77 +1073,18 @@ async function createVideoTask(provider, input = {}, options = {}) {
 
   const providerParams = input.providerParams && typeof input.providerParams === 'object' ? input.providerParams : {};
   const submitModel = model;
-  const body = isUnifiedSeedance ? { model: submitModel, prompt } : {
-    group: seedanceModelGroup(model),
-    model: submitModel,
-    prompt,
-  };
-
   const rawDuration = input.duration ?? providerParams.duration;
   const duration = xixiapiRequestDuration(model, rawDuration);
-  body.seconds = String(duration);
-  body.duration = isSeedance25 ? duration : String(duration);
-
-  const inputRatio = input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio;
-  if (isUnifiedSeedance) {
-    body.size = String(input.size || providerParams.size || '').trim() || xixiapiSizeFromRatio(inputRatio);
-  } else if (inputRatio) {
-    body.aspect_ratio = String(input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio);
-  }
-
-  let resolution = String(input.resolution || providerParams.resolution || '').trim().toLowerCase();
-  if (/seedance2\.0-900-2|seedance2\.0-svip-900-720p/i.test(model)) resolution = '720p';
-  if (isUnifiedSeedance && !/^(480p|720p)$/i.test(resolution)) resolution = '720p';
-  if (resolution) body.resolution = resolution;
-  if (isGrokVideoModel(model)) {
-    const ratio = String(body.aspect_ratio || input.ratio || providerParams.ratio || '16:9');
-    const size = String(input.size || providerParams.size || '').trim()
-      || (ratio === '9:16' ? '720x1280' : ratio === '1:1' ? '1024x1024' : '1280x720');
-    body.size = size;
-    if (resolution) body.resolution_name = resolution;
-  }
-
-  if (!isUnifiedSeedance && input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
-
-  const imageLimit = isSeedance25 ? 30 : 9;
-  if (imageUrls.length) {
-    const base64Images = imageUrls.filter((u) => /^data:image\//i.test(u)).slice(0, imageLimit);
-    const httpImages = imageUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, imageLimit);
-    if (isUnifiedSeedance) {
-      const images = [...httpImages, ...base64Images].slice(0, imageLimit);
-      if (images.length) body.images = images;
-    } else {
-      if (base64Images.length) body.images_base64 = base64Images;
-      if (httpImages.length) body.image_urls = httpImages;
-      if (!base64Images.length && !httpImages.length) body.image_urls = imageUrls.slice(0, imageLimit);
-    }
-  }
-
-  const videoLimit = isSeedance25 ? 10 : 3;
-  if (!isUnifiedSeedance && videoUrls.length) {
-    const httpVideos = videoUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, videoLimit);
-    const inlineVideos = videoUrls.filter((u) => /^data:video\//i.test(u)).slice(0, videoLimit);
-    if (httpVideos.length) body.reference_videos = httpVideos;
-    if (inlineVideos.length) body.video_urls = inlineVideos;
-  }
-
-  const audioLimit = isSeedance25 ? 10 : 3;
-  if (!isUnifiedSeedance && audioUrls.length) {
-    const httpAudios = audioUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, audioLimit);
-    const inlineAudios = audioUrls.filter((u) => /^data:audio\//i.test(u)).slice(0, audioLimit);
-    if (httpAudios.length) body.audio_urls = httpAudios;
-    if (inlineAudios.length) body.audios_base64 = inlineAudios;
-  }
-
-  const frameMode = String(providerParams.frameMode || input.frameMode || 'auto').trim().toLowerCase();
-  if (!isUnifiedSeedance && imageUrls.length > 0) {
-    if (frameMode === 'first') {
-      body.start_frame = imageUrls[0];
-    } else if (frameMode === 'firstlast' && imageUrls.length >= 2) {
-      body.start_frame = imageUrls[0];
-      body.end_frame = imageUrls[1];
-    }
-  }
+  const { body, isUnifiedSeedance, isSeedance25 } = buildVideoSubmitBody({
+    model: submitModel,
+    prompt,
+    input,
+    providerParams,
+    duration,
+    imageUrls,
+    videoUrls,
+    audioUrls,
+  });
 
   console.log('[xixiapi/video] group=%s model=%s image=%d video=%d audio=%d duration=%d',
     body.group, submitModel, imageUrls.length, videoUrls.length, audioUrls.length, duration);
@@ -674,23 +1100,6 @@ async function createVideoTask(provider, input = {}, options = {}) {
       fetchImpl: options.fetchImpl,
     });
     let raw = await responseJson(res);
-    if (!res.ok && isUnifiedSeedance && shouldRetrySeedanceSubmit(res, raw)) {
-      const fallbackModel = seedanceSubmitFallbackModel(provider, body.model);
-      if (fallbackModel) {
-        console.warn('[xixiapi/video] seedance submit rejected for model=%s, retrying with model=%s',
-          body.model, fallbackModel);
-        body.model = fallbackModel;
-        requestBody = JSON.stringify(body);
-        res = await openaiCompatible.fetchWithTimeout(createUrl, {
-          method: 'POST',
-          headers: bearerHeaders(provider),
-          body: requestBody,
-          timeoutMs: generationTimeoutMs(options.timeoutMs),
-          fetchImpl: options.fetchImpl,
-        });
-        raw = await responseJson(res);
-      }
-    }
     if (!res.ok) {
       const upstreamMessage = xixiapiErrorMessage(raw);
       const requestTooLarge = res.status === 413;
@@ -768,22 +1177,43 @@ async function queryVideoTask(provider, taskId, options = {}) {
     }
     const status = extractStatus(raw);
     if (SUCCESS_STATUSES.has(status)) {
+      let contentResult = null;
+      let contentError = '';
+      try {
+        contentResult = await extractVideoFromContentResponse(provider, id, options);
+      } catch (e) {
+        contentError = networkErrorMessage(e, '');
+      }
+      if (contentResult?.videoUrls?.length) {
+        return { ok: true, code: 'completed', providerId: provider.id, protocol: 'xixiapi', status: 'completed', taskId: id, raw: contentResult.raw || raw, videoUrls: contentResult.videoUrls };
+      }
       const videoUrl = extractResultUrl(raw, provider);
       if (videoUrl && !isProtectedContentUrl(videoUrl, provider, id)) {
         return { ok: true, code: 'completed', providerId: provider.id, protocol: 'xixiapi', status: 'completed', taskId: id, raw, videoUrls: [videoUrl] };
       }
-      const contentResult = await extractVideoFromContentResponse(provider, id, options);
-      if (contentResult?.videoUrls?.length) {
-        return { ok: true, code: 'completed', providerId: provider.id, protocol: 'xixiapi', status: 'completed', taskId: id, raw: contentResult.raw || raw, videoUrls: contentResult.videoUrls };
+      if (contentError) {
+        return { ok: false, code: 'content_error', providerId: provider.id, protocol: 'xixiapi', status: 'failed', taskId: id, error: contentError, raw };
       }
       return { ok: false, code: 'empty_video', providerId: provider.id, protocol: 'xixiapi', status: 'failed', taskId: id, error: 'xixiapi 视频任务完成但没有返回视频。', raw };
     }
     if (FAILURE_STATUSES.has(status)) {
       const data = raw?.data && typeof raw.data === 'object' ? raw.data : raw;
-      return { ok: false, code: 'task_failed', providerId: provider.id, protocol: 'xixiapi', status: 'failed', taskId: id, error: data?.message || data?.error?.message || raw?.message || 'xixiapi 视频任务失败。', raw };
+      return { ok: false, code: 'task_failed', providerId: provider.id, protocol: 'xixiapi', status: 'failed', taskId: id, error: xixiapiErrorMessage(data) || xixiapiErrorMessage(raw) || 'xixiapi 视频任务失败。', raw };
     }
     return { ok: true, code: 'processing', providerId: provider.id, protocol: 'xixiapi', status: status || 'processing', taskId: id, progress: raw?.progress || raw?.data?.progress || raw?.progress_text || raw?.data?.progress_text, raw, videoUrls: [] };
   } catch (e) {
+    const message = networkErrorMessage(e, 'xixiapi 视频任务查询失败。');
+    if (/content .*失败|content .*failed|content .*error|视频 content/i.test(message)) {
+      return {
+        ok: false,
+        code: 'content_error',
+        providerId: provider.id,
+        protocol: 'xixiapi',
+        status: 'failed',
+        taskId: id,
+        error: message,
+      };
+    }
     return {
       ok: false,
       code: e?.name === 'AbortError' ? 'timeout' : 'network_error',
@@ -791,7 +1221,7 @@ async function queryVideoTask(provider, taskId, options = {}) {
       protocol: 'xixiapi',
       status: 'processing',
       taskId: id,
-      error: networkErrorMessage(e, 'xixiapi 视频任务查询网络波动。'),
+      error: message,
     };
   }
 }
@@ -821,8 +1251,6 @@ async function generateVideo(provider, input = {}, options = {}) {
   }
 
   // Collect media references
-  const isUnifiedSeedance = isSeedanceVideoModel(model);
-  const isSeedance25 = isUnifiedSeedance || isSeedance25Model(model);
   let imageUrls = [];
   let audioUrls = [];
   let videoUrls = [];
@@ -835,8 +1263,8 @@ async function generateVideo(provider, input = {}, options = {}) {
         ? (input.images || input.referenceImages || input.reference_images)
         : []),
     ];
-    const videoInputs = isUnifiedSeedance ? [] : (input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || []);
-    const audioInputs = isUnifiedSeedance ? [] : (input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || []);
+    const videoInputs = input.videos || input.referenceVideos || input.reference_videos || input.videoUrls || input.video_urls || [];
+    const audioInputs = input.audios || input.referenceAudios || input.reference_audios || input.audioUrls || input.audio_urls || [];
 
     imageUrls = await resolveMediaItems(provider, imageInputs, 'image', uploadedReferenceUrls, uploadState, options);
     videoUrls = await resolveMediaItems(provider, videoInputs, 'video', uploadedReferenceUrls, uploadState, options);
@@ -848,84 +1276,18 @@ async function generateVideo(provider, input = {}, options = {}) {
 
   const providerParams = input.providerParams && typeof input.providerParams === 'object' ? input.providerParams : {};
 
-  // Build request body per xixiapi API spec
   const submitModel = model;
-  const body = isUnifiedSeedance ? { model: submitModel, prompt } : {
-    group: seedanceModelGroup(model),
+  const duration = xixiapiRequestDuration(model, input.duration ?? providerParams.duration);
+  const { body, isUnifiedSeedance, isSeedance25 } = buildVideoSubmitBody({
     model: submitModel,
     prompt,
-  };
-
-  const duration = xixiapiRequestDuration(model, input.duration ?? providerParams.duration);
-  // xixiapi's /v1/videos endpoint follows the OpenAI video schema here: seconds is a string.
-  // Sending a JSON number makes its Go request decoder fail before the task is created.
-  body.seconds = String(duration);
-  body.duration = isSeedance25 ? duration : String(duration);
-
-  const inputRatio = input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio;
-  if (isUnifiedSeedance) {
-    body.size = String(input.size || providerParams.size || '').trim() || xixiapiSizeFromRatio(inputRatio);
-  } else if (inputRatio) {
-    body.aspect_ratio = String(input.aspect_ratio || input.ratio || providerParams.aspect_ratio || providerParams.ratio);
-  }
-
-  let resolution = String(input.resolution || providerParams.resolution || '').trim().toLowerCase();
-  if (isUnifiedSeedance && !/^(480p|720p)$/i.test(resolution)) resolution = '720p';
-  if (resolution) body.resolution = resolution;
-  if (isGrokVideoModel(model)) {
-    const ratio = String(body.aspect_ratio || input.ratio || providerParams.ratio || '16:9');
-    const size = String(input.size || providerParams.size || '').trim()
-      || (ratio === '9:16' ? '720x1280' : ratio === '1:1' ? '1024x1024' : '1280x720');
-    body.size = size;
-    if (resolution) body.resolution_name = resolution;
-  }
-
-  if (!isUnifiedSeedance && input.seed != null && Number(input.seed) >= 0) body.seed = Number(input.seed);
-
-  // Reference images
-  const imageLimit = isSeedance25 ? 30 : 9;
-  if (imageUrls.length) {
-    const base64Images = imageUrls.filter((u) => /^data:image\//i.test(u)).slice(0, imageLimit);
-    const httpImages = imageUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, imageLimit);
-    if (isUnifiedSeedance) {
-      const images = [...httpImages, ...base64Images].slice(0, imageLimit);
-      if (images.length) body.images = images;
-    } else {
-      if (base64Images.length) body.images_base64 = base64Images;
-      if (httpImages.length) body.image_urls = httpImages;
-      // If neither fits the split, put all in image_urls (fallback)
-      if (!base64Images.length && !httpImages.length) body.image_urls = imageUrls.slice(0, imageLimit);
-    }
-  }
-
-  // Reference videos
-  const videoLimit = isSeedance25 ? 10 : 3;
-  if (!isUnifiedSeedance && videoUrls.length) {
-    const httpVideos = videoUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, videoLimit);
-    const inlineVideos = videoUrls.filter((u) => /^data:video\//i.test(u)).slice(0, videoLimit);
-    if (httpVideos.length) body.reference_videos = httpVideos;
-    if (inlineVideos.length) body.video_urls = inlineVideos;
-  }
-
-  // Reference audios
-  const audioLimit = isSeedance25 ? 10 : 3;
-  if (!isUnifiedSeedance && audioUrls.length) {
-    const httpAudios = audioUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, audioLimit);
-    const inlineAudios = audioUrls.filter((u) => /^data:audio\//i.test(u)).slice(0, audioLimit);
-    if (httpAudios.length) body.audio_urls = httpAudios;
-    if (inlineAudios.length) body.audios_base64 = inlineAudios;
-  }
-
-  // First/last frame handling
-  const frameMode = String(providerParams.frameMode || input.frameMode || 'auto').trim().toLowerCase();
-  if (!isUnifiedSeedance && imageUrls.length > 0) {
-    if (frameMode === 'first') {
-      body.start_frame = imageUrls[0];
-    } else if (frameMode === 'firstlast' && imageUrls.length >= 2) {
-      body.start_frame = imageUrls[0];
-      body.end_frame = imageUrls[1];
-    }
-  }
+    input,
+    providerParams,
+    duration,
+    imageUrls,
+    videoUrls,
+    audioUrls,
+  });
 
   console.log('[xixiapi/video] group=%s model=%s image=%d video=%d audio=%d duration=%d',
     body.group, submitModel, imageUrls.length, videoUrls.length, audioUrls.length, duration);
@@ -941,23 +1303,6 @@ async function generateVideo(provider, input = {}, options = {}) {
       fetchImpl: options.fetchImpl,
     });
     let raw = await responseJson(res);
-    if (!res.ok && isUnifiedSeedance && shouldRetrySeedanceSubmit(res, raw)) {
-      const fallbackModel = seedanceSubmitFallbackModel(provider, body.model);
-      if (fallbackModel) {
-        console.warn('[xixiapi/video] seedance submit rejected for model=%s, retrying with model=%s',
-          body.model, fallbackModel);
-        body.model = fallbackModel;
-        requestBody = JSON.stringify(body);
-        res = await openaiCompatible.fetchWithTimeout(createUrl, {
-          method: 'POST',
-          headers: bearerHeaders(provider),
-          body: requestBody,
-          timeoutMs: generationTimeoutMs(options.timeoutMs),
-          fetchImpl: options.fetchImpl,
-        });
-        raw = await responseJson(res);
-      }
-    }
     if (!res.ok) {
       const upstreamMessage = xixiapiErrorMessage(raw);
       const requestTooLarge = res.status === 413;
@@ -976,7 +1321,7 @@ async function generateVideo(provider, input = {}, options = {}) {
     const taskId = extractTaskId(raw);
     if (!taskId) {
       // Check if we got a direct result URL (sync response)
-      const directUrl = extractResultUrl(raw);
+      const directUrl = extractResultUrl(raw, provider);
       if (directUrl) {
         return {
           ok: true, kind: 'video', code: 'completed',
@@ -1083,6 +1428,7 @@ async function testProvider(provider, options = {}) {
 }
 
 module.exports = {
+  generateImage,
   generateVideo,
   createVideoTask,
   uploadReferenceFromSource,

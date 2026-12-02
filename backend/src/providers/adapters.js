@@ -4,6 +4,9 @@ const volcengine = require('./volcengine');
 const comfyui = require('./comfyui');
 const jimengCli = require('./jimengCli');
 const xixiapi = require('./xixiapi');
+const ctyun = require('./ctyun');
+const ecloud = require('./ecloud');
+const aistarslab = require('./aistarslab');
 
 const ADAPTERS = {
   'openai-compatible': openaiCompatible,
@@ -12,6 +15,9 @@ const ADAPTERS = {
   comfyui,
   'jimeng-cli': jimengCli,
   xixiapi,
+  ctyun,
+  ecloud,
+  aistarslab,
 };
 
 function getAdapterForProtocol(protocol) {

@@ -1,5 +1,9 @@
 import { Component, type ReactNode } from 'react';
 
+const CHUNK_RELOAD_KEY = 't8:chunk-reload-at';
+const CHUNK_RELOAD_COOLDOWN_MS = 60_000;
+let chunkReloadInProgress = false;
+
 /**
  * ErrorBoundary - 防御性错误边界
  *
@@ -21,12 +25,26 @@ interface State {
   info?: string;
 }
 
-const CHUNK_RELOAD_KEY = 't8:error-boundary:chunk-reload-at';
-const CHUNK_RELOAD_COOLDOWN_MS = 60_000;
-
 export function isChunkLoadError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error || '');
   return /failed to fetch dynamically imported module|loading chunk [\d-]+ failed|chunkloaderror|importing a module script failed|error loading dynamically imported module/i.test(message);
+}
+
+function reloadForStaleChunk(): boolean {
+  if (chunkReloadInProgress || typeof window === 'undefined') return false;
+
+  try {
+    const now = Date.now();
+    const lastReloadAt = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
+    if (now - lastReloadAt < CHUNK_RELOAD_COOLDOWN_MS) return false;
+
+    chunkReloadInProgress = true;
+    window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now));
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 class ErrorBoundary extends Component<Props, State> {
@@ -44,16 +62,11 @@ class ErrorBoundary extends Component<Props, State> {
     // eslint-disable-next-line no-console
     console.error('[ErrorBoundary] caught:', error, info?.componentStack);
     this.setState({ info: info?.componentStack || '' });
-    if (isChunkLoadError(error)) {
-      try {
-        const lastReloadAt = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
-        if (!Number.isFinite(lastReloadAt) || Date.now() - lastReloadAt > CHUNK_RELOAD_COOLDOWN_MS) {
-          window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
-          window.location.reload();
-        }
-      } catch {
-        // Storage can be unavailable in hardened browser contexts; the fallback remains usable.
-      }
+    const chunkLoadError = isChunkLoadError(error);
+    if (chunkLoadError && reloadForStaleChunk()) return;
+    if (chunkLoadError) {
+      // eslint-disable-next-line no-console
+      console.warn('[ErrorBoundary] 检测到 chunk 加载失败，请刷新页面加载新资源。');
     }
   }
 

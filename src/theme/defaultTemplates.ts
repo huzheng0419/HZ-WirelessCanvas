@@ -5,8 +5,18 @@ export const TECH_TEMPLATE_ID = 'tech-default';
 export const RH_TEMPLATE_ID = 'rh-style';
 export const FLUENT_TEMPLATE_ID = 'fluent-glass';
 export const ROMANTIC_COMIC_TEMPLATE_ID = 'romantic-comic';
+export const DO_U_LOVE_MI_TEMPLATE_ID = 'do-u-love-mi';
 export const NEUMORPHISM_TEMPLATE_ID = 'neumorphism-soft';
 export const rhHiddenThemeMusicUrl = 'https://example.com/rh-hidden-theme.mp3';
+
+// 需要在应用运行累计达到阈值后才解锁的内置主题(默认 10 分钟)。
+// 与 backend/config.js 的 GATED_THEME_IDS 保持一致。
+export const GATED_THEME_TEMPLATE_IDS: readonly string[] = [
+  DO_U_LOVE_MI_TEMPLATE_ID,
+];
+export function isGatedThemeTemplate(id: string): boolean {
+  return GATED_THEME_TEMPLATE_IDS.includes(id);
+}
 
 const techDark: ThemeTokens = {
   appBg: '#05050b',
@@ -278,6 +288,71 @@ const romanticComicDark: ThemeTokens = {
   selectionBorder: '#c83f6c',
 };
 
+const doULoveMiLight: ThemeTokens = {
+  ...romanticComicLight,
+  appBg: '#fff1bd',
+  canvasBg: '#fff3c8',
+  panelBg: 'rgba(255,248,220,0.96)',
+  panelBgElevated: 'rgba(255,253,242,0.96)',
+  panelBgMuted: 'rgba(255,177,46,0.18)',
+  nodeBg: 'rgba(255,253,242,0.98)',
+  nodeHeaderBg: 'rgba(255,189,72,0.28)',
+  textMain: '#24364b',
+  textMuted: '#5f4b38',
+  textDim: '#9b7450',
+  border: 'rgba(240,137,37,0.28)',
+  borderStrong: 'rgba(229,102,35,0.58)',
+  accent: '#ff9f1c',
+  accentHover: '#ffb84d',
+  accentText: '#2b1700',
+  secondary: '#ff8fb3',
+  warning: '#d97706',
+  danger: '#e7475e',
+  success: '#47a447',
+  shadowPanel: '0 16px 42px rgba(224,117,25,0.20), 0 1px 0 rgba(255,255,255,0.88) inset',
+  shadowButton: '0 9px 20px rgba(255,159,28,0.30)',
+  shadowStrong: '0 24px 64px rgba(224,117,25,0.30), 0 0 30px rgba(255,143,179,0.22)',
+  radiusPanel: '16px',
+  radiusButton: '9999px',
+  radiusNode: '14px',
+  gridDot: 'rgba(238,128,38,0.30)',
+  edge: '#d9829d',
+  edgeSelected: '#e56623',
+  selectionBg: 'rgba(255,159,28,0.18)',
+  selectionBorder: '#e56623',
+  portText: '#2563eb',
+  portImage: '#f59e0b',
+  portVideo: '#ff8fb3',
+  portAudio: '#78b84b',
+};
+
+const doULoveMiDark: ThemeTokens = {
+  ...doULoveMiLight,
+  appBg: '#ffe49a',
+  canvasBg: '#ffeeba',
+  panelBg: 'rgba(255,239,186,0.96)',
+  panelBgElevated: 'rgba(255,249,230,0.96)',
+  panelBgMuted: 'rgba(255,154,46,0.20)',
+  nodeBg: 'rgba(255,250,232,0.98)',
+  nodeHeaderBg: 'rgba(255,178,54,0.34)',
+  textMain: '#1c3148',
+  textMuted: '#59432e',
+  textDim: '#8b6442',
+  border: 'rgba(226,116,25,0.32)',
+  borderStrong: 'rgba(205,83,28,0.64)',
+  accent: '#ff9518',
+  accentHover: '#ffc05d',
+  secondary: '#ff86ae',
+  shadowPanel: '0 18px 46px rgba(199,89,20,0.22), 0 1px 0 rgba(255,255,255,0.80) inset',
+  shadowButton: '0 10px 22px rgba(255,149,24,0.34)',
+  shadowStrong: '0 26px 70px rgba(199,89,20,0.32), 0 0 32px rgba(255,134,174,0.24)',
+  gridDot: 'rgba(205,83,28,0.30)',
+  edge: '#ce7894',
+  edgeSelected: '#cd531c',
+  selectionBg: 'rgba(255,149,24,0.20)',
+  selectionBorder: '#cd531c',
+};
+
 const neumorphismLight: ThemeTokens = {
   appBg: '#e7edf3',
   canvasBg: '#e8eef4',
@@ -461,6 +536,33 @@ export const BUILT_IN_THEME_TEMPLATES: ThemeTemplate[] = [
   {
     schema: 't8-theme-template',
     version: THEME_TEMPLATE_VERSION,
+    id: DO_U_LOVE_MI_TEMPLATE_ID,
+    name: 'DO U LOVE 咪',
+    description: 'Cat-forward Romantic Comic sister theme with orange gingham, cream panels, trash-bag cat stickers, and playful pink-green accents.',
+    author: 'StyleKit / T8',
+    builtIn: true,
+    legacyStyle: 'tech',
+    visuals: {
+      style: 'do-u-love-mi',
+      intensity: 'strong',
+      iconPack: 'default',
+      canvasPattern: 'screentone',
+      nodeFrame: 'lace-panel',
+      headerMark: 'DO U LOVE 咪',
+    },
+    music: {
+      title: 'Orange Cat Pop',
+      preset: 'fluent-focus',
+      source: 'synth',
+      volume: 0.10,
+      bpm: 92,
+      copyrightNote: 'Soft built-in synth loop; replace with licensed audio URL if needed.',
+    },
+    modes: { dark: { tokens: doULoveMiDark }, light: { tokens: doULoveMiLight } },
+  },
+  {
+    schema: 't8-theme-template',
+    version: THEME_TEMPLATE_VERSION,
     id: NEUMORPHISM_TEMPLATE_ID,
     name: 'Neumorphism Soft',
     description: 'StyleKit-inspired soft UI with same-surface panels, convex and inset shadows, rounded controls, and calm blue-green accents.',
@@ -486,6 +588,14 @@ export const BUILT_IN_THEME_TEMPLATES: ThemeTemplate[] = [
     modes: { dark: { tokens: neumorphismDark }, light: { tokens: neumorphismLight } },
   },
 ];
+
+/**
+ * 返回"当前可见"的内置模板列表。门控主题只有在 isUnlocked 返回 true 时才出现,
+ * 否则调用 `isUnlocked` 判断(未解锁的 gated 主题被完全隐藏)。
+ */
+export function getVisibleBuiltInTemplates(isUnlocked: (id: string) => boolean): ThemeTemplate[] {
+  return BUILT_IN_THEME_TEMPLATES.filter((tpl) => !isGatedThemeTemplate(tpl.id) || isUnlocked(tpl.id));
+}
 
 export function resolveThemeTemplate(
   templateId?: string,

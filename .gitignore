@@ -21,6 +21,9 @@ yarn-error.log*
 # Build output
 dist
 dist-ssr
+# Previous build, parked by scripts/run-canvas.ps1 while vite writes the new dist\
+.dist-stage
+dist.old
 *.local
 
 # Local scratch files and temporary workspaces
@@ -109,6 +112,9 @@ node_modules
 data/
 !src/data/
 !src/data/**
+# Local incremental backups of data\ (scripts/backup-data.cjs). They contain full copies
+# of the canvases, so they must never be committed.
+backups/
 input/
 output/
 thumbnails/

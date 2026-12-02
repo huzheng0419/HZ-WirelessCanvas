@@ -3,13 +3,20 @@
  * 所有请求走 /api/proxy/* (后端会注入对应 Key 并转存结果)
  */
 import type { AdvancedProviderConfig } from '../types/canvas';
+import { CODEX_IMAGE_PROVIDER_ID, DOUBAO_IMAGE_PROVIDER_ID } from '../utils/advancedProviders.ts';
 
-async function readJsonResponse(r: Response): Promise<any> {
+async function readJsonResponse(r: Response, context?: { label: string; missingRouteMessage?: string }): Promise<any> {
   const text = await r.text();
-  if (!text.trim()) throw new Error(`HTTP ${r.status}: empty response`);
+  if (!text.trim()) throw new Error(context ? `${context.label}没有返回数据（HTTP ${r.status}）。` : `HTTP ${r.status}: empty response`);
   try {
     return JSON.parse(text);
   } catch {
+    if (context) {
+      if (context.missingRouteMessage && (r.status === 404 || (r.ok && /^\s*</.test(text)))) {
+        throw new Error(context.missingRouteMessage);
+      }
+      throw new Error(`${context.label}返回异常（HTTP ${r.status}），请检查画布后端后重试。`);
+    }
     throw new Error(`HTTP ${r.status}: invalid JSON response`);
   }
 }
@@ -26,7 +33,13 @@ export interface GenerateImageRequest {
   sizeLevel?: string;      // camelCase 兼容字段，后端仍以 image_size 为主
   image_size?: string;     // 1K / 2K / 4K (banana) 或像素串(GPT 也可透传)
   // 多张参考图(base64 dataURL 或 http(s):// URL)
-  images?: string[];
+  images?: Array<string | {
+    url: string;
+    source?: string;
+    xixiReferenceSource?: string;
+    role?: string;
+    mediaRole?: string;
+  }>;
   quality?: string;
   providerParams?: Record<string, any>;
   // 兼容旧参数:若传了 size(像素串)则优先用、image 单张也会并入 images
@@ -63,7 +76,13 @@ export interface GenerateExternalImageRequest {
   width?: number;
   height?: number;
   n?: number;
-  images?: string[];
+  images?: Array<string | {
+    url: string;
+    source?: string;
+    xixiReferenceSource?: string;
+    role?: string;
+    mediaRole?: string;
+  }>;
   videos?: string[];
   audios?: string[];
   negativePrompt?: string;
@@ -83,15 +102,20 @@ export interface GenerateExternalImageResult {
   provider?: any;
 }
 
-export async function generateExternalImage(req: GenerateExternalImageRequest): Promise<GenerateExternalImageResult> {
-  const r = await fetch('/api/proxy/external/image', {
+export async function generateExternalImage(req: GenerateExternalImageRequest, canvasId?: string | null): Promise<GenerateExternalImageResult> {
+  const cli = req.providerId === CODEX_IMAGE_PROVIDER_ID ? 'codex' : req.providerId === DOUBAO_IMAGE_PROVIDER_ID ? 'doubao' : '';
+  const label = cli ? `${cli === 'codex' ? 'Codex' : '豆包'} CLI 生图接口` : '生图接口';
+  const missingRouteMessage = cli ? `当前画布后端缺少${label}。请重启画布服务，再重新生成。` : undefined;
+  const endpoint = cli ? `/api/mcp/agent/cli/${cli}/image` : '/api/proxy/external/image';
+  const r = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(req),
+    body: JSON.stringify(cli === 'doubao' && canvasId ? { ...req, canvasId } : req),
   });
-  const data = await r.json();
-  if (!r.ok || !data.success) {
-    throw new Error(data?.error || `HTTP ${r.status}`);
+  const data = await readJsonResponse(r, { label, missingRouteMessage });
+  if (!r.ok || !data?.success) {
+    if (missingRouteMessage && (r.status === 404 || data?.code === 'cli_route_not_found')) throw new Error(missingRouteMessage);
+    throw new Error(data?.error || `${label}调用失败（HTTP ${r.status}）。`);
   }
   const payload = data.data || {};
   return {
@@ -126,6 +150,7 @@ export interface GenerateExternalVideoRequest {
 export interface GenerateExternalVideoResult {
   videoUrls: string[];
   remoteVideoUrls?: string[];
+  lastFrameUrl?: string;
   taskId?: string;
   raw?: any;
   provider?: any;
@@ -160,7 +185,39 @@ export async function uploadXixiReference(req: XixiReferenceUploadRequest): Prom
   return data.data;
 }
 
-export async function generateExternalVideo(req: GenerateExternalVideoRequest): Promise<GenerateExternalVideoResult> {
+export async function generateExternalVideo(req: GenerateExternalVideoRequest, options?: {
+  onSubmitted: (taskId: string) => void;
+  signal: AbortSignal;
+}): Promise<GenerateExternalVideoResult> {
+  if (options) {
+    const { signal, onSubmitted } = options;
+    signal.throwIfAborted();
+    const submitted = await submitExternalVideo(req);
+    signal.throwIfAborted();
+    if (submitted.videoUrls.length) return submitted;
+    if (!submitted.taskId) throw new Error('扩展平台没有返回任务号。');
+    onSubmitted(submitted.taskId);
+    const deadline = Date.now() + 45 * 60 * 1000;
+    while (Date.now() < deadline) {
+      signal.throwIfAborted();
+      const result = await queryExternalVideo({ taskId: submitted.taskId, providerId: req.providerId, signal });
+      signal.throwIfAborted();
+      if (result.videoUrls.length) return result;
+      if (result.status === 'failed' || result.code === 'task_failed') throw new Error(result.error || '视频生成失败。');
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(signal.reason);
+        };
+        const timer = setTimeout(() => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, 5000);
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+    throw new Error(`视频生成等待超时，任务号 ${submitted.taskId}`);
+  }
   const r = await fetch('/api/proxy/external/video', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -174,16 +231,17 @@ export async function generateExternalVideo(req: GenerateExternalVideoRequest): 
   return {
     videoUrls: Array.isArray(payload.videoUrls) ? payload.videoUrls : [],
     remoteVideoUrls: Array.isArray(payload.remoteVideoUrls) ? payload.remoteVideoUrls : undefined,
+    lastFrameUrl: typeof payload.lastFrameUrl === 'string' ? payload.lastFrameUrl : undefined,
     taskId: payload.taskId,
     raw: payload.raw,
     provider: payload.provider,
   };
 }
 
-export async function submitExternalVideo(req: GenerateExternalVideoRequest): Promise<GenerateExternalVideoResult> {
+export async function submitExternalVideo(req: GenerateExternalVideoRequest, submissionId?: string): Promise<GenerateExternalVideoResult> {
   const r = await fetch('/api/proxy/external/video/submit', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(submissionId ? { 'x-video-submission-id': submissionId } : {}) },
     body: JSON.stringify(req),
   });
   const data = await r.json();
@@ -194,6 +252,7 @@ export async function submitExternalVideo(req: GenerateExternalVideoRequest): Pr
   return {
     videoUrls: Array.isArray(payload.videoUrls) ? payload.videoUrls : [],
     remoteVideoUrls: Array.isArray(payload.remoteVideoUrls) ? payload.remoteVideoUrls : undefined,
+    lastFrameUrl: typeof payload.lastFrameUrl === 'string' ? payload.lastFrameUrl : undefined,
     taskId: payload.taskId,
     raw: payload.raw,
     provider: payload.provider,
@@ -204,11 +263,12 @@ export async function queryExternalVideo(params: {
   taskId: string;
   providerId?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<GenerateExternalVideoResult & { status?: string; progress?: string; error?: string; code?: string }> {
   const qs = new URLSearchParams({ taskId: params.taskId });
   if (params.providerId) qs.set('providerId', params.providerId);
   if (params.timeoutMs) qs.set('timeoutMs', String(params.timeoutMs));
-  const r = await fetch(`/api/proxy/external/video/query?${qs.toString()}`);
+  const r = await fetch(`/api/proxy/external/video/query?${qs.toString()}`, { signal: params.signal });
   const data = await r.json();
   if (!r.ok || !data.success) {
     throw new Error(data?.error || `HTTP ${r.status}`);
@@ -217,6 +277,7 @@ export async function queryExternalVideo(params: {
   return {
     videoUrls: Array.isArray(payload.videoUrls) ? payload.videoUrls : [],
     remoteVideoUrls: Array.isArray(payload.remoteVideoUrls) ? payload.remoteVideoUrls : undefined,
+    lastFrameUrl: typeof payload.lastFrameUrl === 'string' ? payload.lastFrameUrl : undefined,
     taskId: payload.taskId,
     raw: payload.raw,
     provider: payload.provider,
@@ -509,6 +570,7 @@ export interface LlmMessage {
 export interface GenerateLlmRequest {
   model: string;
   messages: LlmMessage[];
+  llmImageProfile?: 'cinematic-reference';
   temperature?: number;
   max_tokens?: number;
   top_p?: number;
@@ -536,6 +598,68 @@ export interface GenerateLlmResult {
   model: string;
 }
 
+const EMPTY_LLM_TEXT_ERROR = '模型未返回可显示文本。请检查模型名称、API 权限，或关闭 SSE 流式输出后重试。';
+
+function textFromLlmContent(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    return value.map((part) => textFromLlmContent(part)).filter(Boolean).join('\n');
+  }
+  if (value && typeof value === 'object') {
+    const part = value as Record<string, unknown>;
+    return textFromLlmContent(
+      part.text
+      ?? part.content
+      ?? part.value
+      ?? part.output_text
+      ?? part.reasoning_content
+      ?? part.parts,
+    );
+  }
+  return '';
+}
+
+function unwrapLlmPayload(value: unknown): Record<string, any> {
+  let data = value && typeof value === 'object' ? value as Record<string, any> : {};
+  for (let i = 0; i < 4; i += 1) {
+    const nested = data.data;
+    if (!nested || typeof nested !== 'object' || Array.isArray(nested)) break;
+    if (data.choices || data.output || data.output_text || data.content || data.text) break;
+    data = nested as Record<string, any>;
+  }
+  return data;
+}
+
+export function extractLlmText(raw: unknown): string {
+  const data = unwrapLlmPayload(raw);
+  const choice = Array.isArray(data.choices) ? data.choices[0] : undefined;
+  const candidates = [
+    choice?.message?.content,
+    choice?.message?.reasoning_content,
+    choice?.delta?.content,
+    choice?.delta?.reasoning_content,
+    choice?.text,
+    choice?.content,
+    data.output_text,
+    data.text,
+    data.content,
+    data.message?.content,
+    data.message?.reasoning_content,
+    data.result,
+    data.response,
+    data.answer,
+    data.candidates?.[0]?.content?.parts,
+    data.candidates?.[0]?.content,
+    data.output,
+  ];
+
+  for (const candidate of candidates) {
+    const text = textFromLlmContent(candidate).trim();
+    if (text) return text;
+  }
+  return '';
+}
+
 export async function generateLlm(req: GenerateLlmRequest): Promise<GenerateLlmResult> {
   const r = await fetch('/api/proxy/llm', {
     method: 'POST',
@@ -550,16 +674,15 @@ export async function generateLlm(req: GenerateLlmRequest): Promise<GenerateLlmR
   }
   // 后端 /llm 透传上游原始响应(OpenAI 格式)，需要从中提取 content
   const raw = data?.data || data;
-  const content = raw?.choices?.[0]?.message?.content
-    ?? raw?.choices?.[0]?.delta?.content
-    ?? raw?.content
-    ?? '';
+  const content = extractLlmText(raw);
   const imageUrls = Array.isArray(raw?.imageUrls) ? raw.imageUrls : undefined;
+  if (!content && !imageUrls?.length) throw new Error(EMPTY_LLM_TEXT_ERROR);
   return { content, imageUrls, raw, model: req.model };
 }
 
 export interface GenerateExternalLlmRequest extends Omit<GenerateLlmRequest, 'stream'> {
   providerId: string;
+  provider?: AdvancedProviderConfig;
   providerModel?: string;
   providerParams?: Record<string, any>;
 }
@@ -575,8 +698,9 @@ export async function generateExternalLlm(req: GenerateExternalLlmRequest): Prom
     throw new Error(data?.error || `HTTP ${r.status}`);
   }
   const payload = data.data || {};
+  const content = payload.text || payload.content || extractLlmText(payload.raw) || extractLlmText(payload);
   return {
-    content: payload.text || payload.content || '',
+    content,
     imageUrls: Array.isArray(payload.imageUrls) ? payload.imageUrls : undefined,
     raw: payload.raw,
     model: req.model,
@@ -629,18 +753,24 @@ export async function generateLlmStream(
       const line = raw.trim();
       if (!line.startsWith('data:')) continue;
       const data = line.slice(5).trim();
-      if (data === '[DONE]') return { content: assembled };
+      if (data === '[DONE]') {
+        if (!assembled.trim()) throw new Error(EMPTY_LLM_TEXT_ERROR);
+        return { content: assembled };
+      }
       try {
         const j = JSON.parse(data);
-        const delta = j?.choices?.[0]?.delta?.content;
-        if (typeof delta === 'string' && delta.length) {
-          assembled += delta;
-          opts.onDelta?.(delta);
+        const chunk = extractLlmText(j);
+        if (chunk) {
+          assembled += chunk;
+          opts.onDelta?.(chunk);
         }
       } catch {
         /* 心跳或不完整 JSON 忽略 */
       }
     }
+  }
+  if (!assembled.trim()) {
+    throw new Error(EMPTY_LLM_TEXT_ERROR);
   }
   return { content: assembled };
 }
@@ -656,10 +786,10 @@ export function fileToDataUrl(file: File): Promise<string> {
 }
 
 // 文件上传
-export async function uploadFile(file: File): Promise<{ url: string; filename: string }> {
+export async function uploadFile(file: File, signal?: AbortSignal): Promise<{ url: string; filename: string }> {
   const fd = new FormData();
   fd.append('file', file);
-  const r = await fetch('/api/files/upload', { method: 'POST', body: fd });
+  const r = await fetch('/api/files/upload', { method: 'POST', body: fd, signal });
   const data = await r.json();
   if (!r.ok || !data.success) {
     throw new Error(data?.error || `HTTP ${r.status}`);
@@ -832,7 +962,7 @@ export interface SeedanceSubmitRequest {
   /** 'doubao-seedance-2-0-260128' | 'doubao-seedance-2-0-fast-260128' */
   model: string;
   prompt: string;
-  /** 时长(秒) 4..15 */
+  /** 时长(秒)，Seedance 2.5 支持 4..30 */
   duration?: number;
   /** 比例 16:9|9:16|1:1|4:3|3:4|21:9|9:21|adaptive */
   ratio?: string;
@@ -861,6 +991,8 @@ export interface SeedanceSubmitRequest {
   videos?: string[];
   /** 参考音频 URL 多个 */
   audios?: string[];
+  /** Seedance 2.5 omni reference subtask. */
+  omni_reference_task_type?: 'auto' | 'edit' | 'extend';
 }
 
 export async function submitSeedance(req: SeedanceSubmitRequest): Promise<{ taskId: string }> {

@@ -1,5 +1,16 @@
-﻿import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject } from 'react';
-import AgentPanel, { type AgentCanvasCommand, type AgentCanvasCommandResult, type AgentCanvasSnapshot } from './AgentPanel';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject } from 'react';
+import { createPortal, flushSync } from 'react-dom';
+import AgentPanel, { type AgentCanvasCommand, type AgentCanvasCommandResult, type AgentCanvasMaterialOption, type AgentCanvasSnapshot } from './AgentPanel';
+import { confirmCanvasCommandSave, isCanvasWriteAction } from '../services/agentMcp';
+import { DOUBAO_SEEDREAM_55_IMAGE_SOURCE, SEEDREAM_55_IMAGE_SOURCE } from '../utils/advancedProviders';
+import { CanvasHttpError, deliverMcpCommandResult, postMcpCommandState } from '../services/canvasTransport';
+import { selectedCanvasNodeIds } from '../utils/canvasSelection';
+import { sameAutoOutputInputs } from '../utils/canvasAutoOutputInputs';
+import { normalizeAgentNodeData } from '../utils/agentNodeData';
+import { mergeCanvasDrafts, type CanvasMergeConflict, type CanvasMergeGraph, type CanvasMergeSide } from '../utils/canvasDraftMerge';
+import { collectAgentNodeMedia, type AgentCanvasImportRequest } from '../services/agentAttachments';
+import { normalizeCanvasMediaUrl } from '../utils/mediaUrls';
+import { normalizeCanvasViewport, readCanvasViewport, writeCanvasViewport, type CanvasViewport } from '../utils/canvasViewportStorage';
 import {
   ReactFlow,
   Background,
@@ -30,9 +41,10 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical,
   AlignHorizontalSpaceBetween, AlignStartHorizontal, AlignStartVertical,
   AlignVerticalSpaceBetween, Bot, Box, Brain, ChevronDown, ChevronRight,
-  CircleHelp, Grid3x3, Image as ImageIcon, LayoutGrid, Magnet, Map as MapIcon, X,
+  CircleHelp, Grid3x3, Image as ImageIcon, LayoutGrid, Magnet, Map as MapIcon, X, ChevronUp,
 } from 'lucide-react';
 import { useCanvasStore } from '../stores/canvas';
+import { ImageGenerationCanvasContext } from '../hooks/useImageGenerationCanvas';
 import { useThemeStore } from '../stores/theme';
 import { useShortcutStore } from '../stores/shortcuts';
 import { getTemplateMode, resolveThemeTemplate } from '../theme/defaultTemplates';
@@ -53,6 +65,7 @@ import {
   createUploadReplacementData,
   fileNameFromUrl,
   getMediaItemsFromData,
+  inferMediaKindFromFile,
   type MediaItem,
   type MediaKind,
 } from '../utils/mediaCollection';
@@ -78,16 +91,37 @@ import {
 import { createWorkflowResourceManifest } from '../utils/workflowResource';
 import {
   assignFreshNodeSerials,
-  findNodeBySerialId,
   getNodeSerialId,
   normalizeCanvasNodeSerials,
   parseNodeSerialInput,
 } from '../utils/nodeSerialIds';
+import {
+  STANDARD_CANVAS_NODE_HEIGHT,
+  STANDARD_CANVAS_NODE_WIDTH,
+  isLibtvSizedMediaNodeType,
+  isStandardizedCanvasNodeType,
+  resolveLibtvNodeSize,
+} from '../config/nodeSize';
+import { getNodeInputHandleIds, getNodeOutputHandleIds } from '../config/nodeHandleIds';
+import { normalizeEdgeHandles } from '../utils/edgeHandleRepair';
+import { resolveSelectionConnections } from '../utils/selectionConnections';
+import { stripEmbeddedBase64MediaFromNodes } from '../utils/base64MediaCleanup';
 import { formatShortcutList, matchesAnyShortcut } from '../utils/keyboardShortcuts';
 import { applyNodeAlignment, type NodeAlignAction } from '../utils/nodeAlign';
-import { markBoxSelectionEnd, markBoxSelectionStart } from '../utils/selectionIntent';
+import { markBoxSelectionEnd, markBoxSelectionStart, markPromptContextMenuSelection } from '../utils/selectionIntent';
 import { sanitizeCanvasGraph } from '../utils/canvasGraph';
 import { repairPlaceholderNodeData } from '../utils/nodeLabels';
+import { applyCanvasTidyLayout, tidyCanvasNodes } from '../utils/canvasTidyLayout';
+import {
+  buildAgentReferenceItems,
+  buildAgentReferencePrompt,
+  buildAgentReferenceMentions,
+  collectAgentReferenceUrls,
+  isAgentReferenceImageNodeType,
+} from '../utils/agentReferenceMaterials';
+import { findMentionTokenIndex, hasMentionToken } from '../utils/mentionTokens';
+import { initializeNodePreferences } from '../utils/nodeSourceMemory';
+import { fuzzyMatch } from '../utils/pinyinMatch';
 import {
   collectMaterialSetBucketsFromData,
   isMaterialSetKind,
@@ -107,7 +141,7 @@ import MaterialDragOverlay from './MaterialDragOverlay';
 import ThemeMusicToggle from './ThemeMusicToggle';
 import SendMaterialsModal from './SendMaterialsModal';
 import { useCanvasHistory } from '../hooks/useCanvasHistory';
-import type { CanvasTemplate } from '../config/canvasTemplates';
+import { CANVAS_TEMPLATES, type CanvasTemplate } from '../config/canvasTemplates';
 import PlaceholderNode from './nodes/PlaceholderNode';
 import SelectionConnectorNode, { SEL_CONNECTOR_ID } from './nodes/SelectionConnectorNode';
 import ErrorBoundary from './ErrorBoundary';
@@ -129,9 +163,10 @@ import {
 
 const CONNECTION_PICKER_NODE_TYPES: NodeType[] = [
   'image-v4',
-  'video',
   'seedance',
   'seedance-2-5',
+  'cd-video',
+  'video-gen',
   'relay',
   'output',
   'material-set',
@@ -153,7 +188,7 @@ const CONNECTION_PICKER_NODE_TYPE_ORDER = new Map<NodeType, number>(
 );
 
 const COMPACT_NODE_COUNT_THRESHOLD = 64;
-const COMPACT_NODE_ZOOM_THRESHOLD = 0.34822022531845165;
+const COMPACT_NODE_ZOOM_THRESHOLD = 0.1;
 
 function compactNodeLabel(data: any, displayName: string): string {
   const value = data?.label || data?.title || data?.name || data?.modelLabel || displayName.replace(/Node$/, '');
@@ -169,6 +204,10 @@ function CompactCanvasNode({ props, displayName }: { props: any; displayName: st
   const label = compactNodeLabel(data, displayName);
   const accent = outputs[0] ? PORT_COLOR[outputs[0]] : 'var(--t8-accent, #38bdf8)';
   const icon = status === 'generating' || status === 'running' ? 'RUN' : outputs[0] ? PORT_LABEL[outputs[0]] : 'NODE';
+  // 紧凑节点必须沿用真实节点定义的 Handle id，否则“带 id 的边”（如 image-v4
+  // source "image"、frame-pair "first"/"last"）在紧凑模式下找不到 Handle 而不被绘制。
+  const inputHandleIds = getNodeInputHandleIds(type);
+  const outputHandleIds = getNodeOutputHandleIds(type);
   const compactStyle: CSSProperties = {
     width: 168,
     minHeight: 74,
@@ -182,8 +221,32 @@ function CompactCanvasNode({ props, displayName }: { props: any; displayName: st
   };
   return (
     <div className="t8-compact-node" style={compactStyle} title="低缩放轻量渲染，放大或选中后显示完整节点">
-      {inputs.length > 0 && <Handle type="target" position={Position.Left} style={{ background: PORT_COLOR[inputs[0]] || accent }} />}
-      {outputs.length > 0 && <Handle type="source" position={Position.Right} style={{ background: accent }} />}
+      {inputs.length > 0 && inputHandleIds.map((hid, i) => (
+        <Handle
+          key={`t-${hid ?? i}`}
+          type="target"
+          position={Position.Left}
+          id={hid ?? undefined}
+          style={{
+            background: PORT_COLOR[inputs[0]] || accent,
+            top: `${50 + (i - (inputHandleIds.length - 1) / 2) * 20}%`,
+            transform: 'translateY(-50%)',
+          }}
+        />
+      ))}
+      {outputs.length > 0 && outputHandleIds.map((hid, i) => (
+        <Handle
+          key={`s-${hid ?? i}`}
+          type="source"
+          position={Position.Right}
+          id={hid ?? undefined}
+          style={{
+            background: accent,
+            top: `${50 + (i - (outputHandleIds.length - 1) / 2) * 20}%`,
+            transform: 'translateY(-50%)',
+          }}
+        />
+      ))}
       <div className="flex items-center gap-2">
         <div
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[9px] font-bold"
@@ -203,6 +266,36 @@ function CompactCanvasNode({ props, displayName }: { props: any; displayName: st
   );
 }
 
+function CanvasNodeLoading({ type, width, height }: any) {
+  const size = isStandardizedCanvasNodeType(type)
+    ? { w: STANDARD_CANVAS_NODE_WIDTH, h: STANDARD_CANVAS_NODE_HEIGHT }
+    : defaultSizeOf(type);
+  return (
+    <div
+      data-node-loading
+      aria-busy="true"
+      aria-label="正在加载节点"
+      style={{
+        position: 'relative',
+        width: width > 0 ? width : size.w,
+        height: height > 0 ? height : size.h,
+        boxSizing: 'border-box',
+        borderRadius: 12,
+        border: '1px solid var(--t8-border, rgba(255,255,255,.16))',
+        background: 'var(--t8-bg-node, #111827)',
+        pointerEvents: 'none',
+      }}
+    >
+      {getNodeInputHandleIds(type).map((id, index) => (
+        <Handle key={`target-${id ?? index}`} type="target" position={Position.Left} id={id ?? undefined} style={{ opacity: 0 }} />
+      ))}
+      {getNodeOutputHandleIds(type).map((id, index) => (
+        <Handle key={`source-${id ?? index}`} type="source" position={Position.Right} id={id ?? undefined} style={{ opacity: 0 }} />
+      ))}
+    </div>
+  );
+}
+
 function lazyCanvasNode(load: () => Promise<any>, displayName: string): ComponentType<any> {
 
   const LazyNode = lazy(load);
@@ -210,10 +303,14 @@ function lazyCanvasNode(load: () => Promise<any>, displayName: string): Componen
     const zoom = useStore(useCallback((state: any) => state.transform?.[2] ?? 1, []));
     const nodeCount = useStore(useCallback((state: any) => state.nodes?.length ?? 0, []));
     const edgeCount = useStore(useCallback((state: any) => state.edges?.length ?? 0, []));
+    const manuallyCollapsed = Boolean(props?.data?.collapsed);
     const compact =
-      !props?.selected &&
-      zoom <= COMPACT_NODE_ZOOM_THRESHOLD &&
-      (nodeCount >= COMPACT_NODE_COUNT_THRESHOLD || edgeCount >= EDGE_MOTION_HEAVY_EDGE_COUNT);
+      manuallyCollapsed ||
+      (
+        !props?.selected &&
+        zoom <= COMPACT_NODE_ZOOM_THRESHOLD &&
+        (nodeCount >= COMPACT_NODE_COUNT_THRESHOLD || edgeCount >= EDGE_MOTION_HEAVY_EDGE_COUNT)
+      );
     if (compact) return <CompactCanvasNode props={props} displayName={displayName} />;
     return (
       <ErrorBoundary
@@ -221,7 +318,7 @@ function lazyCanvasNode(load: () => Promise<any>, displayName: string): Componen
         fallbackTitle={`${displayName} 节点渲染失败`}
         resetKey={props?.id}
       >
-        <Suspense fallback={<PlaceholderNode {...props} />}>
+        <Suspense fallback={<CanvasNodeLoading {...props} />}>
           <LazyNode {...props} />
         </Suspense>
       </ErrorBoundary>
@@ -234,7 +331,6 @@ function lazyCanvasNode(load: () => Promise<any>, displayName: string): Componen
 const TextNode = lazyCanvasNode(() => import('./nodes/TextNode'), 'TextNode');
 const TextNodeV2 = lazyCanvasNode(() => import('./nodes/TextNodeV2'), 'TextNodeV2');
 const ImageNode = lazyCanvasNode(() => import('./nodes/ImageNode'), 'ImageNode');
-const ImageV3Node = lazyCanvasNode(() => import('./nodes/ImageV3Node'), 'ImageV3Node');
 const ImageV4Node = lazyCanvasNode(() => import('./nodes/ImageV4Node'), 'ImageV4Node');
 const RhAngleCtrlNode = lazyCanvasNode(() => import('./nodes/RhAngleCtrlNode'), 'RhAngleCtrlNode');
 const RhAngleCtrlV2Node = lazyCanvasNode(() => import('./nodes/RhAngleCtrlV2Node'), 'RhAngleCtrlV2Node');
@@ -269,6 +365,7 @@ const BpNode = lazyCanvasNode(() => import('./nodes/BpNode'), 'BpNode');
 const RelayNode = lazyCanvasNode(() => import('./nodes/RelayNode'), 'RelayNode');
 const RemoveAiWatermarkNode = lazyCanvasNode(() => import('./nodes/RemoveAiWatermarkNode'), 'RemoveAiWatermarkNode');
 const VideoOutputNode = lazyCanvasNode(() => import('./nodes/VideoOutputNode'), 'VideoOutputNode');
+const VideoEditNode = lazyCanvasNode(() => import('./nodes/VideoEditNode'), 'VideoEditNode');
 const PortraitMetadataNode = lazyCanvasNode(() => import('./nodes/PortraitMetadataNode'), 'PortraitMetadataNode');
 const StoryboardGridNode = lazyCanvasNode(() => import('./nodes/StoryboardGridNode'), 'StoryboardGridNode');
 const PresetImageNode = lazyCanvasNode(() => import('./nodes/PresetImageNode'), 'PresetImageNode');
@@ -293,7 +390,6 @@ const SPECIFIC_NODES: Record<string, any> = {
   text: TextNode,
   'text-v2': TextNodeV2,
   image: ImageNode,
-  'image-v3': ImageV3Node,
   'image-v4': ImageV4Node,
   'rh-angle-ctrl': RhAngleCtrlNode,
   'rh-angle-ctrl-v2': RhAngleCtrlV2Node,
@@ -304,6 +400,8 @@ const SPECIFIC_NODES: Record<string, any> = {
   video: VideoNode,
   seedance: SeedanceNode,
   'seedance-2-5': SeedanceNode,
+  'cd-video': SeedanceNode,
+  'video-gen': SeedanceNode,
   audio: AudioNode,
   llm: LLMNode,
   'llm-director': LLMNode,
@@ -348,6 +446,7 @@ const SPECIFIC_NODES: Record<string, any> = {
   relay: RelayNode,
   'remove-ai-watermark': RemoveAiWatermarkNode,
   'video-output': VideoOutputNode,
+  'video-edit': VideoEditNode,
   // Toolbox (5)
   cinematic: ToolboxParamNode,
   'video-motion': ToolboxParamNode,
@@ -362,9 +461,7 @@ const SPECIFIC_NODES: Record<string, any> = {
   output: OutputNode,
 };
 
-const LEGACY_PLACEHOLDER_NODE_TYPES = [
-  'video-edit',
-];
+const LEGACY_PLACEHOLDER_NODE_TYPES: string[] = [];
 
 const NODE_SERIAL_ANCHOR_LEFT = '--t8-node-serial-anchor-left';
 const NODE_SERIAL_ANCHOR_TOP = '--t8-node-serial-anchor-top';
@@ -398,6 +495,23 @@ function isVisibleCanvasNode(node: Node | null | undefined): boolean {
   if (computed.display === 'none' || computed.visibility === 'hidden') return false;
   const bounds = findNodeVisualBoundsTarget(element).getBoundingClientRect();
   return bounds.width > 0.5 && bounds.height > 0.5;
+}
+
+function stripTransientCanvasNodeState(node: Node): Node {
+  const raw = node as Node & { selected?: boolean; dragging?: boolean; resizing?: boolean };
+  if (raw.selected === undefined && raw.dragging === undefined && raw.resizing === undefined) return node;
+  const { selected: _selected, dragging: _dragging, resizing: _resizing, ...rest } = raw;
+  return rest as Node;
+}
+
+function toDurableCanvasNodes(nodes: Node[]) {
+  let changed = false;
+  const next = nodes.map((node) => {
+    const durable = stripTransientCanvasNodeState(node);
+    if (durable !== node) changed = true;
+    return durable;
+  });
+  return changed ? next : nodes;
 }
 
 function findNodeSerialAnchorTarget(badgeEl: HTMLElement): HTMLElement | null {
@@ -497,12 +611,21 @@ function NodeSerialBadge({ data }: { data: unknown }) {
 }
 
 function withNodeSerialBadge(Component: ComponentType<any>): ComponentType<any> {
-  const WrappedNode = (props: any) => (
-    <>
-      <Component {...props} />
-      <NodeSerialBadge data={props?.data} />
-    </>
-  );
+  const WrappedNode = (props: any) => {
+    const content = <Component {...props} />;
+    return (
+      <>
+        {isStandardizedCanvasNodeType(props?.type) ? (
+          <div className="t8-standard-node-frame" data-standard-node-type={props?.type}>
+            <div className="t8-standard-node-content">{content}</div>
+          </div>
+        ) : (
+          content
+        )}
+        <NodeSerialBadge data={props?.data} />
+      </>
+    );
+  };
   WrappedNode.displayName = `NodeSerialBadge(${Component.displayName || Component.name || 'Node'})`;
   return WrappedNode;
 }
@@ -518,26 +641,26 @@ const INITIAL_DATA: Record<string, Record<string, any>> = {
     modelCode: 'gemini-3.5-flash',
     modelLabel: '[text]',
   },
-  image: { model: 'gpt-image-2', aspectRatio: '1:1', sizeLevel: '1K', referenceImages: [] },
-  'image-v3': {
-    label: '[text]',
+  image: {
     model: 'gpt-image-2',
-    apiModel: 'gpt-image-2',
     aspectRatio: '1:1',
-    sizeLevel: '2K',
+    sizeLevel: '1K',
     referenceImages: [],
-    prompt: '',
-    status: 'idle',
-    imageV3CompactWidthV1: true,
+    providerSource: 'aistarslab',
+    providerId: 'aistarslab',
+    providerModel: '',
   },
   'image-v4': {
     label: '[text]',
     imageV4Mode: 'text-image',
+    imageV4ProviderId: 'aistarslab',
+    providerSource: 'aistarslab',
+    providerModel: '',
     model: 'gpt-image-2',
     apiModel: 'gpt-image-2',
-    aspectRatio: '1:1',
+    aspectRatio: 'Auto',
     sizeLevel: '2K',
-    quality: 'auto',
+    quality: 'medium',
     imageCount: 1,
     referenceImages: [],
     prompt: '',
@@ -598,9 +721,9 @@ const INITIAL_DATA: Record<string, Record<string, any>> = {
   edit: { mode: 'edit', model: 'gpt-image-2', aspectRatio: '1:1', sizeLevel: '1K', referenceImages: [] },
   seedance: {
     model: 'doubao-seedance-2-0-260128',
-    providerSource: 'volcengine',
-    providerId: 'volcengine',
-    providerModel: 'doubao-seedance-2-0-260128',
+    providerSource: 'aistarslab',
+    providerId: 'aistarslab',
+    providerModel: '',
     duration: 5,
     ratio: '16:9',
     resolution: '480p',
@@ -616,12 +739,50 @@ const INITIAL_DATA: Record<string, Record<string, any>> = {
   'seedance-2-5': {
     seedanceVersion: '2.5',
     model: 'doubao-seedance-2-5-260628',
-    providerSource: 'volcengine',
-    providerId: 'volcengine',
-    providerModel: 'doubao-seedance-2-5-260628',
-    duration: 4,
+    providerSource: 'aistarslab',
+    providerId: 'aistarslab',
+    providerModel: '',
+    duration: -1,
+    ratio: 'adaptive',
+    resolution: '720p',
+    outputFormat: 'mp4',
+    generateAudio: true,
+    returnLastFrame: false,
+    watermark: false,
+    webSearch: true,
+    seed: -1,
+    maxPoll: 360,
+    pollInt: 10,
+    frameMode: 'multiframe',
+  },
+  'cd-video': {
+    seedanceVersion: 'ctyun',
+    model: 'cdance2.0-0813',
+    providerSource: 'aistarslab',
+    providerId: 'aistarslab',
+    providerModel: '',
+    duration: 5,
     ratio: '16:9',
     resolution: '720p',
+    generateAudio: true,
+    returnLastFrame: false,
+    watermark: false,
+    webSearch: false,
+    seed: -1,
+    maxPoll: 360,
+    pollInt: 10,
+    frameMode: 'multiframe',
+  },
+  'video-gen': {
+    label: '视频生成',
+    seedanceVersion: '2.0',
+    model: 'doubao-seedance-2-0-260128',
+    providerSource: 'aistarslab',
+    providerId: 'aistarslab',
+    providerModel: '',
+    duration: 5,
+    ratio: '16:9',
+    resolution: '480p',
     outputFormat: 'mp4',
     generateAudio: true,
     returnLastFrame: false,
@@ -995,10 +1156,30 @@ function normalizeNewNodeData(type: NodeType, data: Record<string, any>): Record
   return repairPlaceholderNodeData(type, data);
 }
 
+function normalizeAgentNodeType(value: unknown): NodeType | null {
+  const raw = String(value || '').trim();
+  const lower = raw.toLowerCase();
+  // Text nodes remain available to workflows and MCP even when hidden from the palette.
+  if (lower === 'text' || raw === '文本') return 'text';
+  if (lower === 'text-v2') return 'text-v2';
+  const aliases: Record<string, NodeType> = {
+    imagev4: 'image-v4',
+    image_v4: 'image-v4',
+    '图片v4': 'image-v4',
+    '图像v4': 'image-v4',
+    '图片 v4': 'image-v4',
+    '图像 v4': 'image-v4',
+    文生图: 'image-v4',
+  };
+  if (aliases[lower]) return aliases[lower];
+  const match = NODE_REGISTRY.find((item) => item.type === raw || item.label === raw || item.type.toLowerCase() === lower || item.label.toLowerCase() === lower);
+  return match ? match.type : null;
+}
+
 const EXECUTABLE_NODE_TYPES_EXACT = new Set<string>([
-  'text-v2', 'image', 'image-v3', 'image-v4', 'rh-angle-ctrl', 'rh-angle-ctrl-v2', 'ecommerce-creative', 'video-remove-subtitles', 'video-remove-watermark', 'edit',
+  'text-v2', 'image', 'image-v4', 'rh-angle-ctrl', 'rh-angle-ctrl-v2', 'ecommerce-creative', 'video-remove-subtitles', 'video-remove-watermark', 'edit',
   'multi-angle-3d', 'panorama-720', 'penguin-portrait',
-  'video', 'seedance', 'seedance-2-5', 'audio', 'llm', 'runninghub', 'runninghub-wallet',
+  'video', 'seedance', 'seedance-2-5', 'cd-video', 'video-gen', 'audio', 'llm', 'runninghub', 'runninghub-wallet',
   'seedance-script-director-agent',
   'rh-tools', 'rh-toolbox',
   'resize', 'upscale', 'grid-crop', 'grid-editor', 'remove-bg', 'combine', 'image-compare', 'drawing-board',
@@ -1068,24 +1249,6 @@ const SNAP_GRID: [number, number] = [20, 20];
 const EDGE_MOTION_HEAVY_EDGE_COUNT = 36;
 const DECORATIVE_EDGE_MOTION_LIMIT = 36;
 
-function countActiveThemeEdges(state: any) {
-  const edges = Array.isArray(state?.edges) ? state.edges : [];
-  const selectedNodeIds = new Set<string>();
-  if (state?.nodeLookup?.forEach) {
-    state.nodeLookup.forEach((node: any, nodeId: string) => {
-      if (node?.selected) selectedNodeIds.add(nodeId || node.id);
-    });
-  }
-  if (Array.isArray(state?.nodes)) {
-    for (const node of state.nodes) {
-      if (node?.selected) selectedNodeIds.add(node.id);
-    }
-  }
-  return edges.reduce((count: number, edge: any) => {
-    if (!edge) return count;
-    return count + (edge.selected || selectedNodeIds.has(edge.source) || selectedNodeIds.has(edge.target) ? 1 : 0);
-  }, 0);
-}
 const EDGE_MOTION_RELEASE_DELAY_MS = 160;
 const ALIGN_THRESHOLD = 6;
 const ALIGN_SEARCH_RADIUS = 400;
@@ -1248,8 +1411,7 @@ function materialNodesFromSpecs(
     },
     selected: true,
     data: {
-      ...(INITIAL_DATA[spec.type] || {}),
-      ...spec.data,
+      ...initializeNodePreferences(spec.type, INITIAL_DATA[spec.type] || {}, spec.data),
       sentFromMaterialBridge: true,
       sendBridgeSignature: bridge?.signature || '',
       sendBridgeMode: bridge?.mode,
@@ -1392,6 +1554,12 @@ function isInternalCanvasNode(node: Node | null | undefined): boolean {
   );
 }
 
+function getSelectedConnectionSourceIds(nodes: Node[]): string[] {
+  return nodes
+    .filter((node) => node.selected && node.type !== 'groupBox' && !isInternalCanvasNode(node) && isVisibleCanvasNode(node))
+    .map((node) => node.id);
+}
+
 function findNearestNavigableNode(nodes: Node[], center: { x: number; y: number }): Node | null {
   const valid = (node: Node, includeGroups: boolean) => {
     if (isInternalCanvasNode(node)) return false;
@@ -1437,27 +1605,33 @@ const edgeTypes = {
   deletable: DeletableEdge,
 };
 
-const IMAGE_V3_FIXED_WIDTH = 370;
-const IMAGE_V3_FIXED_HEIGHT = 500;
-
-function normalizeImageV3NodeSize(node: Node): Node {
-  if (node.type !== 'image-v3') return node;
+function normalizeStandardNodeSize(node: Node): Node {
+  if (!isStandardizedCanvasNodeType(node.type)) return node;
+  const libtvSized = isLibtvSizedMediaNodeType(node.type);
+  const { width, height } = libtvSized
+    ? resolveLibtvNodeSize(node.data)
+    : { width: STANDARD_CANVAS_NODE_WIDTH, height: STANDARD_CANVAS_NODE_HEIGHT };
   const measured = (node as any).measured;
-  const style = { ...(node.style || {}), width: IMAGE_V3_FIXED_WIDTH, height: IMAGE_V3_FIXED_HEIGHT };
+  const style: Record<string, any> = { ...(node.style || {}), width, height };
+  if (libtvSized) {
+    style['--t8-libtv-media-node-width'] = `${width}px`;
+    style['--t8-libtv-media-node-height'] = `${height}px`;
+  }
   const alreadyFixed =
-    node.width === IMAGE_V3_FIXED_WIDTH &&
-    node.height === IMAGE_V3_FIXED_HEIGHT &&
-    (node.style as any)?.width === IMAGE_V3_FIXED_WIDTH &&
-    (node.style as any)?.height === IMAGE_V3_FIXED_HEIGHT &&
-    (!measured || (measured.width === IMAGE_V3_FIXED_WIDTH && measured.height === IMAGE_V3_FIXED_HEIGHT));
+    node.width === width &&
+    node.height === height &&
+    (node.style as any)?.width === width &&
+    (node.style as any)?.height === height &&
+    (!libtvSized || (node.style as any)?.['--t8-libtv-media-node-width'] === style['--t8-libtv-media-node-width']) &&
+    (!measured || (measured.width === width && measured.height === height));
   if (alreadyFixed) return node;
   return {
     ...node,
-    width: IMAGE_V3_FIXED_WIDTH,
-    height: IMAGE_V3_FIXED_HEIGHT,
-    measured: measured ? { ...measured, width: IMAGE_V3_FIXED_WIDTH, height: IMAGE_V3_FIXED_HEIGHT } : measured,
+    width,
+    height,
+    measured: measured ? { ...measured, width, height } : measured,
     style,
-    data: { ...node.data, imageV3CompactWidthV2: true },
+    data: { ...node.data, standardNodeSizeV1: true },
   } as Node;
 }
 
@@ -1466,7 +1640,30 @@ export interface AddNodeOptions {
   data?: Record<string, any>;
 }
 
-export type AddNodeFn = (type: NodeType, options?: AddNodeOptions) => void;
+export type AddNodeFn = (type: NodeType, options?: AddNodeOptions) => string;
+
+// 智能体 @菜单最多收集多少条画布素材（面板里再按相关度排序截断）。
+const AGENT_CANVAS_MATERIAL_LIMIT = 120;
+
+export type DirectorShotCanvasPayload = {
+  projectId: string;
+  shotId: string;
+  shotCode: string;
+  shotTitle: string;
+  prompt: string;
+  model: string;
+  aspectRatio: string;
+  resolution: string;
+  duration: number;
+  assetRefs?: Array<{
+    id: string;
+    name: string;
+    kind: string;
+    image: string;
+  }>;
+};
+
+export type SyncDirectorShotFn = (payload: DirectorShotCanvasPayload) => void;
 
 export interface InsertWorkflowOptions {
   atScreen?: { x: number; y: number };
@@ -1475,27 +1672,8 @@ export interface InsertWorkflowOptions {
 
 export type InsertWorkflowFn = (fragment: SendNodeFragment, options?: InsertWorkflowOptions) => void;
 
-const MEDIA_EXTENSIONS: Record<MediaKind, string[]> = {
-  image: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'],
-  video: ['mp4', 'webm', 'mov', 'm4v', 'mkv'],
-  audio: ['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac'],
-};
-
 const INTERNAL_NODE_PASTE_DELAY_MS = 120;
 const EXTERNAL_MEDIA_PASTE_DEDUPE_MS = 900;
-
-function inferCanvasMediaKind(file: File): MediaKind | null {
-  const mime = file.type || '';
-  if (mime.startsWith('image/')) return 'image';
-  if (mime.startsWith('video/')) return 'video';
-  if (mime.startsWith('audio/')) return 'audio';
-  const ext = (file.name || '').split('.').pop()?.toLowerCase();
-  if (!ext) return null;
-  if (MEDIA_EXTENSIONS.image.includes(ext)) return 'image';
-  if (MEDIA_EXTENSIONS.video.includes(ext)) return 'video';
-  if (MEDIA_EXTENSIONS.audio.includes(ext)) return 'audio';
-  return null;
-}
 
 function fallbackMediaName(file: File, kind: MediaKind, index: number): string {
   if (file.name) return file.name;
@@ -1528,7 +1706,7 @@ function collectCanvasMediaFiles(dataTransfer: DataTransfer | null | undefined):
   const files: File[] = [];
   const seen = new Set<string>();
   const push = (file: File | null) => {
-    if (!file || !inferCanvasMediaKind(file)) return;
+    if (!file || !inferMediaKindFromFile(file)) return;
     const key = canvasMediaFileKey(file);
     if (seen.has(key)) return;
     seen.add(key);
@@ -1539,6 +1717,39 @@ function collectCanvasMediaFiles(dataTransfer: DataTransfer | null | undefined):
     if (item.kind === 'file') push(item.getAsFile());
   });
   return files;
+}
+
+function hasClipboardImageHtml(dataTransfer: DataTransfer | null | undefined): boolean {
+  if (!dataTransfer || !Array.from(dataTransfer.types || []).includes('text/html')) return false;
+  return /<img\b/i.test(dataTransfer.getData('text/html') || '');
+}
+
+function hasClipboardMediaHint(dataTransfer: DataTransfer | null | undefined): boolean {
+  if (!dataTransfer) return false;
+  if (Array.from(dataTransfer.types || []).includes('Files')) return true;
+  if (hasClipboardImageHtml(dataTransfer)) return true;
+  return Array.from(dataTransfer.items || []).some((item) => (
+    item.kind === 'file' && /^(image|video|audio)\//i.test(item.type || '')
+  ));
+}
+
+async function readSystemClipboardImageFile(): Promise<File | null> {
+  const api = typeof window !== 'undefined' ? window.t8pc?.clipboard : undefined;
+  if (!api?.readImage) return null;
+  const result = await api.readImage().catch(() => null);
+  if (!result?.success || !result.dataUrl) return null;
+  try {
+    const response = await fetch(result.dataUrl);
+    const blob = await response.blob();
+    if (!blob.size) return null;
+    return new File(
+      [blob],
+      result.name || `clipboard-${Date.now()}.png`,
+      { type: blob.type || result.mime || 'image/png' },
+    );
+  } catch {
+    return null;
+  }
 }
 
 function canvasMediaFileKey(file: File): string {
@@ -1640,9 +1851,24 @@ LLM模型有时候因为官方问题会出现速度慢，失败等现象，请�
 interface CanvasInnerProps {
   onAddNodeRef?: React.MutableRefObject<AddNodeFn | null>;
   onInsertWorkflowRef?: React.MutableRefObject<InsertWorkflowFn | null>;
+  readyCanvasIdRef?: React.MutableRefObject<string | null>;
+  syncDirectorShotRef?: React.MutableRefObject<SyncDirectorShotFn | null>;
 }
 
-function CanvasInner({ onAddNodeRef, onInsertWorkflowRef }: CanvasInnerProps) {
+type CanvasDraft = CanvasMergeGraph & { viewport: CanvasViewport };
+type CanvasMergeNotice = { revision: number; conflicts: CanvasMergeConflict[] };
+type CanvasMergeResolution = { revision: number; side: CanvasMergeSide };
+
+function canvasTaskIds(nodes: Node[]): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const node of nodes) {
+    const taskId = node.data?.taskId;
+    if (typeof taskId === 'string' && taskId) ids.set(node.id, taskId);
+  }
+  return ids;
+}
+
+function CanvasInner({ onAddNodeRef, onInsertWorkflowRef, readyCanvasIdRef, syncDirectorShotRef }: CanvasInnerProps) {
   const activeId = useCanvasStore(s => s.activeId);
   const canvases = useCanvasStore(s => s.canvases);
   const loadCanvases = useCanvasStore(s => s.loadCanvases);
@@ -1658,13 +1884,20 @@ function CanvasInner({ onAddNodeRef, onInsertWorkflowRef }: CanvasInnerProps) {
     [templateId, customTemplates],
   );
   const themeTokens = getTemplateMode(currentTemplate, theme).tokens;
-  const { screenToFlowPosition, setCenter, getViewport, setViewport, fitView } = useReactFlow();
+  const { screenToFlowPosition, setCenter, getViewport, setViewport, fitView, viewportInitialized } = useReactFlow();
+  const viewportByCanvasRef = useRef(new Map<string, CanvasViewport>());
+  const viewportOwnerIdRef = useRef<string | null>(null);
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadedCanvasId, setLoadedCanvasId] = useState<string | null>(null);
   const saveTimersByCanvasRef = useRef<Map<string, number>>(new Map());
-  const pendingSaveByCanvasRef = useRef<Map<string, { nodes: Node[]; edges: Edge[]; snapshot: string; nextNodeSerialId: number }>>(new Map());
+  const pendingSaveByCanvasRef = useRef(new Map<string, CanvasDraft>());
+  const canvasRevisionsRef = useRef(new Map<string, number>());
+  const savingByCanvasRef = useRef(new Map<string, Promise<number>>());
+  const [canvasMergeNotices, setCanvasMergeNotices] = useState(() => new Map<string, CanvasMergeNotice>());
+  const liveCanvasIdRef = useRef<string | null>(null);
+  const seenCanvasTaskIdsRef = useRef(new Map<string, Map<string, string>>());
   const lastSavedByCanvasRef = useRef<Map<string, string>>(new Map());
   const lastSavedNodeCountByCanvasRef = useRef<Map<string, number>>(new Map());
   const nextNodeSerialIdRef = useRef(1);
@@ -1687,12 +1920,15 @@ function CanvasInner({ onAddNodeRef, onInsertWorkflowRef }: CanvasInnerProps) {
   const [picker, setPicker] = useState<{
     fromNodeId: string;
     fromHandleType: 'source' | 'target';
+    sourceNodeIds?: string[];
     flowPos: { x: number; y: number };
     screenPos: { x: number; y: number };
   } | null>(null);
   const connectingFromRef = useRef<{
     nodeId: string;
     handleType: 'source' | 'target';
+    handleId: string | null;
+    sourceNodeIds?: string[];
   } | null>(null);
   const isConnectionDraggingRef = useRef(false);
   const connectionPanModeRef = useRef(false);
@@ -1700,7 +1936,9 @@ function CanvasInner({ onAddNodeRef, onInsertWorkflowRef }: CanvasInnerProps) {
   const [connectionPanModeActive, setConnectionPanModeActive] = useState(false);
   const [modelHelpOpen, setModelHelpOpen] = useState(false);
   const [agentPanelOpen, setAgentPanelOpen] = useState(false);
+  const [agentImportRequest, setAgentImportRequest] = useState<AgentCanvasImportRequest | null>(null);
   const [miniMapCollapsed, setMiniMapCollapsed] = useState(false);
+  const [edgesHidden, setEdgesHidden] = useState(false);
   const [edgePathMode, setEdgePathMode] = useState<EdgePathMode>(() => (
     window.localStorage.getItem('t8-edge-path-mode') === 'curve' ? 'curve' : 'step'
   ));
@@ -1808,7 +2046,13 @@ const altDragCloneRef = useRef<{
 
   const handleViewportMoveEnd = useCallback(() => {
     releaseEdgeMotionSoon(setViewportMoving);
-  }, [releaseEdgeMotionSoon]);
+    const canvasId = viewportOwnerIdRef.current;
+    if (canvasId && useCanvasStore.getState().activeId === canvasId) {
+      const viewport = getViewport();
+      viewportByCanvasRef.current.set(canvasId, viewport);
+      writeCanvasViewport(canvasId, viewport);
+    }
+  }, [releaseEdgeMotionSoon, getViewport]);
 
   const bulkReconnectRef = useRef<{
     fromNodeId: string;
@@ -1818,12 +2062,11 @@ const altDragCloneRef = useRef<{
 
   const nodesRef = useRef<Node[]>([]);
   const edgesRef = useRef<Edge[]>([]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     nodesRef.current = nodes;
-  }, [nodes]);
-  useEffect(() => {
     edgesRef.current = edges;
-  }, [edges]);
+    liveCanvasIdRef.current = loaded && loadedCanvasId === activeId ? activeId : null;
+  }, [nodes, edges, loaded, loadedCanvasId, activeId]);
   useEffect(() => {
     window.localStorage.setItem('t8-edge-path-mode', edgePathMode);
   }, [edgePathMode]);
@@ -1882,6 +2125,8 @@ const altDragCloneRef = useRef<{
 
   const [isRunning, setIsRunning] = useState(false);
   const cancelRunRef = useRef(false);
+  const mcpRunHandlerRef = useRef<((command: AgentCanvasCommand) => Promise<void>) | null>(null);
+  const agentCommandEpochRef = useRef(0);
   const batchTotal = useRunBusStore((s) => s.batchTotal);
   const batchDone = useRunBusStore((s) => s.batchDoneCount);
 
@@ -1911,7 +2156,7 @@ const altDragCloneRef = useRef<{
     y: number;
   } | null>(null);
   const [nodeIdSearchOpen, setNodeIdSearchOpen] = useState(false);
-  const [nodeIdSearchValue, setNodeIdSearchValue] = useState('');
+  const [nodeSearchQuery, setNodeSearchQuery] = useState('');
 
   const applySnapshot = useCallback((snap: { nodes: Node[]; edges: Edge[] }) => {
     setNodes(snap.nodes);
@@ -1934,6 +2179,25 @@ const altDragCloneRef = useRef<{
     [histCapture]
   );
 
+  useLayoutEffect(() => {
+    return () => {
+      const canvasId = viewportOwnerIdRef.current;
+      if (canvasId) {
+        const viewport = getViewport();
+        viewportByCanvasRef.current.set(canvasId, viewport);
+        writeCanvasViewport(canvasId, viewport);
+      }
+      viewportOwnerIdRef.current = null;
+    };
+  }, [activeId, getViewport]);
+
+  useLayoutEffect(() => {
+    if (!activeId || !loaded || loadedCanvasId !== activeId || !viewportInitialized) return;
+    const viewport = viewportByCanvasRef.current.get(activeId) || { x: 0, y: 0, zoom: 1 };
+    viewportOwnerIdRef.current = activeId;
+    void setViewport(viewport, { duration: 0 });
+  }, [activeId, loaded, loadedCanvasId, viewportInitialized, setViewport]);
+
   useEffect(() => {
     if (!activeId) {
       nextNodeSerialIdRef.current = 1;
@@ -1952,6 +2216,11 @@ const altDragCloneRef = useRef<{
       .getCanvasData(requestedCanvasId)
       .then((data) => {
         if (cancelled || useCanvasStore.getState().activeId !== requestedCanvasId) return;
+        const viewport = viewportByCanvasRef.current.get(requestedCanvasId)
+          || readCanvasViewport(requestedCanvasId)
+          || normalizeCanvasViewport(data.viewport)
+          || { x: 0, y: 0, zoom: 1 };
+        viewportByCanvasRef.current.set(requestedCanvasId, viewport);
         const pendingSave = pendingSaveByCanvasRef.current.get(requestedCanvasId);
         const graph = sanitizeCanvasGraph(
           pendingSave ? pendingSave.nodes : data.nodes,
@@ -1970,23 +2239,27 @@ const altDragCloneRef = useRef<{
         );
         const normalized = normalizeCanvasNodeSerials(fixedNsBeforeSerials, savedNextNodeSerialId);
         nextNodeSerialIdRef.current = normalized.nextNodeSerialId;
-        const fixedNs = normalized.nodes.map(normalizeImageV3NodeSize);
-        const imageV3SizeMigrated = fixedNs.some((node, index) => node !== normalized.nodes[index]);
+        const fixedNs = normalized.nodes.map(normalizeStandardNodeSize);
+        const standardSizeMigrated = fixedNs.some((node, index) => node !== normalized.nodes[index]);
         setNodes(fixedNs);
         setEdges(es);
         const baselineNodes = normalized.changed
           ? fixedNsBeforeSerials
-          : imageV3SizeMigrated ? normalized.nodes : fixedNs;
+          : standardSizeMigrated ? normalized.nodes : fixedNs;
         const baselineNextNodeSerialId = normalized.changed
           ? savedNextNodeSerialId || 1
           : normalized.nextNodeSerialId;
-        lastSavedByCanvasRef.current.set(requestedCanvasId, JSON.stringify({
-          nodes: baselineNodes,
-          edges: es,
-          nextNodeSerialId: baselineNextNodeSerialId,
-        }));
-        lastSavedNodeCountByCanvasRef.current.set(requestedCanvasId, baselineNodes.length);
-        allowEmptySaveCanvasIdsRef.current.delete(requestedCanvasId);
+        if (!pendingSave) {
+          canvasRevisionsRef.current.set(requestedCanvasId, data.revision);
+          lastSavedByCanvasRef.current.set(requestedCanvasId, JSON.stringify({
+            nodes: baselineNodes,
+            edges: es,
+            nextNodeSerialId: baselineNextNodeSerialId,
+          }));
+          lastSavedNodeCountByCanvasRef.current.set(requestedCanvasId, baselineNodes.length);
+          allowEmptySaveCanvasIdsRef.current.delete(requestedCanvasId);
+        }
+        seenCanvasTaskIdsRef.current.set(requestedCanvasId, canvasTaskIds(fixedNs));
         histReset({ nodes: fixedNs, edges: es });
         setLoadedCanvasId(requestedCanvasId);
         setLoaded(true);
@@ -2043,77 +2316,289 @@ const altDragCloneRef = useRef<{
 
   useEffect(() => {
     if (!activeId || !loaded || loadedCanvasId !== activeId) return;
-    if (altDragCloneRef.current) return;
+    if (isDraggingRef.current || altDragCloneRef.current) return;
     if (nodes.some((node) => node.id === BULK_PHANTOM_ID || String(node.id || '').startsWith('_alt-ph-'))) return;
     const normalized = normalizeCanvasNodeSerials(nodes, nextNodeSerialIdRef.current);
     nextNodeSerialIdRef.current = Math.max(nextNodeSerialIdRef.current, normalized.nextNodeSerialId);
-    const sizedNodes = normalized.nodes.map(normalizeImageV3NodeSize);
+    const sizedNodes = normalized.nodes.map(normalizeStandardNodeSize);
     const sizeChanged = sizedNodes.some((node, index) => node !== normalized.nodes[index]);
     if (normalized.changed || sizeChanged) {
       setNodes(sizedNodes);
     }
-  }, [activeId, loaded, loadedCanvasId, nodes]);
+  }, [activeId, loaded, loadedCanvasId, nodes, dragSaveTick]);
 
   useEffect(() => {
-    if (!loaded || loadedCanvasId !== activeId) return;
-    scheduleCapture({ nodes, edges });
-  }, [nodes, edges, activeId, loaded, loadedCanvasId, scheduleCapture]);
+    if (!loaded || loadedCanvasId !== activeId || isDraggingRef.current) return;
+    scheduleCapture({ nodes: toDurableCanvasNodes(nodes), edges });
+  }, [nodes, edges, activeId, loaded, loadedCanvasId, scheduleCapture, dragSaveTick]);
+
+  const captureCanvasDraft = useCallback((canvasId: string, currentNodes: Node[], currentEdges: Edge[]): boolean => {
+    const draftNodes = toDurableCanvasNodes(currentNodes.filter((node) => (
+      node.id !== BULK_PHANTOM_ID && node.id !== SEL_CONNECTOR_ID
+    )));
+    const previousNodeCount = lastSavedNodeCountByCanvasRef.current.get(canvasId) || 0;
+    const allowEmpty = allowEmptySaveCanvasIdsRef.current.has(canvasId);
+    if (draftNodes.length === 0 && previousNodeCount > 0 && !allowEmpty) return false;
+
+    pendingSaveByCanvasRef.current.set(canvasId, {
+      nodes: stripEmbeddedBase64MediaFromNodes(draftNodes),
+      edges: currentEdges.filter((edge) => (
+        edge.source !== BULK_PHANTOM_ID && edge.source !== SEL_CONNECTOR_ID
+        && edge.target !== BULK_PHANTOM_ID && edge.target !== SEL_CONNECTOR_ID
+      )),
+      nextNodeSerialId: nextNodeSerialIdRef.current,
+      viewport: viewportByCanvasRef.current.get(canvasId)
+        || (viewportOwnerIdRef.current === canvasId ? getViewport() : { x: 0, y: 0, zoom: 1 }),
+    });
+    return true;
+  }, [getViewport]);
+
+  const applyReconciledCanvas = useCallback((canvasId: string, graph: CanvasMergeGraph, historyBase?: CanvasMergeGraph) => {
+    if (liveCanvasIdRef.current !== canvasId || useCanvasStore.getState().activeId !== canvasId) return;
+    const selected = selectedCanvasNodeIds(nodesRef.current);
+    const sized = graph.nodes.map(normalizeStandardNodeSize);
+    const selectedNodes = sized.map((node) => selected.has(node.id) ? { ...node, selected: true } : node);
+    nextNodeSerialIdRef.current = graph.nextNodeSerialId;
+    flushSync(() => {
+      setNodes(selectedNodes);
+      setEdges(graph.edges);
+      if (historyBase) {
+        if (captureTimer.current !== null) window.clearTimeout(captureTimer.current);
+        histReset({ nodes: historyBase.nodes.map(normalizeStandardNodeSize), edges: historyBase.edges });
+        histCapture({ nodes: sized, edges: graph.edges });
+      }
+    });
+  }, [histReset, histCapture]);
+
+  const persistCanvasDraft = useCallback((
+    canvasId: string, verifyCurrentRevision = false, resolution?: CanvasMergeResolution,
+  ): Promise<number> => {
+    const previous = savingByCanvasRef.current.get(canvasId);
+    const initialRevision = canvasRevisionsRef.current.get(canvasId);
+    const requestedDraft = verifyCurrentRevision ? pendingSaveByCanvasRef.current.get(canvasId) : undefined;
+    const saving = (previous || Promise.resolve()).catch(() => undefined).then(async () => {
+      const baseRevision = canvasRevisionsRef.current.get(canvasId);
+      if (baseRevision === undefined) {
+        throw new api.CanvasSaveConflictError('当前标签页没有可用的画布版本');
+      }
+      let revision = baseRevision;
+      let draft: CanvasDraft | undefined = pendingSaveByCanvasRef.current.get(canvasId)
+        || (revision === initialRevision ? requestedDraft : undefined);
+      if (!draft) return revision;
+
+      const attempts = 5;
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        const { viewport, ...graph } = draft;
+        const snapshot = JSON.stringify(graph);
+        if (!verifyCurrentRevision && snapshot === lastSavedByCanvasRef.current.get(canvasId)) {
+          if (pendingSaveByCanvasRef.current.get(canvasId) === draft) pendingSaveByCanvasRef.current.delete(canvasId);
+          return revision;
+        }
+
+        const allowEmpty = allowEmptySaveCanvasIdsRef.current.has(canvasId);
+        try {
+          const persisted = await api.saveCanvasData(canvasId, { ...graph, viewport }, { revision, allowEmpty });
+          canvasRevisionsRef.current.set(canvasId, persisted.revision);
+          lastSavedByCanvasRef.current.set(canvasId, snapshot);
+          lastSavedNodeCountByCanvasRef.current.set(canvasId, graph.nodes.length);
+          if (allowEmpty) allowEmptySaveCanvasIdsRef.current.delete(canvasId);
+          if (pendingSaveByCanvasRef.current.get(canvasId) === draft) pendingSaveByCanvasRef.current.delete(canvasId);
+          useCanvasStore.setState((state) => ({
+            canvases: state.canvases.map((canvas) => canvas.id === canvasId
+              ? { ...canvas, nodeCount: graph.nodes.length, updatedAt: Date.now() }
+              : canvas),
+          }));
+          setCanvasMergeNotices((notices) => {
+            if (!notices.has(canvasId)) return notices;
+            const next = new Map(notices);
+            next.delete(canvasId);
+            return next;
+          });
+          void api.autoSaveCanvasData(canvasId, persisted).catch((error) => {
+            console.warn('画布自动保存到本地路径失败', error);
+          });
+          return persisted.revision;
+        } catch (error) {
+          if (!(error instanceof api.CanvasSaveConflictError)) throw error;
+          if (attempt === attempts - 1) {
+            setCanvasMergeNotices((notices) => new Map(notices).set(canvasId, { revision, conflicts: [] }));
+            throw new api.CanvasSaveConflictError('画布持续更新，本页修改已保留，请重试合并');
+          }
+
+          const baseSnapshot = lastSavedByCanvasRef.current.get(canvasId);
+          if (!baseSnapshot) throw error;
+          const latest = await api.getCanvasData(canvasId);
+          const live = liveCanvasIdRef.current === canvasId && useCanvasStore.getState().activeId === canvasId;
+          if (live && isDraggingRef.current) {
+            throw new api.CanvasSaveConflictError('本页已保留修改，松开节点后会继续合并');
+          }
+          if (live) captureCanvasDraft(canvasId, nodesRef.current, edgesRef.current);
+          const local: CanvasDraft = pendingSaveByCanvasRef.current.get(canvasId) || draft;
+          const remoteGraph = sanitizeCanvasGraph(latest.nodes, latest.edges);
+          const remote = {
+            nodes: toDurableCanvasNodes(remoteGraph.nodes),
+            edges: remoteGraph.edges,
+            nextNodeSerialId: latest.nextNodeSerialId || 1,
+          };
+          const preference = resolution?.revision === latest.revision ? resolution.side : undefined;
+          const merged = mergeCanvasDrafts(JSON.parse(baseSnapshot), local, remote, preference);
+          if (merged.conflicts.length && !preference) {
+            setCanvasMergeNotices((notices) => new Map(notices).set(canvasId, {
+              revision: latest.revision, conflicts: merged.conflicts,
+            }));
+            throw new api.CanvasSaveConflictError('同一处内容已有不同修改，请选择冲突处要保留的版本');
+          }
+
+          const normalized = normalizeCanvasNodeSerials(merged.graph.nodes, merged.graph.nextNodeSerialId);
+          const remoteSnapshot = JSON.stringify(remote);
+          draft = {
+            nodes: normalized.nodes, edges: merged.graph.edges,
+            nextNodeSerialId: normalized.nextNodeSerialId, viewport: local.viewport,
+          };
+          // Record the server version that this rebased draft is built on, before the next CAS save.
+          canvasRevisionsRef.current.set(canvasId, latest.revision);
+          lastSavedByCanvasRef.current.set(canvasId, remoteSnapshot);
+          lastSavedNodeCountByCanvasRef.current.set(canvasId, remote.nodes.length);
+          pendingSaveByCanvasRef.current.set(canvasId, draft);
+          revision = latest.revision;
+          if (live) {
+            applyReconciledCanvas(canvasId, draft, remoteSnapshot === baseSnapshot ? undefined : remote);
+          }
+          const { viewport: _viewport, ...mergedGraph } = draft;
+          if (JSON.stringify(mergedGraph) === remoteSnapshot) {
+            if (pendingSaveByCanvasRef.current.get(canvasId) === draft) pendingSaveByCanvasRef.current.delete(canvasId);
+            setCanvasMergeNotices((notices) => {
+              if (!notices.has(canvasId)) return notices;
+              const next = new Map(notices);
+              next.delete(canvasId);
+              return next;
+            });
+            return latest.revision;
+          }
+          logBus.info('已合并本页和后端的画布修改，正在保存', '画布');
+        }
+      }
+      throw new api.CanvasSaveConflictError('画布合并未完成');
+    });
+    savingByCanvasRef.current.set(canvasId, saving);
+    return saving.finally(() => {
+      if (savingByCanvasRef.current.get(canvasId) === saving) savingByCanvasRef.current.delete(canvasId);
+    });
+  }, [captureCanvasDraft, applyReconciledCanvas]);
+
+  useEffect(() => {
+    if (!activeId || !loaded || loadedCanvasId !== activeId || isDraggingRef.current) return;
+    if (!captureCanvasDraft(activeId, nodes, edges)) return;
+
+    const previousTimer = saveTimersByCanvasRef.current.get(activeId);
+    if (previousTimer !== undefined) {
+      window.clearTimeout(previousTimer);
+      saveTimersByCanvasRef.current.delete(activeId);
+    }
+    const previousTasks = seenCanvasTaskIdsRef.current.get(activeId);
+    const tasks = canvasTaskIds(nodes);
+    seenCanvasTaskIdsRef.current.set(activeId, tasks);
+    const runSave = () => {
+      if (!canvasRevisionsRef.current.has(activeId)) return;
+      void persistCanvasDraft(activeId).catch((error) => {
+        if (!(error instanceof api.CanvasSaveConflictError)) console.error('画布保存失败', error);
+      });
+    };
+    if ([...tasks].some(([nodeId, taskId]) => previousTasks?.get(nodeId) !== taskId)) {
+      runSave();
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (saveTimersByCanvasRef.current.get(activeId) !== timer) return;
+      saveTimersByCanvasRef.current.delete(activeId);
+      runSave();
+    }, 800);
+    saveTimersByCanvasRef.current.set(activeId, timer);
+  }, [nodes, edges, activeId, loaded, loadedCanvasId, captureCanvasDraft, persistCanvasDraft, dragSaveTick]);
 
   useEffect(() => {
     if (!activeId || !loaded || loadedCanvasId !== activeId) return;
-    if (isDraggingRef.current) return;
-    const persistNodes = nodes.filter((n) => n.id !== BULK_PHANTOM_ID && n.id !== SEL_CONNECTOR_ID);
-    const persistEdges = edges.filter(
-      (ed) => ed.source !== BULK_PHANTOM_ID && ed.source !== SEL_CONNECTOR_ID && ed.target !== BULK_PHANTOM_ID && ed.target !== SEL_CONNECTOR_ID
-    );
-    const nextNodeSerialId = nextNodeSerialIdRef.current;
-    const snapshot = JSON.stringify({ nodes: persistNodes, edges: persistEdges, nextNodeSerialId });
-    const canvasIdForSave = activeId;
-    const previousSnapshot = lastSavedByCanvasRef.current.get(canvasIdForSave) || '';
-    if (snapshot === previousSnapshot) return;
-    const previousNodeCount = lastSavedNodeCountByCanvasRef.current.get(canvasIdForSave) || 0;
-    const allowEmptySave = allowEmptySaveCanvasIdsRef.current.has(canvasIdForSave);
-    if (persistNodes.length === 0 && previousNodeCount > 0 && !allowEmptySave) {
-      return;
-    }
-    const previousTimer = saveTimersByCanvasRef.current.get(canvasIdForSave);
-    if (previousTimer) window.clearTimeout(previousTimer);
-    pendingSaveByCanvasRef.current.set(canvasIdForSave, {
-      nodes: persistNodes,
-      edges: persistEdges,
-      nextNodeSerialId,
-      snapshot,
-    });
-    const timer = window.setTimeout(async () => {
-      const payload = { nodes: persistNodes, edges: persistEdges, viewport: getViewport(), nextNodeSerialId };
+    const controller = new AbortController();
+    let timer: number;
+    const canSync = () => !controller.signal.aborted
+      && useCanvasStore.getState().activeId === activeId
+      && !canvasMergeNotices.has(activeId)
+      && !document.hidden
+      && !isDraggingRef.current
+      && !savingByCanvasRef.current.has(activeId)
+      && !document.activeElement?.closest('input, textarea, select, [contenteditable="true"]');
+    const sync = async () => {
       try {
-        await api.saveCanvasData(canvasIdForSave, payload, { allowEmpty: allowEmptySave });
-        api.autoSaveCanvasData(canvasIdForSave, payload).catch((e) => {
-          console.warn('画布自动保存到本地路径失败', e);
-        });
-        if (allowEmptySave) allowEmptySaveCanvasIdsRef.current.delete(canvasIdForSave);
-        lastSavedByCanvasRef.current.set(canvasIdForSave, snapshot);
-        lastSavedNodeCountByCanvasRef.current.set(canvasIdForSave, persistNodes.length);
-        if (pendingSaveByCanvasRef.current.get(canvasIdForSave)?.snapshot === snapshot) {
-          pendingSaveByCanvasRef.current.delete(canvasIdForSave);
+        const revision = canvasRevisionsRef.current.get(activeId);
+        if (revision === undefined || !canSync()) return;
+        const latest = await api.getCanvasUpdate(activeId, revision, controller.signal);
+        if (!latest || latest.revision <= revision || !canSync() || canvasRevisionsRef.current.get(activeId) !== revision) return;
+        const baseline = lastSavedByCanvasRef.current.get(activeId);
+        captureCanvasDraft(activeId, nodesRef.current, edgesRef.current);
+        const draft = pendingSaveByCanvasRef.current.get(activeId);
+        if (draft) {
+          const { viewport: _viewport, ...graph } = draft;
+          if (JSON.stringify(graph) !== baseline) {
+            // A local edit arrived during the fetch. Reuse the versioned merge path.
+            await persistCanvasDraft(activeId);
+            return;
+          }
         }
-        useCanvasStore.setState((state) => ({
-          canvases: state.canvases.map((canvas) =>
-            canvas.id === canvasIdForSave
-              ? { ...canvas, nodeCount: persistNodes.length, updatedAt: Date.now() }
-              : canvas,
-          ),
-        }));
-      } catch (e) {
-        console.error('[text]', e);
+        const clean = sanitizeCanvasGraph(latest.nodes, latest.edges);
+        const remote = { nodes: toDurableCanvasNodes(clean.nodes), edges: clean.edges, nextNodeSerialId: latest.nextNodeSerialId || 1 };
+        const snapshot = JSON.stringify(remote);
+        canvasRevisionsRef.current.set(activeId, latest.revision);
+        lastSavedByCanvasRef.current.set(activeId, snapshot);
+        lastSavedNodeCountByCanvasRef.current.set(activeId, remote.nodes.length);
+        pendingSaveByCanvasRef.current.delete(activeId);
+        seenCanvasTaskIdsRef.current.set(activeId, canvasTaskIds(remote.nodes));
+        if (snapshot !== baseline) applyReconciledCanvas(activeId, remote, remote);
+      } catch {
+        // A conflict is handled by persistCanvasDraft. Network errors can retry on the next check.
       } finally {
-        if (saveTimersByCanvasRef.current.get(canvasIdForSave) === timer) {
-          saveTimersByCanvasRef.current.delete(canvasIdForSave);
+        if (!controller.signal.aborted) timer = window.setTimeout(sync, 1500);
+      }
+    };
+    timer = window.setTimeout(sync, 1500);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [activeId, loaded, loadedCanvasId, canvasMergeNotices, captureCanvasDraft, persistCanvasDraft, applyReconciledCanvas]);
+
+  const activeMergeNotice = activeId ? canvasMergeNotices.get(activeId) : undefined;
+  useEffect(() => {
+    const keepUnsavedDraft = (event: BeforeUnloadEvent) => {
+      for (const [canvasId, { viewport: _viewport, ...graph }] of pendingSaveByCanvasRef.current) {
+        if (savingByCanvasRef.current.has(canvasId) || JSON.stringify(graph) !== lastSavedByCanvasRef.current.get(canvasId)) {
+          event.preventDefault();
+          event.returnValue = '';
+          return;
         }
       }
-    }, 800);
-    saveTimersByCanvasRef.current.set(canvasIdForSave, timer);
-  }, [nodes, edges, activeId, loaded, loadedCanvasId, getViewport, dragSaveTick]);
+    };
+    window.addEventListener('beforeunload', keepUnsavedDraft);
+    return () => window.removeEventListener('beforeunload', keepUnsavedDraft);
+  }, []);
+
+  const saveAgentCanvas = useCallback(async (canvasId: string, checkpointed: boolean): Promise<number> => {
+    const stillOpen = liveCanvasIdRef.current === canvasId && useCanvasStore.getState().activeId === canvasId;
+    if (stillOpen && !captureCanvasDraft(canvasId, nodesRef.current, edgesRef.current)) {
+      throw new Error('已阻止空快照覆盖，无法确认本次修改已保存');
+    }
+    if (!stillOpen && !pendingSaveByCanvasRef.current.has(canvasId) && !savingByCanvasRef.current.has(canvasId)) {
+      const savedRevision = canvasRevisionsRef.current.get(canvasId);
+      if (!checkpointed || savedRevision === undefined) throw new Error('目标画布没有可确认的保存版本');
+      return savedRevision;
+    }
+    const timer = saveTimersByCanvasRef.current.get(canvasId);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      saveTimersByCanvasRef.current.delete(canvasId);
+    }
+    return persistCanvasDraft(canvasId, true);
+  }, [captureCanvasDraft, persistCanvasDraft]);
 
   const addNode = useCallback(
     (type: NodeType, options?: AddNodeOptions) => {
@@ -2135,7 +2620,7 @@ const altDragCloneRef = useRef<{
       const sz = defaultSizeOf(type);
       const desiredX = atScreen ? center.x : center.x - sz.w / 2;
       const desiredY = atScreen ? center.y : center.y - sz.h / 2;
-      const finalPos = placeSingleNode(desiredX, desiredY, type, nodes, {
+      const finalPos = placeSingleNode(desiredX, desiredY, type, nodesRef.current, {
         source: 'placement:add',
         onFallback: (p) => {
           const { zoom } = getViewport();
@@ -2146,13 +2631,151 @@ const altDragCloneRef = useRef<{
         id,
         type,
         position: { x: finalPos.x, y: finalPos.y },
-        data: normalizeNewNodeData(type, { ...(INITIAL_DATA[type] || {}), ...(options?.data || {}) }),
-        ...(type === 'image-v3' ? { style: { width: sz.w, height: sz.h } } : {}),
+        data: normalizeNewNodeData(
+          type,
+          normalizeAgentNodeData(type, initializeNodePreferences(type, INITIAL_DATA[type] || {}, options?.data)),
+        ),
       };
       setNodes((prev) => [...prev, ...assignActiveNodeSerials([newNode], prev)]);
+      return id;
     },
     [screenToFlowPosition, nodes, getViewport, setCenter, assignActiveNodeSerials]
   );
+
+  const syncDirectorShot = useCallback((payload: DirectorShotCanvasPayload) => {
+    const belongsToShot = (node: Node) => {
+      const data = (node.data || {}) as Record<string, any>;
+      return data.directorProjectId === payload.projectId && data.directorShotId === payload.shotId;
+    };
+    const current = nodesRef.current;
+    const textNode = current.find((node) => node.type === 'text' && belongsToShot(node));
+    const videoNode = current.find((node) => node.type === 'seedance' && belongsToShot(node));
+    const assetRefs = (payload.assetRefs || []).filter((asset) => asset?.id && asset?.image).slice(0, 9);
+    const assetIds = new Set(assetRefs.map((asset) => asset.id));
+    const managedAssetNodes = current.filter((node) => node.type === 'upload' && belongsToShot(node));
+    const staleAssetIds = new Set(managedAssetNodes
+      .filter((node) => !assetIds.has(String((node.data as any)?.directorAssetId || '')))
+      .map((node) => node.id));
+    const existingAssets = new Map(managedAssetNodes
+      .filter((node) => !staleAssetIds.has(node.id))
+      .map((node) => [String((node.data as any)?.directorAssetId || ''), node]));
+
+    // 每个镜头使用稳定 ID；重复导入只覆盖这些受导演台管理的节点与连线。
+    const textNodeId = textNode?.id || `director-text-${payload.projectId}-${payload.shotId}`;
+    const videoNodeId = videoNode?.id || `director-seedance-${payload.projectId}-${payload.shotId}`;
+    const maxX = current.reduce((value, node) => Math.max(value, Number(node.position?.x) || 0), 0);
+    const baseX = Math.max(120, maxX + 420);
+    const baseY = 120;
+    const addedNodes: Node[] = [];
+
+    if (!textNode) {
+      addedNodes.push({
+        id: textNodeId,
+        type: 'text',
+        position: { x: baseX, y: baseY },
+        data: {
+          label: `${payload.shotCode} · 最终 Prompt`, text: payload.prompt, prompt: payload.prompt, outputText: payload.prompt,
+          directorProjectId: payload.projectId, directorShotId: payload.shotId, directorManaged: true,
+        },
+      } as Node);
+    }
+    if (!videoNode) {
+      addedNodes.push({
+        id: videoNodeId,
+        type: 'seedance',
+        position: { x: baseX + 420, y: baseY + 90 },
+        data: {
+          prompt: payload.prompt, text: payload.prompt, model: payload.model, aspectRatio: payload.aspectRatio,
+          resolution: payload.resolution, duration: payload.duration,
+          directorProjectId: payload.projectId, directorShotId: payload.shotId, directorShotCode: payload.shotCode,
+          directorShotTitle: payload.shotTitle, directorManaged: true,
+        },
+      } as Node);
+    }
+
+    assetRefs.forEach((asset, index) => {
+      if (existingAssets.has(asset.id)) return;
+      addedNodes.push({
+        id: `director-asset-${payload.projectId}-${payload.shotId}-${asset.id}`,
+        type: 'upload',
+        position: { x: baseX, y: baseY + 190 + index * 220 },
+        data: {
+          ...createUploadDataFromItems('image', [{ kind: 'image', url: asset.image, name: asset.name }]),
+          directorProjectId: payload.projectId, directorShotId: payload.shotId, directorAssetId: asset.id,
+          directorAssetKind: asset.kind, directorAssetName: asset.name, directorManaged: true,
+        },
+      } as Node);
+    });
+
+    setNodes((previous) => {
+      const next = previous
+        .filter((node) => !staleAssetIds.has(node.id))
+        .map((node) => {
+          if (!belongsToShot(node)) return node;
+          if (node.id === textNodeId) return { ...node, data: { ...node.data, label: `${payload.shotCode} · 最终 Prompt`, text: payload.prompt, prompt: payload.prompt, outputText: payload.prompt } };
+          if (node.id === videoNodeId) return { ...node, data: { ...node.data, prompt: payload.prompt, text: payload.prompt, model: payload.model, aspectRatio: payload.aspectRatio, resolution: payload.resolution, duration: payload.duration, directorShotCode: payload.shotCode, directorShotTitle: payload.shotTitle } };
+          if (node.type === 'upload') {
+            const asset = assetRefs.find((item) => item.id === String((node.data as any)?.directorAssetId || ''));
+            return asset ? { ...node, data: { ...node.data, ...createUploadDataFromItems('image', [{ kind: 'image', url: asset.image, name: asset.name }]), directorAssetKind: asset.kind, directorAssetName: asset.name } } : node;
+          }
+          return node;
+        });
+      return [...next, ...assignActiveNodeSerials(addedNodes, next)];
+    });
+
+    const assetNodeIds = assetRefs.map((asset) => existingAssets.get(asset.id)?.id || `director-asset-${payload.projectId}-${payload.shotId}-${asset.id}`);
+    setEdges((previous) => {
+      const retained = previous.filter((edge) => !(
+        ((edge.data as any)?.directorProjectId === payload.projectId
+          && (edge.data as any)?.directorShotId === payload.shotId)
+        || (edge.target === videoNodeId && (edge.source === textNodeId || edge.source.startsWith(`director-asset-${payload.projectId}-${payload.shotId}-`)))
+      ));
+      const createDirectorEdge = (source: string, kind: 'prompt' | 'asset', index = 0): Edge => ({
+        id: `director-edge-${payload.projectId}-${payload.shotId}-${kind}-${index}`,
+        source,
+        target: videoNodeId,
+        type: 'default',
+        data: { directorProjectId: payload.projectId, directorShotId: payload.shotId, directorManaged: true },
+      });
+      return [
+        ...retained,
+        createDirectorEdge(textNodeId, 'prompt'),
+        ...assetNodeIds.map((source, index) => createDirectorEdge(source, 'asset', index)),
+      ];
+    });
+  }, [assignActiveNodeSerials]);
+
+  // 智能体 @菜单里的"画布素材"：画布节点内的图片 / 视频 / 音频，按 (kind,url) 去重，最多 120 条。
+  const agentCanvasMaterials = useMemo<AgentCanvasMaterialOption[]>(() => {
+    const seen = new Set<string>();
+    const items: AgentCanvasMaterialOption[] = [];
+    for (const node of nodes) {
+      if (items.length >= AGENT_CANVAS_MATERIAL_LIMIT) break;
+      const data = (node.data || {}) as Record<string, any>;
+      const nodeLabel = String(
+        data.label
+        || NODE_REGISTRY.find((item) => item.type === node.type)?.label
+        || node.type
+        || node.id,
+      );
+      for (const material of collectAgentNodeMedia(data)) {
+        if (!material.url || /^(data|blob):/i.test(material.url)) continue;
+        const key = `${material.kind}:${material.url}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push({
+          key: `${node.id}|${key}`,
+          kind: material.kind,
+          url: material.url,
+          name: material.name,
+          nodeId: node.id,
+          nodeLabel,
+        });
+        if (items.length >= AGENT_CANVAS_MATERIAL_LIMIT) break;
+      }
+    }
+    return items;
+  }, [nodes]);
 
   const agentCanvasSnapshot = useMemo<AgentCanvasSnapshot>(() => {
     const activeCanvas = canvases.find((canvas) => canvas.id === activeId);
@@ -2180,7 +2803,7 @@ const altDragCloneRef = useRef<{
         return {
           id: node.id,
           type: node.type || '',
-          label: meta?.label || String((node.data as any)?.label || node.type || ''),
+          label: String((node.data as any)?.label || meta?.label || node.type || ''),
           position: { x: Math.round(node.position.x), y: Math.round(node.position.y) },
           summary: summarizeNode(node),
         };
@@ -2199,6 +2822,60 @@ const altDragCloneRef = useRef<{
     async (commands: AgentCanvasCommand[]): Promise<AgentCanvasCommandResult[]> => {
       const validTypes = new Set(NODE_REGISTRY.map((item) => item.type));
       const results: AgentCanvasCommandResult[] = [];
+      const targetCanvasId = useCanvasStore.getState().activeId;
+      const needsSave = commands.some((command) => isCanvasWriteAction(command.action));
+      if (needsSave && (!targetCanvasId || !loaded || loadedCanvasId !== targetCanvasId || canvasRevisionsRef.current.get(targetCanvasId) === undefined)) {
+        return commands.map(({ action }) => ({ ok: false, action, message: '当前画布尚未加载或存在保存冲突，请核对后重试' }));
+      }
+      if (commands.some((command) => command.action === 'cancel_run')) agentCommandEpochRef.current += 1;
+      const commandEpoch = agentCommandEpochRef.current;
+      let checkpointed = false;
+      const checkpoint = () => {
+        if (targetCanvasId && liveCanvasIdRef.current === targetCanvasId && useCanvasStore.getState().activeId === targetCanvasId) {
+          checkpointed = captureCanvasDraft(targetCanvasId, nodesRef.current, edgesRef.current) || checkpointed;
+        }
+      };
+      // Commit each step before resolving IDs or reading state for the next command.
+      const commitNodes: typeof setNodes = (update) => flushSync(() => setNodes(update));
+      const commitEdges: typeof setEdges = (update) => flushSync(() => setEdges(update));
+      const validateIncomingEdges = (incoming: Omit<Edge, 'id' | 'target'>[], targetId?: string) => {
+        if (!Array.isArray(incoming) || incoming.length > 100) throw new Error('节点最多接收 100 条入边');
+        const existingIds = new Set(nodesRef.current.map((node) => node.id));
+        const connections = new Set<string>();
+        for (const edge of incoming) {
+          if (!edge || !existingIds.has(edge.source)) throw new Error('入边素材节点不存在');
+          if (edge.source === targetId) throw new Error('不能连接节点自身');
+          const key = JSON.stringify([edge.source, edge.sourceHandle || null, edge.targetHandle || null]);
+          if (connections.has(key)) throw new Error('节点包含重复入边');
+          connections.add(key);
+        }
+      };
+      const validateReferenceSources = (data: Record<string, any>) => {
+        if (data.strictReferences !== true || !Array.isArray(data.assetReferencePlan)) return;
+        for (const item of data.assetReferencePlan) {
+          const node = nodesRef.current.find((source) => source.id === item.sourceNodeId);
+          const source = node?.data || {};
+          const present = collectAgentNodeMedia(source).some((media) => media.kind === item.kind && media.url === normalizeCanvasMediaUrl(item.url));
+          if (!present || (item.sha256 && source.assetSha256 && item.sha256 !== source.assetSha256)) {
+            throw new Error(`素材 ${item.token} 已变化，请重新读取画布并核对来源`);
+          }
+        }
+      };
+      const createNode = (type: NodeType, options?: AddNodeOptions, incomingEdges: Omit<Edge, 'id' | 'target'>[] = []) => {
+        let nodeId: string | undefined;
+        flushSync(() => {
+          const id = addNode(type, options);
+          nodeId = id;
+          if (id && incomingEdges.length) {
+            setEdges((previous) => [...previous, ...incomingEdges.map((edge, index) => ({
+              ...edge,
+              id: `mcp-edge-${id}-${index}`,
+              target: id,
+            }))]);
+          }
+        });
+        return nodeId;
+      };
       const toScreenPoint = (value: unknown): { x: number; y: number } | undefined => {
         if (!value || typeof value !== 'object') return undefined;
         const point = value as { x?: unknown; y?: unknown };
@@ -2211,62 +2888,145 @@ const altDragCloneRef = useRef<{
           y: y * viewport.zoom + viewport.y,
         };
       };
+      const flowScreenCenter = () => {
+        const flowEl = document.querySelector('.react-flow') as HTMLElement | null;
+        const rect = flowEl?.getBoundingClientRect();
+        return rect
+          ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+          : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+      };
+      // MCP / 智能体要求"参考图"时，一律建立上传素材节点，再由连线提供给图像节点。
+      const createAgentReferenceUploadNode = (urls: string[], atScreen?: { x: number; y: number }) => createNode('upload', {
+        atScreen,
+        data: createUploadDataFromItems('image', buildAgentReferenceItems(urls)),
+      });
+      const connectAgentReferenceUploadNode = (uploadId: string, imageId: string, imageType: NodeType) => {
+        const edgeId = `mcp-edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        commitEdges((prev) => addEdge({
+          id: edgeId,
+          source: uploadId,
+          target: imageId,
+          type: 'default',
+        }, prev));
+        return edgeId;
+      };
+      // 参考图落位：有 at 时贴在图像节点左侧，否则贴在视口中心图像节点左侧。
+      const referenceUploadScreen = (imageType: NodeType, atScreen?: { x: number; y: number }) => {
+        if (atScreen) return { x: atScreen.x - 320, y: atScreen.y };
+        const center = flowScreenCenter();
+        const size = defaultSizeOf(imageType);
+        return { x: center.x - size.w / 2 - 320, y: center.y - size.h / 2 };
+      };
 
       for (const command of commands) {
+        if (useCanvasStore.getState().activeId !== targetCanvasId || commandEpoch !== agentCommandEpochRef.current) {
+          results.push({ ok: false, action: command.action, message: '画布已切换或用户已停止，取消剩余命令' });
+          break;
+        }
         try {
           switch (command.action) {
+            case 'read_canvas': {
+              results.push({ ok: true, action: command.action, message: '已读取当前画布', data: {
+                id: targetCanvasId, nodes: nodesRef.current, edges: edgesRef.current,
+                viewport: getViewport(), nextNodeSerialId: nextNodeSerialIdRef.current,
+              } });
+              break;
+            }
             case 'add_node': {
-              if (!validTypes.has(command.type)) {
+              const commandType = normalizeAgentNodeType((command as any).type);
+              if (!commandType) {
+                results.push({ ok: false, action: command.action, message: `未知节点类型：${String((command as any).type || '')}` });
                 break;
               }
-              const atScreen = command.at === 'center' ? undefined : toScreenPoint(command.at);
-              addNode(command.type, {
+              let atScreen = command.at === 'center' ? undefined : toScreenPoint(command.at);
+              const data = command.data && typeof command.data === 'object' ? command.data : {};
+              const nodeData = normalizeAgentNodeData(commandType, data);
+              const incomingEdges = command.incomingEdges ?? [];
+              validateIncomingEdges(incomingEdges);
+              validateReferenceSources(nodeData);
+              if (nodeData.strictReferences === true && !command.at && incomingEdges.length) {
+                const sources = nodesRef.current.filter((node) => incomingEdges.some((edge) => edge.source === node.id));
+                atScreen = toScreenPoint({
+                  x: Math.max(...sources.map((node) => node.position.x + (node.measured?.width ?? defaultSizeOf(node.type as NodeType).w))) + 140,
+                  y: Math.min(...sources.map((node) => node.position.y)),
+                });
+              }
+              // 参考图必须由上传素材节点提供：把命令写进节点的 referenceImages 转成上传节点 + 连线。
+              const referenceUrls = isAgentReferenceImageNodeType(commandType) ? collectAgentReferenceUrls(nodeData.referenceImages) : [];
+              let referenceUploadId: string | undefined;
+              if (referenceUrls.length > 0) {
+                referenceUploadId = createAgentReferenceUploadNode(referenceUrls, referenceUploadScreen(commandType, atScreen));
+                if (referenceUploadId) {
+                  nodeData.referenceImages = [];
+                  if (commandType === 'image-v4' && (!nodeData.imageV4Mode || nodeData.imageV4Mode === 'text-image')) nodeData.imageV4Mode = 'reference-image';
+                  const linked = buildAgentReferencePrompt(String(nodeData.prompt || ''), referenceUrls, referenceUploadId);
+                  nodeData.prompt = linked.prompt;
+                  nodeData.promptMentions = linked.mentions;
+                }
+              }
+              const nodeId = createNode(commandType, {
                 atScreen,
-                data: command.data && typeof command.data === 'object' ? command.data : undefined,
+                data: nodeData,
+              }, incomingEdges);
+              if (referenceUploadId && nodeId) connectAgentReferenceUploadNode(referenceUploadId, nodeId, commandType);
+              const meta = NODE_REGISTRY.find((item) => item.type === commandType);
+              results.push({
+                ok: true,
+                action: command.action,
+                message: `已创建${meta?.label || commandType}节点${nodeId ? `：${nodeId}` : ''}${referenceUploadId ? `，并添加上传素材节点（${referenceUrls.length} 张参考图）` : ''}`,
+                data: { nodeId, uploadNodeId: referenceUploadId, referenceCount: referenceUrls.length || undefined },
               });
               break;
             }
             case 'select_node': {
               const ids = new Set([...(command.nodeIds || []), command.nodeId || ''].filter(Boolean));
               if (ids.size === 0) {
-                results.push({ ok: false, action: command.action, message: '[text]' });
+                results.push({ ok: false, action: command.action, message: '未提供节点 ID' });
                 break;
               }
-              setNodes((prev) => prev.map((node) => ({ ...node, selected: ids.has(node.id) })));
+              const missing = [...ids].filter((id) => !nodesRef.current.some((node) => node.id === id));
+              if (missing.length) throw new Error(`未找到节点：${missing.join(', ')}`);
+              commitNodes((prev) => prev.map((node) => ({ ...node, selected: ids.has(node.id) })));
+              results.push({ ok: true, action: command.action, message: `已选中 ${ids.size} 个节点` });
               break;
             }
             case 'delete_selected': {
+              if (command.confirm !== true) throw new Error('删除节点需要确认');
               const selectedIds = nodesRef.current.filter((node) => node.selected).map((node) => node.id);
               if (selectedIds.length === 0) {
-                results.push({ ok: false, action: command.action, message: '[text]' });
+                results.push({ ok: false, action: command.action, message: '没有选中的节点' });
                 break;
               }
               const idSet = new Set(selectedIds);
               markManualNodeDeletion(idSet, nodesRef.current);
-              setNodes((prev) => prev.filter((node) => !idSet.has(node.id)));
-              setEdges((prev) => prev.filter((edge) => !idSet.has(edge.source) && !idSet.has(edge.target)));
+              commitNodes((prev) => prev.filter((node) => !idSet.has(node.id)));
+              commitEdges((prev) => prev.filter((edge) => !idSet.has(edge.source) && !idSet.has(edge.target)));
+              results.push({ ok: true, action: command.action, message: `已删除 ${selectedIds.length} 个节点` });
               break;
             }
             case 'focus_node': {
               const node = nodesRef.current.find((item) => item.id === command.nodeId);
               if (!node) {
+                results.push({ ok: false, action: command.action, message: `未找到节点：${command.nodeId}` });
                 break;
               }
               const size = defaultSizeOf((node.type || 'text') as NodeType);
-              setNodes((prev) => prev.map((item) => ({ ...item, selected: item.id === node.id })));
+              commitNodes((prev) => prev.map((item) => ({ ...item, selected: item.id === node.id })));
               setCenter(node.position.x + size.w / 2, node.position.y + size.h / 2, {
                 zoom: Number(command.zoom) || getViewport().zoom,
                 duration: 420,
               });
+              results.push({ ok: true, action: command.action, message: `已定位节点：${node.id}` });
               break;
             }
             case 'fit_view': {
               fitView({ padding: 0.18, duration: 420, minZoom: 0.05, maxZoom: 1.15 });
-              results.push({ ok: true, action: command.action, message: '[text]' });
+              results.push({ ok: true, action: command.action, message: '已总览画布' });
               break;
             }
             case 'set_viewport': {
               const zoom = Number(command.zoom);
+              if (needsSave) checkpoint();
               await setViewport(
                 {
                   x: Number(command.x) || 0,
@@ -2275,32 +3035,487 @@ const altDragCloneRef = useRef<{
                 },
                 { duration: 420 },
               );
-              results.push({ ok: true, action: command.action, message: '[text]' });
+              results.push({ ok: true, action: command.action, message: '已更新视口' });
               break;
             }
             case 'update_node_data': {
               const data = command.data && typeof command.data === 'object' ? command.data : null;
               if (!data) {
-                results.push({ ok: false, action: command.action, message: '[text]' });
+                results.push({ ok: false, action: command.action, message: '未提供节点数据' });
                 break;
               }
+              const targetNode = nodesRef.current.find((node) => node.id === command.nodeId);
+              if (targetNode && command.expectedData && Object.entries(command.expectedData).some(([key, value]) => (
+                JSON.stringify(targetNode.data?.[key] ?? null) !== JSON.stringify(value ?? null)
+              ))) {
+                throw new Error('节点内容已被其他编辑者修改，请读取最新节点后再提交这些字段');
+              }
+              const targetType = normalizeAgentNodeType(targetNode?.type) || ((targetNode?.type || '') as NodeType);
+              const nodeData = normalizeAgentNodeData(targetType, data, 'patch');
+              if (command.expectedIncomingEdges || command.incomingEdges || command.removeEdgeIds) {
+                if (!targetNode || !Array.isArray(command.expectedIncomingEdges) || nodeData.strictReferences !== true) {
+                  throw new Error('更新素材连线需要当前目标节点及严格引用计划');
+                }
+                const existing = edgesRef.current.filter((edge) => edge.target === targetNode.id);
+                const expected = new Map(command.expectedIncomingEdges.map((edge) => [edge.id, edge]));
+                if (existing.length !== expected.size || existing.some((edge) => {
+                  const prior = expected.get(edge.id);
+                  return !prior || edge.source !== prior.source || (edge.sourceHandle || null) !== (prior.sourceHandle || null)
+                    || (edge.targetHandle || null) !== (prior.targetHandle || null);
+                })) {
+                  throw new Error('目标连线已被其他编辑者修改，请重新读取画布');
+                }
+                const removeIds = new Set(command.removeEdgeIds || []);
+                if (removeIds.size && (command.confirm !== true || [...removeIds].some((id) => !expected.has(id)))) {
+                  throw new Error('替换旧素材线需要确认，并且仅能移除目标节点的入边');
+                }
+                const incoming = command.incomingEdges || [];
+                validateIncomingEdges([...existing.filter((edge) => !removeIds.has(edge.id)), ...incoming], targetNode.id);
+                validateReferenceSources(nodeData);
+                const edgeBatchId = `mcp-edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                const newEdges = incoming.map((edge, index) => ({ ...edge, id: `${edgeBatchId}-${index}`, target: targetNode.id }));
+                flushSync(() => {
+                  setNodes((previous) => previous.map((node) => node.id === targetNode.id ? { ...node, data: { ...node.data, ...nodeData } } : node));
+                  setEdges((previous) => [...previous.filter((edge) => !removeIds.has(edge.id)), ...newEdges]);
+                });
+                results.push({ ok: true, action: command.action, message: '已更新节点的提示词与素材连线', data: { nodeId: targetNode.id } });
+                break;
+              }
+              // 与 add_node 同一规则：参考图改由上传素材节点提供。
+              const referenceUrls = targetNode && isAgentReferenceImageNodeType(targetType) ? collectAgentReferenceUrls(nodeData.referenceImages) : [];
+              let referenceUploadId: string | undefined;
+              if (targetNode && referenceUrls.length > 0) {
+                const viewport = getViewport();
+                const targetScreen = {
+                  x: targetNode.position.x * viewport.zoom + viewport.x,
+                  y: targetNode.position.y * viewport.zoom + viewport.y,
+                };
+                referenceUploadId = createAgentReferenceUploadNode(referenceUrls, { x: targetScreen.x - 320, y: targetScreen.y });
+                if (referenceUploadId) {
+                  nodeData.referenceImages = [];
+                  const mode = nodeData.imageV4Mode ?? targetNode.data?.imageV4Mode;
+                  if (targetType === 'image-v4' && (!mode || mode === 'text-image')) nodeData.imageV4Mode = 'reference-image';
+                  const prompt = String(nodeData.prompt || (targetNode.data as any)?.prompt || '');
+                  const linked = buildAgentReferencePrompt(prompt, referenceUrls, referenceUploadId);
+                  nodeData.prompt = linked.prompt;
+                  nodeData.promptMentions = linked.mentions;
+                }
+              }
               let found = false;
-              setNodes((prev) =>
+              commitNodes((prev) =>
                 prev.map((node) => {
                   if (node.id !== command.nodeId) return node;
                   found = true;
-                  return { ...node, data: { ...(node.data || {}), ...data } };
+                  return { ...node, data: { ...node.data, ...nodeData } };
                 }),
               );
+              if (referenceUploadId && found) connectAgentReferenceUploadNode(referenceUploadId, command.nodeId, targetType);
               results.push({
                 ok: found,
                 action: command.action,
-                message: found ? '节点数据已更新' : `未找到节点：${command.nodeId}`,
+                message: found
+                  ? `节点数据已更新${referenceUploadId ? `，参考图已改由上传素材节点提供（${referenceUrls.length} 张）` : ''}`
+                  : `未找到节点：${command.nodeId}`,
+                data: referenceUploadId ? { uploadNodeId: referenceUploadId, referenceCount: referenceUrls.length } : undefined,
+              });
+              break;
+            }
+            case 'delete_nodes': {
+              if (command.confirm !== true) throw new Error('删除节点需要确认');
+              const ids = Array.isArray(command.nodeIds) ? command.nodeIds.filter(Boolean) : [];
+              if (ids.length === 0) {
+                results.push({ ok: false, action: command.action, message: '未提供节点 ID' });
+                break;
+              }
+              const idSet = new Set(ids);
+              const missing = ids.filter((id) => !nodesRef.current.some((node) => node.id === id));
+              if (missing.length) throw new Error(`未找到节点：${missing.join(', ')}`);
+              markManualNodeDeletion(idSet, nodesRef.current);
+              commitNodes((prev) => prev.filter((node) => !idSet.has(node.id)));
+              commitEdges((prev) => prev.filter((edge) => !idSet.has(edge.source) && !idSet.has(edge.target)));
+              results.push({ ok: true, action: command.action, message: `已删除 ${ids.length} 个节点` });
+              break;
+            }
+            case 'update_node_position': {
+              const x = Number(command.x);
+              const y = Number(command.y);
+              if (!Number.isFinite(x) || !Number.isFinite(y)) {
+                results.push({ ok: false, action: command.action, message: '节点位置无效' });
+                break;
+              }
+              let found = false;
+              commitNodes((prev) => prev.map((node) => {
+                if (node.id !== command.nodeId) return node;
+                found = true;
+                return { ...node, position: { x, y } };
+              }));
+              results.push({ ok: found, action: command.action, message: found ? '节点位置已更新' : `未找到节点：${command.nodeId}` });
+              break;
+            }
+            case 'add_edge': {
+              if (!command.source || !command.target) {
+                results.push({ ok: false, action: command.action, message: '连线必须提供 source 和 target' });
+                break;
+              }
+              if (![command.source, command.target].every((id) => nodesRef.current.some((node) => node.id === id))) throw new Error('连线端点节点不存在');
+              if (command.source === command.target) throw new Error('不能连接节点自身');
+              const existing = edgesRef.current.find((edge) => edge.source === command.source && edge.target === command.target
+                && (edge.sourceHandle || null) === (command.sourceHandle || null) && (edge.targetHandle || null) === (command.targetHandle || null));
+              if (existing) {
+                results.push({ ok: true, action: command.action, message: '连线已存在', data: { edgeId: existing.id } });
+                break;
+              }
+              const edgeId = `mcp-edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+              commitEdges((prev) => addEdge({
+                id: edgeId,
+                source: command.source,
+                target: command.target,
+                sourceHandle: command.sourceHandle,
+                targetHandle: command.targetHandle,
+                type: command.type || 'default',
+                data: command.data,
+              }, prev));
+              results.push({ ok: true, action: command.action, message: `已创建连线：${edgeId}`, data: { edgeId } });
+              break;
+            }
+            case 'delete_edge': {
+              if (command.confirm !== true) throw new Error('删除连线需要确认');
+              let found = false;
+              commitEdges((prev) => prev.filter((edge) => {
+                if (edge.id !== command.edgeId) return true;
+                found = true;
+                return false;
+              }));
+              results.push({ ok: found, action: command.action, message: found ? '连线已删除' : `未找到连线：${command.edgeId}` });
+              break;
+            }
+            case 'run_node':
+              if (!nodesRef.current.some((node) => node.id === command.nodeId)) throw new Error(`未找到节点：${command.nodeId}`);
+              useRunBusStore.getState().triggerRun(command.nodeId, 'single');
+              results.push({ ok: true, action: command.action, message: `已触发节点运行：${command.nodeId}` });
+              break;
+            case 'run_selected': {
+              const ids = Array.isArray(command.nodeIds) && command.nodeIds.length > 0
+                ? command.nodeIds
+                : nodesRef.current.filter((node) => node.selected).map((node) => node.id);
+              if (ids.length === 0) {
+                results.push({ ok: false, action: command.action, message: '没有可运行的选中节点' });
+                break;
+              }
+              if (ids.some((id) => !nodesRef.current.some((node) => node.id === id))) throw new Error('包含不存在的节点 ID');
+              useRunBusStore.getState().triggerRunMany(ids, 'batch');
+              results.push({ ok: true, action: command.action, message: `已触发 ${ids.length} 个节点运行` });
+              break;
+            }
+            case 'run_all':
+            case 'cancel_run':
+              if (needsSave) checkpoint();
+              if (mcpRunHandlerRef.current) await mcpRunHandlerRef.current(command);
+              results.push({ ok: true, action: command.action, message: command.action === 'run_all' ? '已完成画布批量运行' : '已请求停止运行' });
+              break;
+            case 'import_media': {
+              const items = Array.isArray((command as any).items)
+                ? (command as any).items.filter((item: any) => item?.url && ['image', 'video', 'audio'].includes(item.kind))
+                : [];
+              if (items.length === 0) {
+                results.push({ ok: false, action: command.action, message: '没有可导入的素材' });
+                break;
+              }
+              const grouped = (['image', 'video', 'audio'] as MediaKind[])
+                .map((kind) => ({ kind, items: items.filter((item: any) => item.kind === kind) }))
+                .filter((group) => group.items.length > 0);
+              const anchor = (command as any).at ? toScreenPoint((command as any).at) : undefined;
+              const baseX = anchor?.x ?? window.innerWidth / 2;
+              const baseY = anchor?.y ?? window.innerHeight / 2;
+              const nodeIds: string[] = [];
+              grouped.forEach((group, index) => {
+                const nodeId = createNode('upload', {
+                  atScreen: { x: baseX - 260 + index * 300, y: baseY },
+                  data: createUploadDataFromItems(group.kind, group.items as MediaItem[]),
+                });
+                if (nodeId) nodeIds.push(nodeId);
+              });
+              results.push({ ok: nodeIds.length > 0, action: command.action, message: `已导入 ${items.length} 个素材`, data: { nodeIds } });
+              break;
+            }
+            case 'prepare_video': {
+              const rawItems = Array.isArray((command as any).items)
+                ? (command as any).items.filter((item: any) => item?.url && item.kind === 'image')
+                : [];
+              if (rawItems.length === 0) {
+                results.push({ ok: false, action: command.action, message: '没有可用于视频的图片' });
+                break;
+              }
+              const imageItems = rawItems as MediaItem[];
+              const sourceFields: Array<[string, boolean]> = [
+                ['imageUrl', false], ['imageUrls', true], ['urls', true], ['generatedImages', true], ['referenceImages', true],
+              ];
+              const existingByUrl = new Map<string, { sourceNodeId: string; sourceField: string; sourceIndex: number; name?: string }>();
+              for (const sourceNode of nodesRef.current) {
+                const sourceData = (sourceNode.data || {}) as Record<string, any>;
+                for (const [field, isArray] of sourceFields) {
+                  const values = isArray ? (Array.isArray(sourceData[field]) ? sourceData[field] : []) : [sourceData[field]];
+                  values.forEach((url: unknown, index: number) => {
+                    if (typeof url !== 'string' || !url.trim() || existingByUrl.has(url.trim())) return;
+                    existingByUrl.set(url.trim(), {
+                      sourceNodeId: sourceNode.id,
+                      sourceField: field,
+                      sourceIndex: index,
+                      name: sourceData.fileNames?.[index] || sourceData.fileName,
+                    });
+                  });
+                }
+              }
+              const resolvedItems = imageItems.map((item) => {
+                const explicit = item.sourceNodeId && nodesRef.current.some((node) => node.id === item.sourceNodeId)
+                  ? item
+                  : existingByUrl.get(item.url);
+                return explicit ? { ...item, ...explicit } : item;
+              });
+              const newItems = resolvedItems.filter((item) => !item.sourceNodeId);
+              const reusedItems = resolvedItems.filter((item) => !!item.sourceNodeId);
+              const selectedIndexes = Array.isArray((command as any).mentionIndexes) && (command as any).mentionIndexes.length > 0
+                ? (command as any).mentionIndexes.map((value: any) => Number(value)).filter((value: number) => value >= 1 && value <= resolvedItems.length)
+                : resolvedItems.map((_item, index) => index + 1);
+              const uniqueIndexes: number[] = Array.from(new Set<number>(selectedIndexes));
+              let prompt = String((command as any).prompt || '').trim();
+              const missingTokens = uniqueIndexes.map((index) => `@image${index}`).filter((token) => !hasMentionToken(prompt, token));
+              if (missingTokens.length > 0) prompt = `${prompt}${prompt ? ' ' : ''}${missingTokens.join(' ')}`;
+              const anchor = (command as any).at ? toScreenPoint((command as any).at) : undefined;
+              const baseX = anchor?.x ?? window.innerWidth / 2;
+              const baseY = anchor?.y ?? window.innerHeight / 2;
+              const uploadId = newItems.length > 0 ? createNode('upload', {
+                atScreen: { x: baseX - 300, y: baseY },
+                data: createUploadDataFromItems('image', newItems),
+              }) : undefined;
+              const externalIndex = new Map(newItems.map((item, index) => [item.url, index]));
+              const videoType = validTypes.has((command as any).videoNodeType) ? (command as any).videoNodeType as NodeType : 'seedance';
+              const promptMentions = uniqueIndexes.map((index) => {
+                const token = `@image${index}`;
+                const start = findMentionTokenIndex(prompt, token);
+                if (start < 0) return null;
+                const item = resolvedItems[index - 1];
+                const sourceNodeId = item.sourceNodeId || uploadId;
+                return {
+                  id: `mcp:${sourceNodeId || 'upload'}:${index}`,
+                  kind: 'image' as const,
+                  materialKey: `image:${item.url}`,
+                  url: item.url,
+                  label: item.name || `图片${index}`,
+                  sourceNodeId,
+                  sourceField: item.sourceField || 'imageUrls',
+                  sourceIndex: item.sourceIndex ?? externalIndex.get(item.url) ?? index - 1,
+                  token,
+                  start,
+                  end: start + token.length,
+                };
+              }).filter(Boolean);
+              const sourceNodeIds = Array.from(new Set(resolvedItems.map((item) => item.sourceNodeId || uploadId).filter(Boolean))) as string[];
+              const sourceNodes = nodesRef.current.filter((node) => sourceNodeIds.includes(node.id));
+              const viewport = getViewport();
+              const rightmost = sourceNodes.reduce((max, node) => {
+                const size = defaultSizeOf((node.type || 'upload') as NodeType);
+                return Math.max(max, node.position.x * viewport.zoom + viewport.x + size.w * viewport.zoom);
+              }, 0);
+              const sourceTop = sourceNodes.length
+                ? sourceNodes.reduce((sum, node) => sum + node.position.y * viewport.zoom + viewport.y, 0) / sourceNodes.length
+                : baseY;
+              const videoId = createNode(videoType, {
+                atScreen: { x: sourceNodes.length ? rightmost + 360 : baseX + 140, y: sourceTop },
+                data: {
+                  prompt, promptMentions, materialOrder: [],
+                  ...((command as any).ratio ? { ratio: (command as any).ratio } : {}),
+                },
+              });
+              if (videoId && sourceNodeIds.length > 0) {
+                commitEdges((prev) => {
+                  let next = prev;
+                  for (const sourceNodeId of sourceNodeIds) {
+                    const edgeId = `mcp-edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                    next = addEdge({ id: edgeId, source: sourceNodeId, target: videoId, type: 'default' }, next);
+                  }
+                  return next;
+                });
+                if ((command as any).autoRun !== false) {
+                  useRunBusStore.getState().triggerRun(videoId, 'single');
+                }
+                results.push({
+                  ok: true,
+                  action: command.action,
+                  message: `已创建视频节点并复用 ${reusedItems.length} 张、导入 ${newItems.length} 张图片${(command as any).autoRun !== false ? '，已提交运行' : ''}`,
+                  data: { uploadNodeId: uploadId, sourceNodeIds, videoNodeId: videoId, imageCount: resolvedItems.length, reusedCount: reusedItems.length, importedCount: newItems.length, mentionedImages: uniqueIndexes, prompt },
+                });
+              } else {
+                results.push({ ok: false, action: command.action, message: '创建视频工作流失败' });
+              }
+              break;
+            }
+            case 'prepare_image': {
+              const isDoubaoSkill = command.providerId === DOUBAO_SEEDREAM_55_IMAGE_SOURCE.providerId;
+              if (isDoubaoSkill && command.model !== DOUBAO_SEEDREAM_55_IMAGE_SOURCE.providerModel) {
+                results.push({ ok: false, action: command.action, message: '请选择豆包 CLI 的 Seedream 5.5 技能。' });
+                break;
+              }
+              const imageSource = isDoubaoSkill ? DOUBAO_SEEDREAM_55_IMAGE_SOURCE
+                : command.providerId === 'volcengine' && command.model
+                  ? { ...SEEDREAM_55_IMAGE_SOURCE, providerModel: command.model } : undefined;
+              const rawItems = Array.isArray((command as any).items)
+                ? (command as any).items.filter((item: any) => item?.url && item.kind === 'image')
+                : [];
+              if (rawItems.length === 0) {
+                results.push({ ok: false, action: command.action, message: '没有可用于生图的参考图片' });
+                break;
+              }
+              const imageItems = rawItems as MediaItem[];
+              let prompt = String((command as any).prompt || '').trim();
+              if (!prompt) {
+                results.push({ ok: false, action: command.action, message: '生图提示词不能为空' });
+                break;
+              }
+              // 优先复用 MCP 扫描到的当前画布素材节点；只有没有来源节点的外部图片才创建上传节点。
+              const sourceFields: Array<[string, boolean]> = [
+                ['imageUrl', false], ['imageUrls', true], ['urls', true], ['generatedImages', true], ['referenceImages', true],
+              ];
+              const existingByUrl = new Map<string, { sourceNodeId: string; sourceField: string; sourceIndex: number; name?: string }>();
+              for (const sourceNode of nodesRef.current) {
+                const sourceData = (sourceNode.data || {}) as Record<string, any>;
+                for (const [field, isArray] of sourceFields) {
+                  const values = isArray ? (Array.isArray(sourceData[field]) ? sourceData[field] : []) : [sourceData[field]];
+                  values.forEach((url: unknown, index: number) => {
+                    if (typeof url !== 'string' || !url.trim() || existingByUrl.has(url.trim())) return;
+                    existingByUrl.set(url.trim(), {
+                      sourceNodeId: sourceNode.id,
+                      sourceField: field,
+                      sourceIndex: index,
+                      name: sourceData.fileNames?.[index] || sourceData.fileName,
+                    });
+                  });
+                }
+              }
+              const resolvedItems = imageItems.map((item) => {
+                const explicit = item.sourceNodeId && nodesRef.current.some((node) => node.id === item.sourceNodeId)
+                  ? item
+                  : existingByUrl.get(item.url);
+                return explicit ? { ...item, ...explicit } : item;
+              });
+              const newItems = resolvedItems.filter((item) => !item.sourceNodeId);
+              const reusedItems = resolvedItems.filter((item) => !!item.sourceNodeId);
+              const anchor = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+              const uploadId = newItems.length > 0
+                ? createNode('upload', {
+                  atScreen: { x: anchor.x - 300, y: anchor.y },
+                  data: createUploadDataFromItems('image', newItems),
+                })
+                : undefined;
+              const externalIndex = new Map(newItems.map((item, index) => [item.url, index]));
+              const imageType = validTypes.has((command as any).imageNodeType) ? (command as any).imageNodeType as NodeType : 'image-v4';
+              const promptMentions = resolvedItems.map((item, index) => {
+                const token = `@image${index + 1}`;
+                if (!hasMentionToken(prompt, token)) prompt = `${prompt} ${token}`.trim();
+                const start = findMentionTokenIndex(prompt, token);
+                const sourceNodeId = item.sourceNodeId || uploadId;
+                const sourceIndex = item.sourceIndex ?? externalIndex.get(item.url) ?? index;
+                return {
+                  id: `mcp:${sourceNodeId || 'upload'}:${index + 1}`,
+                  kind: 'image' as const,
+                  materialKey: `image:${item.url}`,
+                  url: item.url,
+                  label: item.name || (item as any).name || `图片${index + 1}`,
+                  sourceNodeId,
+                  sourceField: item.sourceField || 'imageUrls',
+                  sourceIndex,
+                  token,
+                  start,
+                  end: start + token.length,
+                };
+              });
+              const sourceNodeIds = Array.from(new Set(resolvedItems.map((item) => item.sourceNodeId || uploadId).filter(Boolean))) as string[];
+              const sourceNodes = nodesRef.current.filter((node) => sourceNodeIds.includes(node.id));
+              const viewport = getViewport();
+              const rightmost = sourceNodes.reduce((max, node) => {
+                const size = defaultSizeOf((node.type || 'upload') as NodeType);
+                return Math.max(max, node.position.x * viewport.zoom + viewport.x + size.w * viewport.zoom);
+              }, 0);
+              const sourceTop = sourceNodes.length
+                ? sourceNodes.reduce((sum, node) => sum + node.position.y * viewport.zoom + viewport.y, 0) / sourceNodes.length
+                : anchor.y;
+              const imageId = createNode(imageType, {
+                atScreen: { x: sourceNodes.length ? rightmost + 360 : anchor.x + 140, y: sourceTop },
+                data: {
+                  prompt, promptMentions, materialOrder: [], referenceImages: [], imageV4Mode: 'reference-image',
+                  ...imageSource,
+                  ...((command as any).aspectRatio ? { aspectRatio: (command as any).aspectRatio } : {}),
+                },
+              });
+              if (imageId && sourceNodeIds.length > 0) {
+                commitEdges((prev) => {
+                  let next = prev;
+                  for (const sourceNodeId of sourceNodeIds) {
+                    const edgeId = `mcp-edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                    next = addEdge({ id: edgeId, source: sourceNodeId, target: imageId, type: 'default' }, next);
+                  }
+                  return next;
+                });
+                if ((command as any).autoRun !== false) {
+                  useRunBusStore.getState().triggerRun(imageId, 'single');
+                }
+                results.push({ ok: true, action: command.action, message: `已创建生图节点并复用 ${reusedItems.length} 张、导入 ${newItems.length} 张参考图${(command as any).autoRun !== false ? '，已提交运行' : ''}`, data: { uploadNodeId: uploadId, sourceNodeIds, imageNodeId: imageId, reusedCount: reusedItems.length, importedCount: newItems.length, prompt } });
+              } else {
+                results.push({ ok: false, action: command.action, message: '创建生图工作流失败' });
+              }
+              break;
+            }
+            case 'apply_template': {
+              const template = CANVAS_TEMPLATES.find((item) => item.id === (command as any).templateId);
+              if (!template) {
+                results.push({ ok: false, action: command.action, message: `未知模板：${String((command as any).templateId || '')}` });
+                break;
+              }
+              const built = template.build();
+              commitNodes((prev) => [
+                ...prev.map((node) => ({ ...node, selected: false })),
+                ...assignActiveNodeSerials(built.nodes.map((node) => ({ ...node, selected: true })), prev),
+              ]);
+              commitEdges((prev) => [...prev, ...built.edges.map((edge) => ({ ...edge, type: 'default' }))]);
+              if ((command as any).autoRun === true) {
+                checkpoint();
+                await mcpRunHandlerRef.current?.({ action: 'run_all' });
+              }
+              results.push({ ok: true, action: command.action, message: `已添加模板：${template.name}`, data: { templateId: template.id, nodeIds: built.nodes.map((node) => node.id) } });
+              break;
+            }
+            case 'tidy_layout': {
+              // 按依赖从左到右排列（上游在下游左侧），分组随成员重排，只移动位置、不删除不生成。
+              const requestedScope = (command as any).scope;
+              const tidied = tidyCanvasNodes(nodesRef.current, edgesRef.current, {
+                scope: requestedScope === 'selected' || requestedScope === 'all' ? requestedScope : 'auto',
+                gap: Number((command as any).gap) || undefined,
+                columnGap: Number((command as any).columnGap) || undefined,
+                maxRows: Number((command as any).maxRows) || undefined,
+              });
+              if (!tidied.moves.length) {
+                const noMoveNote = tidied.warnings.length ? `；提示：${tidied.warnings.map((w) => w.message).join(' ')}` : '';
+                results.push({
+                  ok: true,
+                  action: command.action,
+                  message: `画布已经是整理后的布局，无需移动${noMoveNote}`,
+                  data: { scope: tidied.scope, moved: 0, tiers: tidied.tiers, layers: tidied.layers, warnings: tidied.warnings },
+                });
+                break;
+              }
+              commitNodes(() => applyCanvasTidyLayout(nodesRef.current, tidied));
+              fitView({ padding: 0.18, duration: 420, minZoom: 0.05, maxZoom: 1.15 });
+              const warningNote = tidied.warnings.length ? `；提示：${tidied.warnings.map((w) => w.message).join(' ')}` : '';
+              results.push({
+                ok: true,
+                action: command.action,
+                message: `已按依赖整理 ${tidied.moves.length} 个节点（${tidied.scope === 'selected' ? '选中范围' : '整张画布'}）：上游在左、下游在右${warningNote}`,
+                data: { scope: tidied.scope, moved: tidied.moves.length, tiers: tidied.tiers, layers: tidied.layers, warnings: tidied.warnings },
               });
               break;
             }
             default:
-              results.push({ ok: false, action: (command as any).action || 'unknown', message: '[text]' });
+              results.push({ ok: false, action: (command as any).action || 'unknown', message: '未知画布命令' });
           }
         } catch (error: any) {
           results.push({
@@ -2310,16 +3525,18 @@ const altDragCloneRef = useRef<{
           });
         }
       }
-      return results;
+      return needsSave && targetCanvasId
+        ? confirmCanvasCommandSave(targetCanvasId, results, () => saveAgentCanvas(targetCanvasId, checkpointed))
+        : results;
     },
-    [addNode, fitView, getViewport, markManualNodeDeletion, setCenter, setViewport],
+    [addNode, assignActiveNodeSerials, captureCanvasDraft, fitView, getViewport, loaded, loadedCanvasId, markManualNodeDeletion, saveAgentCanvas, setCenter, setViewport],
   );
 
   const createUploadNodesFromFiles = useCallback(
     async (rawFiles: File[], atScreen?: { x: number; y: number }) => {
       const seenFiles = new Set<string>();
       const dedupedFiles = rawFiles.filter((file) => {
-        const kind = inferCanvasMediaKind(file);
+        const kind = inferMediaKindFromFile(file);
         if (!kind) return true;
         const key = canvasMediaFileKey(file);
         if (seenFiles.has(key)) return false;
@@ -2329,7 +3546,7 @@ const altDragCloneRef = useRef<{
       const buckets: Record<MediaKind, File[]> = { image: [], video: [], audio: [] };
       let skipped = 0;
       dedupedFiles.forEach((file) => {
-        const kind = inferCanvasMediaKind(file);
+        const kind = inferMediaKindFromFile(file);
         if (!kind) {
           skipped += 1;
           return;
@@ -2413,7 +3630,7 @@ const altDragCloneRef = useRef<{
       let firstKind: MediaKind | null = null;
       let skipped = 0;
       rawFiles.forEach((file) => {
-        const kind = inferCanvasMediaKind(file);
+        const kind = inferMediaKindFromFile(file);
         if (!kind) {
           skipped += 1;
           return;
@@ -2598,8 +3815,7 @@ const altDragCloneRef = useRef<{
     async (ids: string[]) => {
       const items = getDownloadableItemsFromNodes(ids);
       if (items.length === 0) {
-        logBus.warn('[text]', '[text]');
-        return;
+                return;
       }
       for (let i = 0; i < items.length; i += 1) {
         await downloadMaterialItem(items[i], i);
@@ -2659,8 +3875,7 @@ const altDragCloneRef = useRef<{
   const insertWorkflowFragment = useCallback(
     (fragment: SendNodeFragment, options: InsertWorkflowOptions = {}) => {
       if (!fragment?.nodes?.length) {
-        logBus.warn('[text]', '[text]');
-        return;
+                return;
       }
       const base = options.atScreen ? screenToFlowPosition(options.atScreen) : basePositionForActiveSend();
       const placedInstance = placeInstantiatedNodeFragment(
@@ -2751,8 +3966,8 @@ const altDragCloneRef = useRef<{
           viewport: data.viewport || { x: 0, y: 0, zoom: 1 },
           nextNodeSerialId: freshSerials.nextNodeSerialId,
         };
-        await api.saveCanvasData(targetCanvasId, payload);
-        api.autoSaveCanvasData(targetCanvasId, payload).catch(() => {});
+        const persisted = await api.saveCanvasData(targetCanvasId, payload, { revision: data.revision });
+        api.autoSaveCanvasData(targetCanvasId, persisted).catch(() => {});
         await loadCanvases();
         if (switchAfter) setActive(targetCanvasId);
         setSendModal(null);
@@ -2835,8 +4050,8 @@ const altDragCloneRef = useRef<{
         viewport: data.viewport || { x: 0, y: 0, zoom: 1 },
         nextNodeSerialId: freshSerials.nextNodeSerialId,
       };
-      await api.saveCanvasData(targetCanvasId, payload);
-      api.autoSaveCanvasData(targetCanvasId, payload).catch(() => {});
+      const persisted = await api.saveCanvasData(targetCanvasId, payload, { revision: data.revision });
+      api.autoSaveCanvasData(targetCanvasId, persisted).catch(() => {});
       await loadCanvases();
       if (switchAfter) setActive(targetCanvasId);
       setSendModal(null);
@@ -2848,8 +4063,7 @@ const altDragCloneRef = useRef<{
   const saveWorkflowFragmentToResource = useCallback(
     async (fragment: SendNodeFragment | undefined, defaultTitle = '[text]') => {
       if (!fragment?.nodes?.length) {
-        logBus.warn('[text]', '[text]');
-        return false;
+                return false;
       }
       const title = window.prompt('[text]', defaultTitle);
       if (!title?.trim()) return false;
@@ -3011,10 +4225,41 @@ const altDragCloneRef = useRef<{
     return cloned as Node;
   }, [sanitizeCopiedNodeData]);
 
+  // Copying a selection keeps its upstream inputs, but never duplicates a node that is
+  // downstream of another selected node. This applies equally to Ctrl+C and “创建副本”.
+  const getCopySourceIds = useCallback((rawIds: string[]) => {
+    const requestedIds = new Set(rawIds);
+    const sourceIds = nodesRef.current
+      .filter((n) => requestedIds.has(n.id) && isVisibleCanvasNode(n))
+      .map((n) => n.id);
+    if (sourceIds.length <= 1) return sourceIds;
+    const sourceIdSet = new Set(sourceIds);
+    const outgoingBySource = new Map<string, string[]>();
+    for (const edge of edgesRef.current) {
+      const targets = outgoingBySource.get(edge.source) || [];
+      targets.push(edge.target);
+      outgoingBySource.set(edge.source, targets);
+    }
+    const downstreamSelectedIds = new Set<string>();
+    for (const sourceId of sourceIds) {
+      const visited = new Set<string>([sourceId]);
+      const stack = [...(outgoingBySource.get(sourceId) || [])];
+      while (stack.length > 0) {
+        const nextId = stack.pop();
+        if (!nextId || visited.has(nextId)) continue;
+        visited.add(nextId);
+        if (sourceIdSet.has(nextId)) downstreamSelectedIds.add(nextId);
+        stack.push(...(outgoingBySource.get(nextId) || []));
+      }
+    }
+    const prunedIds = sourceIds.filter((id) => !downstreamSelectedIds.has(id));
+    return prunedIds.length > 0 ? prunedIds : sourceIds;
+  }, []);
+
   const copyNodesByIds = useCallback((copyIds: string[]) => {
     const ns = nodesRef.current;
     const es = edgesRef.current;
-    const requestedIds = new Set(copyIds);
+    const requestedIds = new Set(getCopySourceIds(copyIds));
     const sel = ns.filter((n) => requestedIds.has(n.id));
     if (sel.length === 0) return;
     const ids = new Set(sel.map((n) => n.id));
@@ -3029,13 +4274,25 @@ const altDragCloneRef = useRef<{
     };
     pasteSerialRef.current = 0;
     setClipboardCount(sel.length);
-  }, []);
+  }, [getCopySourceIds]);
 
   const handleCopy = useCallback(() => {
     copyNodesByIds(nodesRef.current.filter((n) => n.selected && isVisibleCanvasNode(n)).map((n) => n.id));
   }, [copyNodesByIds]);
 
-  const handlePaste = useCallback((withLinks = false, includeOutgoingLinks = true) => {
+  useEffect(() => {
+    const onCopyOutputNode = (event: Event) => {
+      const detail = (event as CustomEvent<{ nodeId: string; canvasId: string }>).detail;
+      if (detail?.canvasId !== activeId) return;
+      const node = nodesRef.current.find((item) => item.id === detail.nodeId && item.type === 'output');
+      if (node) copyNodesByIds([node.id]);
+    };
+    window.addEventListener('penguin:copy-output-node', onCopyOutputNode);
+    return () => window.removeEventListener('penguin:copy-output-node', onCopyOutputNode);
+  }, [activeId, copyNodesByIds]);
+
+  // Pasted nodes inherit their original upstream inputs, but never reconnect to downstream nodes.
+  const handlePaste = useCallback((withLinks = true, includeOutgoingLinks = false) => {
     const cb = clipboardRef.current as (typeof clipboardRef.current & {
       incomingEdges?: Edge[];
       outgoingEdges?: Edge[];
@@ -3135,69 +4392,40 @@ const altDragCloneRef = useRef<{
 
   const handleDuplicate = useCallback(() => {
     handleCopy();
-    setTimeout(() => handlePaste(false), 0);
+    setTimeout(() => handlePaste(true, false), 0);
   }, [handleCopy, handlePaste]);
-
-  const getDuplicateSourceIds = useCallback((rawIds: string[]) => {
-    const requestedIds = new Set(rawIds);
-    const sourceIds = nodesRef.current
-      .filter((n) => requestedIds.has(n.id) && isVisibleCanvasNode(n))
-      .map((n) => n.id);
-    if (sourceIds.length <= 1) return sourceIds;
-    const sourceIdSet = new Set(sourceIds);
-    const outgoingBySource = new Map<string, string[]>();
-    for (const edge of edgesRef.current) {
-      const targets = outgoingBySource.get(edge.source) || [];
-      targets.push(edge.target);
-      outgoingBySource.set(edge.source, targets);
-    }
-    const downstreamSelectedIds = new Set<string>();
-    for (const sourceId of sourceIds) {
-      const visited = new Set<string>([sourceId]);
-      const stack = [...(outgoingBySource.get(sourceId) || [])];
-      while (stack.length > 0) {
-        const nextId = stack.pop();
-        if (!nextId || visited.has(nextId)) continue;
-        visited.add(nextId);
-        if (sourceIdSet.has(nextId)) downstreamSelectedIds.add(nextId);
-        stack.push(...(outgoingBySource.get(nextId) || []));
-      }
-    }
-    const prunedIds = sourceIds.filter((id) => !downstreamSelectedIds.has(id));
-    return prunedIds.length > 0 ? prunedIds : sourceIds;
-  }, []);
 
   const handleDuplicateWithLinks = useCallback((ids?: string[]) => {
     if (ids?.length) {
-      copyNodesByIds(getDuplicateSourceIds(ids));
+      copyNodesByIds(getCopySourceIds(ids));
     } else {
       const selectedIds = nodesRef.current
         .filter((n) => n.selected && isVisibleCanvasNode(n))
         .map((n) => n.id);
-      copyNodesByIds(getDuplicateSourceIds(selectedIds));
+      copyNodesByIds(getCopySourceIds(selectedIds));
     }
     setTimeout(() => handlePaste(true, false), 0);
-  }, [copyNodesByIds, getDuplicateSourceIds, handlePaste]);
+  }, [copyNodesByIds, getCopySourceIds, handlePaste]);
 
   const handleDeleteSelected = useCallback(() => {
     const selectedNodeIds = new Set(
       nodesRef.current.filter((n) => n.selected && isVisibleCanvasNode(n)).map((n) => n.id),
     );
-    const hasSelectedEdges = edgesRef.current.some((e) => e.selected);
+    const hasSelectedEdges = !edgesHidden && edgesRef.current.some((e) => e.selected);
     if (selectedNodeIds.size === 0 && !hasSelectedEdges) return;
     if (selectedNodeIds.size > 0) {
       markManualNodeDeletion(selectedNodeIds, nodesRef.current);
       setNodes((prev) => prev.filter((n) => !selectedNodeIds.has(n.id)));
     }
     setEdges((prev) =>
-      prev.filter((e) => !selectedNodeIds.has(e.source) && !selectedNodeIds.has(e.target) && !e.selected)
+      prev.filter((e) => !selectedNodeIds.has(e.source) && !selectedNodeIds.has(e.target) && (edgesHidden || !e.selected))
     );
     setSelectedCount(0);
-  }, [markManualNodeDeletion]);
+  }, [edgesHidden, markManualNodeDeletion]);
 
   const hasCanvasSelection = useCallback(
-    () => nodesRef.current.some((n) => n.selected) || edgesRef.current.some((e) => e.selected),
-    [],
+    () => nodesRef.current.some((n) => n.selected) || (!edgesHidden && edgesRef.current.some((e) => e.selected)),
+    [edgesHidden],
   );
 
   const handleExport = useCallback(() => {
@@ -3220,7 +4448,7 @@ const altDragCloneRef = useRef<{
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  }, []);
+  }, [activeId, getViewport]);
 
   const handleImportClick = useCallback(() => {
     fileInputRef.current?.click();
@@ -3386,6 +4614,94 @@ const altDragCloneRef = useRef<{
     },
     [isRunning, runNodesByDependencyBatches]
   );
+
+  mcpRunHandlerRef.current = async (command) => {
+    if (command.action === 'run_all') {
+      await handleRunAll();
+      return;
+    }
+    if (command.action === 'cancel_run') {
+      cancelRunRef.current = true;
+      useRunBusStore.getState().cancelAll();
+    }
+  };
+
+  const executeAgentCanvasCommandsRef = useRef(executeAgentCanvasCommands);
+  executeAgentCanvasCommandsRef.current = executeAgentCanvasCommands;
+  useEffect(() => {
+    if (!activeId || !loaded || loadedCanvasId !== activeId) return;
+    let stopped = false;
+    let timer: number | null = null;
+    // 自适应轮询：刚执行过命令立刻回来连取（60ms），热区 10 秒内保持 150ms，
+    // 长时间空闲退回 500ms（与原来 450ms 基本一致），不会让首次命令比现在更慢。
+    const BUSY_POLL_MS = 60;
+    const HOT_POLL_MS = 150;
+    const IDLE_POLL_MS = 500;
+    const HOT_WINDOW_MS = 10000;
+    let lastCommandAt = 0;
+    const canExecute = () => !stopped && !isDraggingRef.current
+      && liveCanvasIdRef.current === activeId && useCanvasStore.getState().activeId === activeId;
+    const poll = async () => {
+      if (stopped) return;
+      let handledCommand = false;
+      let hadError = false;
+      try {
+        if (!canExecute()) return;
+        const response = await fetch(`/api/mcp/commands/next?canvasId=${encodeURIComponent(activeId)}&claim=1`, {
+          cache: 'no-store', signal: AbortSignal.timeout(4000),
+        });
+        if (response.ok) {
+          const payload = await response.json();
+          const command = payload?.data;
+          if (command?.id && Array.isArray(command.commands)) {
+            handledCommand = true;
+            lastCommandAt = Date.now();
+            const claim = { claimToken: command.claimToken };
+            if (command.claimToken) {
+              try {
+                if (canExecute()) {
+                  await postMcpCommandState(command.id, 'start', claim);
+                }
+                if (!canExecute()) {
+                  await postMcpCommandState(command.id, 'release', claim);
+                  return;
+                }
+              } catch (error) {
+                if (!(error instanceof CanvasHttpError && error.status === 409)) {
+                  void postMcpCommandState(command.id, 'release', claim).catch(() => {});
+                  hadError = true;
+                }
+                return;
+              }
+            }
+            let result: AgentCanvasCommandResult[] = [];
+            try {
+              if (!canExecute()) throw new Error('画布状态已变化，未执行命令');
+              result = await executeAgentCanvasCommandsRef.current(command.commands as AgentCanvasCommand[]);
+            } catch (error: any) {
+              result = [{ ok: false, action: 'mcp', message: error?.message || String(error) }];
+            }
+            void deliverMcpCommandResult(command.id, { ...claim, ok: result.every((item) => item.ok), result })
+              .catch((error) => logBus.warn(`画布命令回执未送达：${error.message}`, 'MCP'));
+          }
+        }
+      } catch (_) {
+        // MCP is optional; a disconnected client must not affect canvas usage.
+        hadError = true;
+      } finally {
+        if (!stopped) {
+          const hot = Date.now() - lastCommandAt < HOT_WINDOW_MS;
+          const delay = handledCommand ? BUSY_POLL_MS : hadError ? 2000 : hot ? HOT_POLL_MS : IDLE_POLL_MS;
+          timer = window.setTimeout(poll, delay);
+        }
+      }
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [activeId, loaded, loadedCanvasId]);
 
   const getGroupMemberIds = useCallback((groupNode: Node, allNodes: Node[]) => {
     const gx = groupNode.position.x;
@@ -3633,6 +4949,8 @@ const altDragCloneRef = useRef<{
   const deleteReq = useGroupBusStore((s) => s.deleteReq);
   const clearExecuteReq = useGroupBusStore((s) => s.clearExecute);
   const clearDeleteReq = useGroupBusStore((s) => s.clearDelete);
+  const alignReq = useGroupBusStore((s) => s.alignReq);
+  const clearAlignReq = useGroupBusStore((s) => s.clearAlign);
 
   useEffect(() => {
     if (!executeReq) return;
@@ -3663,8 +4981,7 @@ const altDragCloneRef = useRef<{
       ? ids
       : nodesRef.current.filter((node) => node.selected).map((node) => node.id);
     if (targetIds.length === 0) {
-      logBus.warn('[text]', '[text]');
-      return;
+            return;
     }
     const result = applyNodeAlignment(nodesRef.current, targetIds, action, {
       grid: SNAP_GRID,
@@ -3678,6 +4995,40 @@ const altDragCloneRef = useRef<{
     setGuides({ vertical: [], horizontal: [] });
     setNodes(result.nodes);
   }, []);
+
+  useEffect(() => {
+    if (!alignReq) return;
+    clearAlignReq();
+    const { groupId, memberIds, action } = alignReq;
+    const result = applyNodeAlignment(nodesRef.current, memberIds, action as NodeAlignAction, {
+      grid: SNAP_GRID,
+      gridGap: 48,
+      alignGap: 32,
+    });
+    if (!result.changed) return;
+    const memberSet = new Set(memberIds);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of result.nodes) {
+      if (!memberSet.has(n.id)) continue;
+      const w = (n as any).measured?.width || (n as any).width || 200;
+      const h = (n as any).measured?.height || (n as any).height || 100;
+      minX = Math.min(minX, n.position.x);
+      minY = Math.min(minY, n.position.y);
+      maxX = Math.max(maxX, n.position.x + w);
+      maxY = Math.max(maxY, n.position.y + h);
+    }
+    setGuides({ vertical: [], horizontal: [] });
+    setNodes(result.nodes.map((n) => (
+      n.id === groupId && Number.isFinite(minX)
+        ? {
+            ...n,
+            position: { x: minX, y: minY },
+            data: { ...(n.data as object), width: maxX - minX, height: maxY - minY },
+          }
+        : n
+    )));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alignReq?.ts]);
 
   const onNodeDrag = useCallback(
     (_e: any, node: Node) => {
@@ -3933,6 +5284,7 @@ const altDragCloneRef = useRef<{
 
   const openNodeContextMenuAt = useCallback(
     (clientX: number, clientY: number, nodeId: string) => {
+      markPromptContextMenuSelection(nodeId);
       const currentNodes = nodesRef.current;
       let ids: string[];
       const currentSelected = currentNodes
@@ -4021,6 +5373,7 @@ const altDragCloneRef = useRef<{
         target.closest('[data-canvas-floating-ui], .t8-context-menu') ||
         pathHasElement((el) => el.matches('[data-canvas-floating-ui], .t8-context-menu'));
       if (fromFloatingUi) return;
+      if (target.closest('.t8-libtv-node-title')) return;
       const fromAnyNode =
         target.closest('.react-flow__node') ||
         pathHasElement((el) => el.classList.contains('react-flow__node'));
@@ -4059,6 +5412,22 @@ const altDragCloneRef = useRef<{
       if (onAddNodeRef) onAddNodeRef.current = null;
     };
   }, [onAddNodeRef, addNode]);
+
+  useEffect(() => {
+    if (!readyCanvasIdRef) return;
+    readyCanvasIdRef.current = loaded && loadedCanvasId === activeId ? activeId : null;
+    return () => {
+      readyCanvasIdRef.current = null;
+    };
+  }, [activeId, loaded, loadedCanvasId, readyCanvasIdRef]);
+
+  useEffect(() => {
+    if (!syncDirectorShotRef) return;
+    syncDirectorShotRef.current = syncDirectorShot;
+    return () => {
+      syncDirectorShotRef.current = null;
+    };
+  }, [syncDirectorShot, syncDirectorShotRef]);
 
   useEffect(() => {
     if (onInsertWorkflowRef) {
@@ -4156,46 +5525,36 @@ const altDragCloneRef = useRef<{
   }, []);
 
   const onConnect = useCallback(
-    (params: Connection) => {
+    (params: Connection, context?: { targetNode?: Node; sourceNodeIds?: string[] }) => {
       resetConnectionPanMode();
       const curNodes = nodesRef.current;
       const curEdges = edgesRef.current;
-      let tgt = curNodes.find((n) => n.id === params.target);
+      let tgt = curNodes.find((n) => n.id === params.target) || context?.targetNode;
       if (params.source === SEL_CONNECTOR_ID) {
-        const selSourceNodes = curNodes.filter(
-          (n) => n.selected && n.type !== 'groupBox' && isVisibleCanvasNode(n)
-        );
-        if (selSourceNodes.length > 0 && tgt) {
+        const sourceNodeIds = context?.sourceNodeIds
+          ?? connectingFromRef.current?.sourceNodeIds
+          ?? getSelectedConnectionSourceIds(curNodes);
+        if (tgt) {
+          const connections = resolveSelectionConnections(curNodes, sourceNodeIds, tgt, params.targetHandle ?? null);
           const stamp = Date.now();
           const rnd = Math.random().toString(36).slice(2, 6);
           const newEdges: Edge[] = [];
-          for (const srcNode of selSourceNodes) {
-            if (!isConnectionValid(srcNode, tgt)) continue;
-            const dup = curEdges.some(
-              (e) => e.source === srcNode.id && e.target === tgt!.id
-            );
-            if (dup) continue;
+          for (const connection of connections) {
+            const srcNode = curNodes.find((node) => node.id === connection.source)!;
             const outs = getNodeOutputs(srcNode);
             const ins = getNodeInputs(tgt);
             const matched = outs.find((o) => ins.includes(o) || o === 'any' || ins.includes('any'));
             const edgeColor = matched && matched !== 'any' ? PORT_COLOR[matched] : undefined;
             newEdges.push({
               id: `edge-${srcNode.id}-${tgt.id}-${stamp}-${rnd}-${newEdges.length}`,
-              source: srcNode.id,
-              target: tgt.id,
-              sourceHandle: null,
-              targetHandle: params.targetHandle ?? null,
+              ...connection,
               type: 'default',
               ...(edgeColor ? { style: { stroke: edgeColor, strokeWidth: 2 } } : {}),
               data: { portType: matched ?? 'any' },
             } as Edge);
           }
           if (newEdges.length > 0) {
-            setEdges((eds) => {
-              const existingIds = new Set(eds.map((e) => e.id));
-              const unique = newEdges.filter((e) => !existingIds.has(e.id));
-              return [...eds, ...unique];
-            });
+            setEdges((eds) => newEdges.reduce((current, edge) => addEdge(edge, current), eds));
           }
         }
         return;
@@ -4267,9 +5626,8 @@ const altDragCloneRef = useRef<{
       const tgt = curNodes.find((n) => n.id === (params as Connection).target);
       if ((params as Connection).source === SEL_CONNECTOR_ID) {
         if (!tgt) return false;
-        return curNodes.some((node) =>
-          node.selected && node.type !== 'groupBox' && isVisibleCanvasNode(node) && isConnectionValid(node, tgt),
-        );
+        const sourceNodeIds = connectingFromRef.current?.sourceNodeIds ?? getSelectedConnectionSourceIds(curNodes);
+        return resolveSelectionConnections(curNodes, sourceNodeIds, tgt, params.targetHandle ?? null).length > 0;
       }
       return isConnectionValid(src, tgt);
     },
@@ -4277,9 +5635,14 @@ const altDragCloneRef = useRef<{
   );
 
   const onConnectStart = useCallback(
-    (_e: any, params: { nodeId: string | null; handleType: 'source' | 'target' | null }) => {
+    (_e: any, params: { nodeId: string | null; handleId: string | null; handleType: 'source' | 'target' | null }) => {
       if (!params.nodeId || !params.handleType) return;
-      connectingFromRef.current = { nodeId: params.nodeId, handleType: params.handleType };
+      connectingFromRef.current = {
+        nodeId: params.nodeId,
+        handleType: params.handleType,
+        handleId: params.handleId ?? null,
+        sourceNodeIds: params.nodeId === SEL_CONNECTOR_ID ? getSelectedConnectionSourceIds(nodesRef.current) : undefined,
+      };
       isConnectionDraggingRef.current = true;
       setConnectionPanMode(false);
 
@@ -4400,7 +5763,21 @@ const altDragCloneRef = useRef<{
         const hitNode = hitId ? nodes.find((n) => n.id === hitId) : null;
         if (hitNode && hitNode.type !== 'groupBox') onNode = true;
       }
-      if (onHandle || onNode || onEdge) return;
+      if (onHandle || onEdge) return;
+      if (onNode) {
+        const hitId = nodeEl?.getAttribute('data-id') || '';
+        const hitNode = nodes.find((n) => n.id === hitId);
+        if (!hitNode || hitNode.id === from.nodeId) return;
+        const source = from.handleType === 'source' ? from.nodeId : hitNode.id;
+        const targetId = from.handleType === 'source' ? hitNode.id : from.nodeId;
+        onConnect({
+          source,
+          sourceHandle: from.handleType === 'source' ? from.handleId : null,
+          target: targetId,
+          targetHandle: from.handleType === 'target' ? from.handleId : null,
+        }, { sourceNodeIds: from.sourceNodeIds });
+        return;
+      }
       const clientX =
         (event as MouseEvent).clientX ?? (event as TouchEvent).changedTouches?.[0]?.clientX ?? 0;
       const clientY =
@@ -4409,11 +5786,12 @@ const altDragCloneRef = useRef<{
       setPicker({
         fromNodeId: from.nodeId,
         fromHandleType: from.handleType,
+        sourceNodeIds: from.sourceNodeIds,
         flowPos,
         screenPos: { x: clientX, y: clientY },
       });
     },
-    [resetConnectionPanMode, screenToFlowPosition, nodes]
+    [onConnect, resetConnectionPanMode, screenToFlowPosition, nodes]
   );
 
   useEffect(() => {
@@ -4430,7 +5808,7 @@ const altDragCloneRef = useRef<{
         from.handleType === 'source'
           ? {
               source: from.nodeId,
-              sourceHandle: null,
+              sourceHandle: from.handleId,
               target: handle.nodeId,
               targetHandle: handle.handleId,
             }
@@ -4438,10 +5816,10 @@ const altDragCloneRef = useRef<{
               source: handle.nodeId,
               sourceHandle: handle.handleId,
               target: from.nodeId,
-              targetHandle: null,
+              targetHandle: from.handleId,
             };
       connectingFromRef.current = null;
-      onConnect(params);
+      onConnect(params, { sourceNodeIds: from.sourceNodeIds });
       return true;
     };
 
@@ -4923,11 +6301,13 @@ const altDragCloneRef = useRef<{
 
   const pickerCandidates = useMemo<Array<NodeMeta & { matchedTypes: PortType[] }>>(() => {
     if (!picker) return [];
-    const fromNode = nodes.find((n) => n.id === picker.fromNodeId);
-    if (!fromNode) return [];
+    const fromNodes = picker.fromNodeId === SEL_CONNECTOR_ID
+      ? nodes.filter((node) => picker.sourceNodeIds?.includes(node.id))
+      : nodes.filter((node) => node.id === picker.fromNodeId);
+    if (fromNodes.length === 0) return [];
     const isFromSource = picker.fromHandleType === 'source';
-    const fromOuts = isFromSource ? getNodeOutputs(fromNode) : [];
-    const fromIns = !isFromSource ? getNodeInputs(fromNode) : [];
+    const fromOuts = isFromSource ? Array.from(new Set(fromNodes.flatMap(getNodeOutputs))) : [];
+    const fromIns = !isFromSource ? getNodeInputs(fromNodes[0]) : [];
 
     const strictCandidates = NODE_REGISTRY.flatMap((meta) => {
       if (meta.hidden) return [];
@@ -4970,7 +6350,7 @@ const altDragCloneRef = useRef<{
         id,
         type: meta.type,
         position: picker.flowPos,
-        data: { ...(INITIAL_DATA[meta.type] || {}) },
+        data: initializeNodePreferences(meta.type, INITIAL_DATA[meta.type] || {}),
       };
       const [nodeWithSerial] = assignActiveNodeSerials([newNode], nodes);
       setNodes((prev) => [...prev, nodeWithSerial]);
@@ -4979,6 +6359,12 @@ const altDragCloneRef = useRef<{
       const params: Connection = isFromSource
         ? { source: picker.fromNodeId, target: id, sourceHandle: null, targetHandle: null }
         : { source: id, target: picker.fromNodeId, sourceHandle: null, targetHandle: null };
+
+      if (picker.fromNodeId === SEL_CONNECTOR_ID) {
+        onConnect(params, { targetNode: nodeWithSerial || newNode, sourceNodeIds: picker.sourceNodeIds });
+        setPicker(null);
+        return;
+      }
 
       const fromNode = nodes.find((n) => n.id === picker.fromNodeId);
       const tempNewNode = nodeWithSerial || newNode;
@@ -5002,12 +6388,18 @@ const altDragCloneRef = useRef<{
       );
       setPicker(null);
     },
-    [picker, nodes, assignActiveNodeSerials]
+    [picker, nodes, assignActiveNodeSerials, onConnect]
   );
 
   const autoOutputProcessedRef = useRef<Map<string, string>>(new Map());
+  const autoOutputInputsRef = useRef<{ canvasId: string; nodes: Node[]; edges: Edge[] } | null>(null);
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !activeId || loadedCanvasId !== activeId || isDraggingRef.current || altDragCloneRef.current) return;
+    const previous = autoOutputInputsRef.current;
+    const next = { canvasId: activeId, nodes, edges };
+    if (previous?.canvasId === activeId && sameAutoOutputInputs(previous, next)) return;
+    if (previous?.canvasId !== activeId) autoOutputProcessedRef.current.clear();
+    autoOutputInputsRef.current = next;
     const SKIP_TYPES = new Set(['output', 'groupBox', 'bulkPhantom', 'upload', 'material-set', 'pick-from-set', 'loop', 'pose-master']);
 
     const toAddNodes: Node[] = [];
@@ -5016,6 +6408,29 @@ const altDragCloneRef = useRef<{
     const toRemoveEdgeIds = new Set<string>();
     const newSigPatches: Array<[string, string]> = [];
     const pendingPlacedNodes: Node[] = [];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const outgoingEdgesBySource = new Map<string, Edge[]>();
+    const incomingEdgesByTarget = new Map<string, Edge[]>();
+    const edgeCountByTargetSource = new Map<string, number>();
+    const incidentEdgesByNode = new Map<string, Edge[]>();
+    for (const edge of edges) {
+      const outgoing = outgoingEdgesBySource.get(edge.source) || [];
+      outgoing.push(edge);
+      outgoingEdgesBySource.set(edge.source, outgoing);
+      const incoming = incomingEdgesByTarget.get(edge.target) || [];
+      incoming.push(edge);
+      incomingEdgesByTarget.set(edge.target, incoming);
+      const pairKey = `${edge.target}\u0000${edge.source}`;
+      edgeCountByTargetSource.set(pairKey, (edgeCountByTargetSource.get(pairKey) || 0) + 1);
+      for (const nodeId of [edge.source, edge.target]) {
+        const incident = incidentEdgesByNode.get(nodeId) || [];
+        incident.push(edge);
+        incidentEdgesByNode.set(nodeId, incident);
+      }
+    }
+    const markIncidentEdgesForRemoval = (nodeId: string) => {
+      for (const edge of incidentEdgesByNode.get(nodeId) || []) toRemoveEdgeIds.add(edge.id);
+    };
 
     for (const n of nodes) {
       const t = n.type as string;
@@ -5032,8 +6447,7 @@ const altDragCloneRef = useRef<{
         const sig = `frame-pair:${first}|${last}`;
         if (autoOutputProcessedRef.current.get(n.id) === sig) continue;
         const usedHandles = new Set<string | null>();
-        for (const e of edges) {
-          if (e.source !== n.id) continue;
+        for (const e of outgoingEdgesBySource.get(n.id) || []) {
           usedHandles.add((e as any).sourceHandle ?? null);
         }
         const _srcRectFP = rectOf(n);
@@ -5078,8 +6492,7 @@ const altDragCloneRef = useRef<{
         const sig = `suno:${a0}|${a1}`;
         if (autoOutputProcessedRef.current.get(n.id) === sig) continue;
         const usedHandles = new Set<string | null>();
-        for (const e of edges) {
-          if (e.source !== n.id) continue;
+        for (const e of outgoingEdgesBySource.get(n.id) || []) {
           usedHandles.add((e as any).sourceHandle ?? null);
         }
         const _srcRectSU = rectOf(n);
@@ -5167,23 +6580,21 @@ const altDragCloneRef = useRef<{
       if (lastSig === sig) continue;
 
       if (t === 'image-v4') {
-        const existingOutput = edges
-          .map((edge) => nodes.find((node) => node.id === edge.target && edge.source === n.id))
+        const sourceEdges = outgoingEdgesBySource.get(n.id) || [];
+        const existingOutput = sourceEdges
+          .map((edge) => nodeById.get(edge.target))
           .find((node): node is Node => !!node && node.type === 'output');
-        const allV4Outputs = edges
-          .filter((edge) => edge.source === n.id)
-          .map((edge) => ({ edge, node: nodes.find((node) => node.id === edge.target) }))
+        const allV4Outputs = sourceEdges
+          .map((edge) => ({ edge, node: nodeById.get(edge.target) }))
           .filter((item): item is { edge: Edge; node: Node } => !!item.node && item.node.type === 'output');
         for (const item of allV4Outputs.slice(1)) {
           const td: any = item.node.data || {};
-          const totalIncoming = edges.filter((edge) => edge.target === item.node.id).length;
-          const hasOutgoing = edges.some((edge) => edge.source === item.node.id);
+          const totalIncoming = (incomingEdgesByTarget.get(item.node.id) || []).length;
+          const hasOutgoing = (outgoingEdgesBySource.get(item.node.id) || []).length > 0;
           const removable = item.node.id.startsWith('output-auto-') && item.edge.id.startsWith('e-auto-') && totalIncoming === 1 && !hasOutgoing && td.userMoved !== true;
           if (!removable) continue;
           toRemoveNodeIds.add(item.node.id);
-          for (const edge of edges) {
-            if (edge.source === item.node.id || edge.target === item.node.id) toRemoveEdgeIds.add(edge.id);
-          }
+          markIncidentEdgesForRemoval(item.node.id);
         }
         newSigPatches.push([n.id, sig]);
         if (existingOutput) {
@@ -5224,14 +6635,13 @@ const altDragCloneRef = useRef<{
         auto: boolean;
         removable: boolean;
       }> = [];
-      for (const e of edges) {
-        if (e.source !== n.id) continue;
-        const t = nodes.find((x) => x.id === e.target);
+      for (const e of outgoingEdgesBySource.get(n.id) || []) {
+        const t = nodeById.get(e.target);
         if (!t || t.type !== 'output') continue;
         const td: any = t.data || {};
-        const incomingFromMe = edges.filter((x) => x.target === t.id && x.source === n.id).length;
-        const totalIncoming = edges.filter((x) => x.target === t.id).length;
-        const hasOutgoing = edges.some((x) => x.source === t.id);
+        const incomingFromMe = edgeCountByTargetSource.get(`${t.id}\u0000${n.id}`) || 0;
+        const totalIncoming = (incomingEdgesByTarget.get(t.id) || []).length;
+        const hasOutgoing = (outgoingEdgesBySource.get(t.id) || []).length > 0;
         const auto = t.id.startsWith('output-auto-') && e.id.startsWith('e-auto-');
         const removable = auto && totalIncoming === 1 && !hasOutgoing && td.userMoved !== true;
         if (totalIncoming > 1) {
@@ -5251,9 +6661,7 @@ const altDragCloneRef = useRef<{
           !validItemKeys.has(`${o.pickKind}:${o.pickIndex}`)
         ) {
           toRemoveNodeIds.add(o.id);
-          for (const edge of edges) {
-            if (edge.source === o.id || edge.target === o.id) toRemoveEdgeIds.add(edge.id);
-          }
+          markIncidentEdgesForRemoval(o.id);
           return false;
         }
         return true;
@@ -5356,7 +6764,7 @@ const altDragCloneRef = useRef<{
         ...toAddEdges,
       ]);
     }
-  }, [nodes, edges, loaded, assignActiveNodeSerials]);
+  }, [nodes, edges, loaded, activeId, loadedCanvasId, dragSaveTick, assignActiveNodeSerials]);
 
   const REORDER_GAP = 30;
   const REORDER_COLS = 3;
@@ -5440,35 +6848,54 @@ const altDragCloneRef = useRef<{
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      if (!activeId || isTextEditingTarget(e.target)) return;
+      if (!activeId) return;
       if (document.querySelector('.img-edit-overlay')) return;
+      const pasteTarget = e.target;
+      if (pasteTarget instanceof Element && pasteTarget.closest('[data-canvas-floating-ui="agent-panel"]')) return;
+      const handleMediaFiles = (files: File[], claimEvent: boolean) => {
+        if (files.length === 0) return;
+        const pointerTarget = lastCanvasPointerRef.current
+          ? document.elementFromPoint(lastCanvasPointerRef.current.x, lastCanvasPointerRef.current.y)
+          : null;
+        const uploadTargetNodeId =
+          findUploadNodeIdFromTarget(pasteTarget) ||
+          findUploadNodeIdFromTarget(pointerTarget);
+        if (internalPasteTimerRef.current) {
+          window.clearTimeout(internalPasteTimerRef.current);
+          internalPasteTimerRef.current = null;
+        }
+        const signature = files
+          .map(canvasMediaFileKey)
+          .join('||');
+        const actionSignature = `${uploadTargetNodeId || 'new-upload-node'}::${signature}`;
+        const now = Date.now();
+        const last = lastExternalMediaPasteRef.current;
+        if (claimEvent) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        if (last?.signature === actionSignature && now - last.at < EXTERNAL_MEDIA_PASTE_DEDUPE_MS) return;
+        lastExternalMediaPasteRef.current = { signature: actionSignature, at: now };
+        if (uploadTargetNodeId) {
+          void replaceUploadNodeFromFiles(uploadTargetNodeId, files);
+          return;
+        }
+        void createUploadNodesFromFiles(files);
+      };
+
       const files = collectCanvasMediaFiles(e.clipboardData);
-      if (files.length === 0) return;
-      const pointerTarget = lastCanvasPointerRef.current
-        ? document.elementFromPoint(lastCanvasPointerRef.current.x, lastCanvasPointerRef.current.y)
-        : null;
-      const uploadTargetNodeId =
-        findUploadNodeIdFromTarget(e.target) ||
-        findUploadNodeIdFromTarget(pointerTarget);
-      if (internalPasteTimerRef.current) {
+      if (files.length > 0) {
+        handleMediaFiles(files, true);
+        return;
+      }
+      if (hasClipboardMediaHint(e.clipboardData) && internalPasteTimerRef.current) {
         window.clearTimeout(internalPasteTimerRef.current);
         internalPasteTimerRef.current = null;
       }
-      const signature = files
-        .map(canvasMediaFileKey)
-        .join('||');
-      const actionSignature = `${uploadTargetNodeId || 'new-upload-node'}::${signature}`;
-      const now = Date.now();
-      const last = lastExternalMediaPasteRef.current;
-      e.preventDefault();
-      e.stopPropagation();
-      if (last?.signature === actionSignature && now - last.at < EXTERNAL_MEDIA_PASTE_DEDUPE_MS) return;
-      lastExternalMediaPasteRef.current = { signature: actionSignature, at: now };
-      if (uploadTargetNodeId) {
-        void replaceUploadNodeFromFiles(uploadTargetNodeId, files);
-        return;
-      }
-      void createUploadNodesFromFiles(files);
+      void readSystemClipboardImageFile().then((file) => {
+        if (file) handleMediaFiles([file], false);
+      });
+      if (isTextEditingTarget(pasteTarget)) return;
     };
     window.addEventListener('paste', onPaste, true);
     return () => window.removeEventListener('paste', onPaste, true);
@@ -5494,19 +6921,56 @@ const altDragCloneRef = useRef<{
     pulseNearestNode(nearest.id);
   }, [activeId, getViewport, loaded, loadedCanvasId, nodes, screenToFlowPosition, setCenter]);
 
-  const focusNodeBySerialIdValue = useCallback((raw: string) => {
-    if (!loaded || loadedCanvasId !== activeId) {
-      return;
-    }
-    const serialId = parseNodeSerialInput(raw);
-    if (!serialId) {
-      logBus.warn('[text]', '[text]');
-      return;
-    }
-    const target = findNodeBySerialId(nodesRef.current, serialId);
-    if (!target) {
-      return;
-    }
+  interface NodeSearchResult {
+    id: string;
+    label: string;
+    title: string;
+    score: number;
+    snippet: string;
+  }
+
+  const getNodeSearchText = useCallback((node: Node) => {
+    const data = (node.data || {}) as Record<string, any>;
+    return [
+      node.id,
+      String(node.type || ''),
+      String(data.label || data.title || data.name || ''),
+      String(data.prompt || ''),
+      String(data.content || ''),
+      String(data.text || ''),
+      String(data.description || ''),
+      String(data.nodeSerialId || ''),
+    ].filter(Boolean).join(' ');
+  }, []);
+
+  const nodeSearchResults = useMemo<NodeSearchResult[]>(() => {
+    const q = nodeSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return nodesRef.current
+      .filter((node) => !isInternalCanvasNode(node) && node.type !== 'selectionConnector')
+      .map((node) => {
+        const data = (node.data || {}) as Record<string, any>;
+        const label = String(data.label || data.title || data.name || node.type || node.id || '??');
+        const title = String(data.prompt || data.content || data.text || data.description || '').trim();
+        const searchable = getNodeSearchText(node).toLowerCase();
+        if (!fuzzyMatch(searchable, q)) return null;
+        let score = 10;
+        if (String(node.id).toLowerCase() === q) score += 120;
+        if (String(data.nodeSerialId || '').toLowerCase() === q.replace(/^#/, '')) score += 110;
+        if (String(node.type || '').toLowerCase() === q) score += 80;
+        if (label.toLowerCase().includes(q)) score += 70;
+        if (title.toLowerCase().includes(q)) score += 50;
+        return { id: node.id, label, title, score, snippet: title || label };
+      })
+      .filter((item): item is NodeSearchResult => Boolean(item))
+      .sort((a, b) => b.score - a.score || a.label.localeCompare(b.label, 'zh-Hans-CN'))
+      .slice(0, 12);
+  }, [getNodeSearchText, nodeSearchQuery, nodes]);
+
+  const focusNodeBySearchResult = useCallback((nodeId: string) => {
+    if (!loaded || loadedCanvasId !== activeId) return;
+    const target = nodesRef.current.find((node) => node.id === nodeId);
+    if (!target) return;
     const rect = rectOf(target);
     const currentZoom = getViewport().zoom || 1;
     const zoom = Math.min(Math.max(currentZoom, 0.55), 1.15);
@@ -5514,20 +6978,20 @@ const altDragCloneRef = useRef<{
     pulseNearestNode(target.id);
     setNodes((prev) => prev.map((node) => ({ ...node, selected: node.id === target.id })));
     setNodeIdSearchOpen(false);
+    setNodeSearchQuery('');
   }, [activeId, getViewport, loaded, loadedCanvasId, setCenter]);
 
-  const focusNodeBySerialId = useCallback(() => {
+  const openNodeSearch = useCallback(() => {
     if (!loaded || loadedCanvasId !== activeId) return;
+    setNodeSearchQuery('');
     setNodeIdSearchOpen(true);
   }, [activeId, loaded, loadedCanvasId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
-      const isEditing =
-        tag === 'input' ||
-        tag === 'textarea' ||
-        (e.target as HTMLElement | null)?.isContentEditable;
+      const target = e.target instanceof Element ? e.target : null;
+      const isEditing = isTextEditingTarget(e.target)
+        || Boolean(target?.closest('[data-prompt-text-editor], [data-canvas-floating-ui="prompt-expand-editor"]'));
       if (matchesAnyShortcut(shortcuts['canvas.undo'], e)) {
         if (isEditing) return;
         e.preventDefault();
@@ -5542,20 +7006,21 @@ const altDragCloneRef = useRef<{
       }
       if (isEditing) return;
       if (matchesAnyShortcut(shortcuts['canvas.copy'], e)) {
+        const selection = window.getSelection();
+        if (selection && !selection.isCollapsed && document.querySelector('[data-canvas-floating-ui="agent-panel"]')?.contains(selection.anchorNode)) return;
         e.preventDefault();
         handleCopy();
       } else if (matchesAnyShortcut(shortcuts['canvas.paste-links'], e)) {
         e.preventDefault();
-        handlePaste(true);
+        handlePaste(true, false);
       } else if (matchesAnyShortcut(shortcuts['canvas.paste'], e)) {
         if (!clipboardRef.current?.nodes?.length) return;
-        e.preventDefault();
         if (internalPasteTimerRef.current) window.clearTimeout(internalPasteTimerRef.current);
         internalPasteTimerRef.current = window.setTimeout(() => {
           internalPasteTimerRef.current = null;
           const lastExternalPaste = lastExternalMediaPasteRef.current;
           if (lastExternalPaste && Date.now() - lastExternalPaste.at < EXTERNAL_MEDIA_PASTE_DEDUPE_MS) return;
-          handlePaste(false);
+          handlePaste(true, false);
         }, INTERNAL_NODE_PASTE_DELAY_MS);
       } else if (matchesAnyShortcut(shortcuts['canvas.duplicate'], e)) {
         e.preventDefault();
@@ -5647,12 +7112,19 @@ const altDragCloneRef = useRef<{
   const emptyCanvasActionVisualStyle = currentTemplate.visuals?.style;
   const emptyCanvasActionIconColor = emptyCanvasActionVisualStyle === 'neumorphism' || emptyCanvasActionVisualStyle === 'romantic-comic' ? '#000000' : '#ffffff';
   const heavyCanvasSurface = nodes.length >= 96 || edges.length >= EDGE_MOTION_HEAVY_EDGE_COUNT;
-  const pauseMiniMap = heavyCanvasSurface && (viewportMoving || nodeDragging);
-  const showMiniMap = !miniMapCollapsed && !pauseMiniMap;
-  const edgeMotionWithinBudget = useStore(useCallback((state: any) => {
-    const activeCount = countActiveThemeEdges(state);
+  const showMiniMap = !miniMapCollapsed;
+  const miniMapSize = currentTemplate.visuals?.style === 'rh'
+    ? { width: 168, height: 116 }
+    : { width: 144, height: 144 };
+  const edgeMotionWithinBudget = useMemo(() => {
+    if (heavyCanvasSurface || edgesHidden) return false;
+    const selected = selectedCanvasNodeIds(nodes);
+    let activeCount = 0;
+    for (const edge of edges) {
+      if (edge.selected || selected.has(edge.source) || selected.has(edge.target)) activeCount += 1;
+    }
     return activeCount > 0 && activeCount <= DECORATIVE_EDGE_MOTION_LIMIT;
-  }, []));
+  }, [edges, edgesHidden, heavyCanvasSurface, nodes]);
   const guideColor = themeTokens.edgeSelected;
   const edgeStroke = themeTokens.edge;
   const dotColor = themeTokens.gridDot;
@@ -5660,6 +7132,9 @@ const altDragCloneRef = useRef<{
 
   const memoNodeTypes = useMemo(() => nodeTypes, []);
   const memoEdgeTypes = useMemo(() => edgeTypes, []);
+  // 渲染前做一次边句柄自愈：把在当前节点上不存在的 sourceHandle/targetHandle 回退为该方向
+  // 第一个句柄（或 null），避免“边因句柄对不上而隐形”。只影响渲染，不改写底层 state。
+  const renderEdges = useMemo(() => normalizeEdgeHandles(edges, nodes), [edges, nodes]);
 
   const memoSelectionKeyCode = useMemo(() => ['Control', 'Meta'] as string[], []);
   const memoMultiSelectionKeyCode = useMemo(
@@ -5691,8 +7166,9 @@ const altDragCloneRef = useRef<{
   return (
     <EdgePathModeProvider value={edgePathMode}>
     <EdgeMotionBudgetProvider value={edgeMotionWithinBudget}>
+    <ImageGenerationCanvasContext.Provider value={loaded && loadedCanvasId === activeId ? activeId : null}>
     <div
-      className={`t8-canvas-shell flex-1 relative${connectionPanModeActive ? ' connection-pan-mode-active' : ''}${viewportMoving ? ' t8-viewport-moving' : ''}${nodeDragging ? ' t8-node-dragging' : ''}${(viewportMoving || nodeDragging) ? ' t8-edge-motion-reduced' : ''}`}
+      className={`t8-canvas-shell flex-1 relative${connectionPanModeActive ? ' connection-pan-mode-active' : ''}${edgesHidden ? ' t8-edges-hidden' : ''}${heavyCanvasSurface ? ' t8-large-canvas' : ''}${viewportMoving ? ' t8-viewport-moving' : ''}${nodeDragging ? ' t8-node-dragging' : ''}${(heavyCanvasSurface || viewportMoving || nodeDragging) ? ' t8-edge-motion-reduced' : ''}`}
       style={{ background: bgColor }}
       onContextMenuCapture={onCanvasContextMenuCapture}
       onMouseMove={handleCanvasPointerMove}
@@ -5711,7 +7187,7 @@ const altDragCloneRef = useRef<{
         onExport={handleExport}
         onImport={handleImportClick}
         onApplyTemplate={handleApplyTemplate}
-        onFindNodeById={focusNodeBySerialId}
+        onFindNodeBySearch={openNodeSearch}
         onRunAll={handleRunAll}
         onCancelRun={handleCancelRun}
         isRunning={isRunning}
@@ -5722,7 +7198,45 @@ const altDragCloneRef = useRef<{
         onAlignSelection={handleAlignSelection}
         edgePathMode={edgePathMode}
         onToggleEdgePathMode={() => setEdgePathMode((mode) => mode === 'step' ? 'curve' : 'step')}
+        edgesHidden={edgesHidden}
+        onToggleEdgesHidden={() => setEdgesHidden((hidden) => !hidden)}
       />
+
+      {activeMergeNotice && (
+        <div
+          role="alert"
+          className="absolute left-3 top-3 z-30 max-w-lg rounded-lg border border-amber-500 bg-amber-50 px-3 py-2 text-sm text-amber-950 shadow"
+        >
+          <p>{activeMergeNotice.conflicts.length
+            ? '双方修改了同一处。选择冲突处保留哪一版，其余修改会一并合并。'
+            : '画布正在被多处更新，本页修改已保留。'}</p>
+          {activeMergeNotice.conflicts.length > 0 && (
+            <ul className="mt-1 space-y-0.5 text-xs">
+              {activeMergeNotice.conflicts.slice(0, 4).map(({ entity, id, field }) => (
+                <li key={`${entity}:${id}:${field}`}>{entity} {id} · {field.replace(/^data\./, '')}</li>
+              ))}
+              {activeMergeNotice.conflicts.length > 4 && <li>另有 {activeMergeNotice.conflicts.length - 4} 处</li>}
+            </ul>
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(activeMergeNotice.conflicts.length ? ['local', 'remote'] as const : [undefined]).map((side) => (
+              <button
+                key={side || 'retry'}
+                type="button"
+                className="rounded border border-amber-600 px-2 py-1"
+                onClick={() => {
+                  const resolution = side && { side, revision: activeMergeNotice.revision };
+                  void persistCanvasDraft(activeId, true, resolution || undefined).catch((error) => {
+                    logBus.warn(error instanceof Error ? error.message : String(error), '画布');
+                  });
+                }}
+              >
+                {side === 'local' ? '冲突处保留本页' : side === 'remote' ? '冲突处保留已保存版' : '重新合并保存'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <TerminalPanel />
       {nodeIdSearchOpen && (
@@ -5734,10 +7248,11 @@ const altDragCloneRef = useRef<{
           />
           <form
             data-canvas-floating-ui="node-id-search"
-            className="fixed right-3 top-16 z-40 w-72 rounded-xl border border-white/10 bg-zinc-950/95 p-3 text-zinc-100 shadow-2xl backdrop-blur"
+            className="fixed right-3 top-16 z-40 w-[24rem] rounded-xl border border-white/10 bg-zinc-950/95 p-3 text-zinc-100 shadow-2xl backdrop-blur"
             onSubmit={(event) => {
               event.preventDefault();
-              focusNodeBySerialIdValue(nodeIdSearchValue);
+              const first = nodeSearchResults[0];
+              if (first) focusNodeBySearchResult(first.id);
             }}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
@@ -5746,26 +7261,48 @@ const altDragCloneRef = useRef<{
             }}
           >
             <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-white/75">搜索节点</div>
               <button
                 type="button"
                 className="rounded px-2 py-1 text-xs text-zinc-300 hover:bg-white/10"
                 onClick={() => setNodeIdSearchOpen(false)}
               >
+                ✕
               </button>
             </div>
             <div className="flex gap-2">
               <input
                 autoFocus
-                value={nodeIdSearchValue}
-                onChange={(event) => setNodeIdSearchValue(event.target.value)}
-                inputMode="numeric"
+                value={nodeSearchQuery}
+                onChange={(event) => setNodeSearchQuery(event.target.value)}
+                placeholder="搜索节点 / 内容 / 序列号..."
                 className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none placeholder:text-white/35 focus:border-sky-300/70"
               />
               <button
                 type="submit"
                 className="rounded-lg bg-sky-500 px-3 py-2 text-sm font-semibold text-black hover:bg-sky-400"
               >
+                定位
               </button>
+            </div>
+            <div className="mt-3 max-h-72 space-y-1.5 overflow-y-auto pr-1">
+              {nodeSearchQuery.trim() && nodeSearchResults.length === 0 ? (
+                <div className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white/60">没有匹配的节点</div>
+              ) : null}
+              {nodeSearchResults.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => focusNodeBySearchResult(item.id)}
+                  className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left text-xs text-white transition-colors hover:bg-white/10"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-semibold">{item.label}</span>
+                    <span className="shrink-0 text-[10px] text-white/45">{item.id}</span>
+                  </div>
+                  <div className="mt-1 line-clamp-2 text-[11px] text-white/60">{item.snippet || item.title || item.label}</div>
+                </button>
+              ))}
             </div>
           </form>
         </>
@@ -5784,7 +7321,7 @@ const altDragCloneRef = useRef<{
       />
       <ReactFlow
         nodes={nodes}
-        edges={edges}
+        edges={renderEdges}
         nodeTypes={memoNodeTypes}
         edgeTypes={memoEdgeTypes}
         onNodesChange={onNodesChange}
@@ -5812,7 +7349,6 @@ const altDragCloneRef = useRef<{
         snapToGrid={snapEnabled}
         snapGrid={SNAP_GRID}
         elevateNodesOnSelect={false}
-        fitView
         onlyRenderVisibleElements={heavyCanvasSurface}
         proOptions={memoProOptions}
         defaultEdgeOptions={memoDefaultEdgeOptions}
@@ -5955,7 +7491,7 @@ const altDragCloneRef = useRef<{
               >
                 <button
                   type="button"
-                  onClick={() => addNode('image')}
+                  onClick={() => addNode('image-v4')}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -6086,8 +7622,7 @@ const altDragCloneRef = useRef<{
               setCenter(position.x, position.y, { zoom, duration: 400 });
             }}
             style={{
-              width: 144,
-              height: 144,
+              ...miniMapSize,
               background: isDark ? 'rgba(20,20,22,.9)' : 'rgba(255,255,255,.9)',
               border: `1px solid ${isDark ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.08)'}`,
               borderRadius: 8,
@@ -6125,7 +7660,15 @@ const altDragCloneRef = useRef<{
             <ChevronDown size={16} style={{ color: isDark ? '#a1a1aa' : '#52525b' }} />
           )}
         </button>
-        <NodeActionBar />
+        <NodeActionBar onAddToAgent={(nodeId) => {
+          const node = nodesRef.current.find((item) => item.id === nodeId);
+          if (!node || !activeId) return;
+          setAgentImportRequest((previous) => ({
+            id: (previous?.id || 0) + 1, canvasId: activeId, nodeId,
+            items: collectAgentNodeMedia(node.data),
+          }));
+          setAgentPanelOpen(true);
+        }} />
       </ReactFlow>
 
       <button
@@ -6136,7 +7679,7 @@ const altDragCloneRef = useRef<{
         onClick={() => setAgentPanelOpen(true)}
       >
         <img
-          src="/agent-assistant-button.png"
+          src={currentTemplate.visuals?.style === 'do-u-love-mi' ? '/assets/themes/do-u-love-mi/cat-orange.png' : '/agent-assistant-button.png'}
           alt=""
           className="t8-agent-assistant-button__img h-full w-full select-none object-contain"
           draggable={false}
@@ -6148,6 +7691,8 @@ const altDragCloneRef = useRef<{
         isOpen={agentPanelOpen}
         onClose={() => setAgentPanelOpen(false)}
         snapshot={agentCanvasSnapshot}
+        canvasMaterials={agentCanvasMaterials}
+        canvasImportRequest={agentImportRequest}
         onExecuteCommands={executeAgentCanvasCommands}
       />
 
@@ -6262,6 +7807,10 @@ const altDragCloneRef = useRef<{
         const ids = contextMenu.ids;
         const selNodes = nodes.filter((n) => ids.includes(n.id));
         const exeCount = selNodes.filter((n) => n.type && isExecutableNodeType(n.type)).length;
+        const collapsibleNodes = selNodes.filter((n) => n.id !== BULK_PHANTOM_ID && n.id !== SEL_CONNECTOR_ID && n.type !== 'groupBox');
+        const canToggleCollapse = collapsibleNodes.length > 0;
+        const allCollapsed = canToggleCollapse && collapsibleNodes.every((n) => Boolean((n.data as any)?.collapsed));
+        const nextCollapsed = !allCollapsed;
         const mergeCandidate = getMaterialSetMergeCandidate(ids);
         const materialSetNode = ids.length === 1 ? nodes.find((n) => n.id === ids[0] && n.type === 'material-set') : null;
         const materialSetKind = isMaterialSetKind((materialSetNode?.data as any)?.materialSetKind)
@@ -6283,7 +7832,7 @@ const altDragCloneRef = useRef<{
         const menuWidth = 200;
         const alignSubmenuWidth = 238;
         const menuLeft = Math.max(8, Math.min(contextMenu.x, window.innerWidth - menuWidth - 20));
-        const menuTop = Math.max(8, Math.min(contextMenu.y, window.innerHeight - 220));
+        const menuTop = Math.max(8, Math.min(contextMenu.y, window.innerHeight - 260));
         const alignSubmenuOpensLeft = menuLeft + menuWidth + alignSubmenuWidth > window.innerWidth - 8;
         const alignSubmenuLeft = alignSubmenuOpensLeft
           ? Math.max(8, menuLeft - alignSubmenuWidth + 2)
@@ -6311,11 +7860,11 @@ const altDragCloneRef = useRef<{
             </button>
           );
         };
-        return (
+        return createPortal(
           <>
             <div
               data-canvas-floating-ui="node-menu-backdrop"
-              className="fixed inset-0 z-30"
+              className="fixed inset-0 z-[2147483600]"
               onClick={closeContextMenu}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -6324,7 +7873,7 @@ const altDragCloneRef = useRef<{
             />
             <div
               data-canvas-floating-ui="node-menu"
-              className="fixed z-40 overflow-hidden t8-context-menu t8-context-menu--selection"
+              className="fixed z-[2147483601] overflow-hidden t8-context-menu t8-context-menu--selection"
               style={{
                 left: menuLeft,
                 top: menuTop,
@@ -6366,6 +7915,29 @@ const altDragCloneRef = useRef<{
               >
                 <Play size={13} fill="currentColor" />
                 <span className="flex-1">运行选中节点</span>
+              </button>
+              <button
+                className={menuItemCls}
+                disabled={!canToggleCollapse}
+                title={allCollapsed ? '把选中节点恢复为完整节点' : '把选中节点折叠成小卡片'}
+                onClick={() => {
+                  closeContextMenu();
+                  const selectedIdSet = new Set(collapsibleNodes.map((node) => node.id));
+                  setNodes((prev) => prev.map((node) => (
+                    selectedIdSet.has(node.id)
+                      ? {
+                          ...node,
+                          data: {
+                            ...((node.data as any) || {}),
+                            collapsed: nextCollapsed,
+                          },
+                        }
+                      : node
+                  )));
+                }}
+              >
+                {allCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+                <span className="flex-1">{allCollapsed ? '展开节点' : '折叠节点'}</span>
               </button>
               <button
                 className={menuItemCls}
@@ -6491,7 +8063,7 @@ const altDragCloneRef = useRef<{
             {selectionContextSubmenu === 'align' && (
               <div
                 data-canvas-floating-ui="selection-align-submenu"
-                className="fixed z-50 transition-opacity duration-100"
+                className="fixed z-[2147483602] transition-opacity duration-100"
                 style={{
                   left: alignSubmenuLeft,
                   top: alignSubmenuTop,
@@ -6526,14 +8098,19 @@ const altDragCloneRef = useRef<{
                 </div>
               </div>
             )}
-          </>
+          </>,
+          document.body,
         );
       })()}
 
       {paneMenu && (() => {
-        const QUICK_NODES = NODE_REGISTRY.filter(
-          (n) => n.category === 'input' || n.category === 'core'
-        );
+        const QUICK_NODES = NODE_REGISTRY
+          .filter((n) => (
+            !n.hidden &&
+            !['video', 'ecommerce-creative', 'audio', 'rh-angle-ctrl', 'rh-angle-ctrl-v2'].includes(n.type) &&
+            (n.category === 'input' || n.category === 'core')
+          ))
+          .sort((a, b) => Number(b.type === 'video-gen') - Number(a.type === 'video-gen'));
         const COLOR_HEX: Record<string, string> = {
           sky: '#7dd3fc', amber: '#fcd34d', rose: '#fda4af', fuchsia: '#f0abfc',
           violet: '#c4b5fd', emerald: '#6ee7b7', cyan: '#67e8f9', indigo: '#a5b4fc',
@@ -6591,6 +8168,7 @@ const altDragCloneRef = useRef<{
         );
       })()}
     </div>
+    </ImageGenerationCanvasContext.Provider>
     </EdgeMotionBudgetProvider>
     </EdgePathModeProvider>
   );
@@ -6599,6 +8177,8 @@ const altDragCloneRef = useRef<{
 interface CanvasProps {
   onAddNodeRef?: React.MutableRefObject<AddNodeFn | null>;
   onInsertWorkflowRef?: React.MutableRefObject<InsertWorkflowFn | null>;
+  readyCanvasIdRef?: React.MutableRefObject<string | null>;
+  syncDirectorShotRef?: React.MutableRefObject<SyncDirectorShotFn | null>;
 }
 
 export default function Canvas(props: CanvasProps) {

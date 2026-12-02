@@ -1,11 +1,34 @@
 export type MediaKind = 'image' | 'video' | 'audio';
 
+const MEDIA_EXTENSIONS: Record<MediaKind, string[]> = {
+  image: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'],
+  video: ['mp4', 'webm', 'mov', 'm4v', 'mkv'],
+  audio: ['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac'],
+};
+
+export function inferMediaKindFromFile(file: File): MediaKind | null {
+  const mime = file.type || '';
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  const ext = (file.name || '').split('.').pop()?.toLowerCase();
+  if (!ext) return null;
+  if (MEDIA_EXTENSIONS.image.includes(ext)) return 'image';
+  if (MEDIA_EXTENSIONS.video.includes(ext)) return 'video';
+  if (MEDIA_EXTENSIONS.audio.includes(ext)) return 'audio';
+  return null;
+}
+
 export interface MediaItem {
   kind: MediaKind;
   url: string;
   name?: string;
   size?: number;
   mime?: string;
+  /** MCP 可选：素材已经存在于当前画布时，保留原节点来源，避免重复创建上传节点。 */
+  sourceNodeId?: string;
+  sourceField?: string;
+  sourceIndex?: number;
 }
 
 export const MEDIA_KIND_META: Record<MediaKind, {

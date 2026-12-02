@@ -1,4 +1,4 @@
-﻿﻿import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react';
 import { AlertCircle, CheckCircle2, Image as ImageIcon, Loader2, Play, Rotate3D, RotateCcw, Upload, X } from 'lucide-react';
 import { queryImageStatus, submitImageAsync, uploadFile } from '../../services/generation';
@@ -73,7 +73,7 @@ const RhAngleCtrlV2Node = ({ id, data, selected }: NodeProps) => {
   const localImages: string[] = Array.isArray(d.referenceImages) ? d.referenceImages : [];
   const materialOrder: string[] = Array.isArray(d.materialOrder) ? d.materialOrder : [];
   const horizontalAngle = clamp(Number.isFinite(Number(d.horizontalAngle)) ? Number(d.horizontalAngle) : 0, 0, 360);
-  const verticalAngle = clamp(Number.isFinite(Number(d.verticalAngle)) ? Number(d.verticalAngle) : 0, -30, 60);
+  const verticalAngle = clamp(Number.isFinite(Number(d.verticalAngle)) ? Number(d.verticalAngle) : 0, -90, 90);
   const zoom = clamp(Number.isFinite(Number(d.zoom)) ? Number(d.zoom) : 0.1, 0, 10);
   const status = String(d.status || 'idle');
   const isRunning = status === 'running' || status === 'generating';
@@ -377,7 +377,7 @@ const RhAngleCtrlV2Node = ({ id, data, selected }: NodeProps) => {
           </label>
           <label className="block text-[11px] text-slate-300">
             <div className="mb-1 flex items-center justify-between"><span>倾斜</span><span className="font-mono text-[#14f1c8]">{Math.round(verticalAngle)}°</span></div>
-            <input className="nodrag w-full accent-[#14f1c8]" type="range" min={-30} max={60} step={1} value={verticalAngle} onChange={(e) => patchAngles({ verticalAngle: Number(e.target.value) })} />
+            <input className="nodrag w-full accent-[#14f1c8]" type="range" min={-90} max={90} step={1} value={verticalAngle} onChange={(e) => patchAngles({ verticalAngle: Number(e.target.value) })} />
           </label>
           <label className="block text-[11px] text-slate-300">
             <div className="mb-1 flex items-center justify-between"><span>缩放</span><span className="font-mono text-[#14f1c8]">{zoom.toFixed(1)}</span></div>

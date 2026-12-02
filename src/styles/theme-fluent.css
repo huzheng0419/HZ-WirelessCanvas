@@ -12,7 +12,7 @@ html[data-theme-visual="fluent"] {
   --fluent-node-glow: color-mix(in srgb, var(--t8-accent) 12%, transparent);
   --fluent-node-outline: color-mix(in srgb, var(--t8-accent) 34%, var(--t8-border));
   --fluent-node-outline-soft: color-mix(in srgb, var(--t8-secondary) 20%, transparent);
-  --fluent-group-bg: color-mix(in srgb, var(--t8-bg-panel-elevated) 14%, transparent);
+  --fluent-group-bg: color-mix(in srgb, var(--t8-bg-panel-elevated) 30%, transparent);
   --fluent-group-border: color-mix(in srgb, var(--t8-accent) 42%, transparent);
   --fluent-cyan-glow: color-mix(in srgb, var(--t8-secondary) 24%, transparent);
   --fluent-noise-opacity: 0.042;
@@ -28,7 +28,7 @@ html[data-theme-visual="fluent"][data-theme-mode="light"] {
   --fluent-node-glow: color-mix(in srgb, var(--t8-accent) 10%, transparent);
   --fluent-node-outline: color-mix(in srgb, var(--t8-accent) 34%, var(--t8-border));
   --fluent-node-outline-soft: color-mix(in srgb, var(--t8-secondary) 18%, transparent);
-  --fluent-group-bg: color-mix(in srgb, var(--t8-bg-panel-elevated) 24%, transparent);
+  --fluent-group-bg: color-mix(in srgb, var(--t8-bg-panel-elevated) 42%, transparent);
   --fluent-group-border: color-mix(in srgb, var(--t8-accent) 34%, transparent);
   --fluent-cyan-glow: color-mix(in srgb, var(--t8-secondary) 14%, transparent);
   --fluent-noise-opacity: 0.024;
@@ -247,7 +247,7 @@ html[data-theme-visual="fluent"] select option {
 }
 
 html[data-theme-visual="fluent"] .t8-btn,
-html[data-theme-visual="fluent"] button:not(.react-flow__edge button),
+html[data-theme-visual="fluent"] button:not(.react-flow__edge button):not(.t8-group-box__swatch),
 html[data-theme-visual="fluent"] .react-flow__controls-button {
   border-color: var(--t8-border) !important;
   color: var(--t8-text-main) !important;
@@ -279,6 +279,21 @@ html[data-theme-visual="fluent"] .t8-theme-music-toggle:hover {
   border-color: var(--t8-border-strong) !important;
   color: var(--t8-text-main) !important;
   box-shadow: var(--t8-shadow-button) !important;
+}
+
+/* 选中态。
+   上面第 249-255 行给所有 button 上了 `color` 与 `border-color` 的 !important，
+   组件用 Tailwind 类表达的选中（text-cyan-100 / border-cyan-400/70）会被整条压掉，
+   只剩 10% 的淡青底 —— 浅色主题下几乎看不出选没选中（实测选中前后文字色与边框色完全相同）。
+   这里用「与通用规则同构 + 多一个 [data-active] 属性」的选择器把它拿回来，不靠堆 !important。
+   必须写在上面 :hover 之后：同特异性时顺序决定胜负。 */
+html[data-theme-visual="fluent"] .t8-btn[data-active="true"],
+html[data-theme-visual="fluent"] button:not(.react-flow__edge button):not(.t8-group-box__swatch)[data-active="true"],
+html[data-theme-visual="fluent"] .react-flow__controls-button[data-active="true"] {
+  border-color: color-mix(in srgb, var(--t8-accent) 62%, transparent) !important;
+  color: var(--t8-accent) !important;
+  background-color: color-mix(in srgb, var(--t8-accent) 14%, transparent) !important;
+  box-shadow: none !important;
 }
 
 html[data-theme-visual="fluent"] .t8-btn-primary,
@@ -371,14 +386,14 @@ html[data-theme-visual="fluent"] .t8-group-box {
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--fluent-highlight-soft) 34%, transparent), transparent 66%),
     linear-gradient(135deg, color-mix(in srgb, var(--t8-accent) 3%, transparent), transparent 66%),
-    var(--fluent-group-bg) !important;
-  border-color: var(--fluent-group-border) !important;
+    var(--t8-group-bg, var(--fluent-group-bg)) !important;
+  border-color: var(--t8-group-border, var(--fluent-group-border)) !important;
   box-shadow:
     0 0 0 1px color-mix(in srgb, #ffffff 5%, transparent) inset,
     0 0 18px color-mix(in srgb, var(--t8-accent) 6%, transparent) inset,
     0 12px 30px color-mix(in srgb, #000 10%, transparent) !important;
-  backdrop-filter: blur(4px) saturate(1.04) !important;
-  -webkit-backdrop-filter: blur(4px) saturate(1.04) !important;
+  backdrop-filter: blur(12px) saturate(1.2) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(1.2) !important;
 }
 
 html[data-theme-visual="fluent"] .t8-theme-music-toggle.is-playing {

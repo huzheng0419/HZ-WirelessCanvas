@@ -30,7 +30,6 @@ import {
 } from '../../utils/rhToolbox';
 import {
   countExcludedMaterials,
-  excludeMaterialId,
   filterExcludedMaterials,
   normalizeExcludedMaterialIds,
 } from '../../utils/materialExclusion';
@@ -38,6 +37,7 @@ import { useHasAutoOutput } from './useHasAutoOutput';
 import { useOrderedMaterials } from './useOrderedMaterials';
 import { useUpdateNodeData } from './useUpdateNodeData';
 import { useUpstreamMaterials, type Material } from './useUpstreamMaterials';
+import { useExcludeUpstreamMaterial } from './useExcludeUpstreamMaterial';
 import MaterialPreviewSection from './MaterialPreviewSection';
 import LoopingVideo from '../LoopingVideo';
 import SmartImage from '../SmartImage';
@@ -142,6 +142,7 @@ const RHToolboxNode = ({ id, data, selected }: NodeProps) => {
     () => filterExcludedMaterials(upstream.images, excludedMaterialIds),
     [upstream.images, excludedMaterialIds],
   );
+  const excludeUpstreamMaterial = useExcludeUpstreamMaterial(id, [...upstream.texts, ...upstream.images, ...upstream.videos, ...upstream.audios], excludedMaterialIds);
   const visibleUpstreamVideos = useMemo(
     () => filterExcludedMaterials(upstream.videos, excludedMaterialIds),
     [upstream.videos, excludedMaterialIds],
@@ -207,7 +208,7 @@ const RHToolboxNode = ({ id, data, selected }: NodeProps) => {
   const handleExcludeUpstreamMaterial = (m: Material) => {
     if (m.origin !== 'upstream') return;
     update({
-      excludedMaterialIds: excludeMaterialId(excludedMaterialIds, m.id),
+      excludedMaterialIds: excludeUpstreamMaterial(m),
       materialOrder: materialOrder.filter((itemId) => itemId !== m.id),
     });
   };
