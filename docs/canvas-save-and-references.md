@@ -42,14 +42,14 @@ Seedance 编辑器和提交路径都使用排序后的素材。仅加载节点�
 
 ## Agent 的 CLI 执行方式
 
-打开画布右下角 Agent，在「执行方式」选择 API 模型、Codex CLI、豆包 CLI 或 WorkBuddy Code CLI。安装 Codex CLI 后点击「登录 Codex」，在系统浏览器完成 ChatGPT 授权，回到画布即可看到登录状态。也可以点击「复制登录命令」，在本机终端运行。开发版和 Windows 安装版都使用当前操作系统用户的 CLI 登录会话。
+打开画布右下角 Agent，在「执行方式」选择 API 模型、Codex CLI、豆包 CLI 或 WorkBuddy Code CLI。画布检测到当前系统用户已有 Codex 登录会话时，可以直接使用。需要登录时，点击「登录 Codex」在系统浏览器完成 ChatGPT 授权，或点击「复制登录命令」后在本机终端运行。
 
 ```powershell
 npm install -g @openai/codex
 codex login
 ```
 
-后端在本机路径中检测 `codex`、`doubao` 和 `codebuddy`。Windows 也会检测标准的 npm 全局安装目录。如果安装在其他位置，可在启动画布前把 CLI 的绝对路径分别设为 `T8PC_CODEX_CLI_PATH`、`T8PC_DOUBAO_CLI_PATH` 或 `T8PC_WORKBUDDY_CLI_PATH`。CLI 只从本机画布调用。
+后端在本机路径中检测 `codex`、`doubao` 和 `codebuddy`。Windows 也会检测标准的 npm 全局安装目录。找不到独立 Codex CLI 时，画布会查找当前 Windows 用户安装的 Codex 桌面版并调用其自带的 CLI。同一 Windows 用户已有有效的 Codex 登录会话时，可以直接使用桌面版 CLI。需要指定安装位置时，可在启动画布前把 CLI 的绝对路径分别设为 `T8PC_CODEX_CLI_PATH`、`T8PC_DOUBAO_CLI_PATH` 或 `T8PC_WORKBUDDY_CLI_PATH`。CLI 只从本机画布调用。
 
 ### 豆包 CLI 扫码登录
 

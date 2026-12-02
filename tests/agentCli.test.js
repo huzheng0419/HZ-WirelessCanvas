@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import childProcess, { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,89 @@ const router = require('../backend/src/routes/mcp.js');
 const config = require('../backend/src/config.js');
 const { resolveBundledFfmpeg } = require('../backend/src/providers/llmMedia.js');
 const sharp = require('sharp');
+
+test('Windows Codex npm discovery prefers the native binary and keeps the JS fallback', {
+  skip: process.platform !== 'win32' || !['x64', 'arm64'].includes(process.arch),
+}, async (t) => {
+  const { getAgentCliStatus } = require('../backend/src/utils/agentCli');
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-codex-npm-test-'));
+  const before = { APPDATA: process.env.APPDATA, PATH: process.env.PATH, T8PC_CODEX_CLI_PATH: process.env.T8PC_CODEX_CLI_PATH };
+  t.after(async () => {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(sandbox, { recursive: true, force: true });
+  });
+
+  const npmDirectory = join(sandbox, 'npm');
+  const codexPackage = join(npmDirectory, 'node_modules', '@openai', 'codex');
+  const platformPackage = join(codexPackage, 'node_modules', '@openai', `codex-win32-${process.arch}`);
+  const target = process.arch === 'x64' ? 'x86_64-pc-windows-msvc' : 'aarch64-pc-windows-msvc';
+  const binaryDirectory = join(platformPackage, 'vendor', target, 'bin');
+  const entry = join(codexPackage, 'bin', 'codex.js');
+  const binary = join(binaryDirectory, 'codex.exe');
+  await mkdir(join(codexPackage, 'bin'), { recursive: true });
+  await mkdir(binaryDirectory, { recursive: true });
+  await writeFile(entry, "console.log('Logged in using ChatGPT');");
+  await writeFile(join(platformPackage, 'package.json'), '{}');
+  // where.exe returns nonzero for the login and status arguments on this isolated PATH.
+  await copyFile(join(process.env.SystemRoot, 'System32', 'where.exe'), binary);
+  process.env.APPDATA = sandbox;
+  process.env.PATH = sandbox;
+  delete process.env.T8PC_CODEX_CLI_PATH;
+
+  const status = await getAgentCliStatus('codex-cli');
+  assert.equal(status.available, true);
+  assert.equal(status.signedIn, null);
+
+  process.env.T8PC_CODEX_CLI_PATH = entry;
+  assert.equal((await getAgentCliStatus('codex-cli')).signedIn, null);
+
+  await rm(binary);
+  assert.equal((await getAgentCliStatus('codex-cli')).signedIn, true);
+});
+
+test('Windows Codex discovery falls back to the current desktop package', { skip: process.platform !== 'win32' }, async (t) => {
+  const { getAgentCliStatus } = require('../backend/src/utils/agentCli');
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-codex-desktop-test-'));
+  const before = { APPDATA: process.env.APPDATA, PATH: process.env.PATH, T8PC_CODEX_CLI_PATH: process.env.T8PC_CODEX_CLI_PATH };
+  t.after(async () => {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(sandbox, { recursive: true, force: true });
+  });
+
+  const packageRoot = join(sandbox, '桌面版 Codex');
+  const resources = join(packageRoot, 'app', 'resources');
+  const binary = join(resources, 'codex.exe');
+  const override = join(sandbox, 'custom-codex.cjs');
+  await mkdir(resources, { recursive: true });
+  await copyFile(join(process.env.SystemRoot, 'System32', 'where.exe'), binary);
+  await writeFile(override, "console.log('Logged in using ChatGPT');");
+  process.env.APPDATA = sandbox;
+  process.env.PATH = sandbox;
+  delete process.env.T8PC_CODEX_CLI_PATH;
+
+  const query = t.mock.method(childProcess, 'execFile', (command, args, options, callback) => {
+    assert.match(command, /\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i);
+    assert.match(args.at(-1), /OpenAI\.Codex_2p2nqsd0c76g0/);
+    assert.equal(options.windowsHide, true);
+    callback(null, `${join(sandbox, 'old version')}\r\n${packageRoot}\r\n`, '');
+  });
+  assert.equal((await getAgentCliStatus('codex-cli')).available, true);
+  assert.equal(query.mock.callCount(), 1);
+
+  process.env.T8PC_CODEX_CLI_PATH = override;
+  assert.equal((await getAgentCliStatus('codex-cli')).signedIn, true);
+  assert.equal(query.mock.callCount(), 1);
+
+  delete process.env.T8PC_CODEX_CLI_PATH;
+  await rm(binary);
+  assert.equal((await getAgentCliStatus('codex-cli')).available, false);
+});
 
 test('Windows CLI setup rejects corrupt downloads and removes partial files', { skip: process.platform !== 'win32' || process.arch !== 'x64' }, async (t) => {
   const { installManagedAgentCli, findManagedAgentCli } = require('../backend/src/utils/managedAgentCli');
@@ -698,6 +781,32 @@ test('Codex images stay local and import only the current generation thread', as
   const oldOutput = config.OUTPUT_DIR;
   const fakeExecutable = join(sandbox, 'codex.cjs');
   const png = await sharp({ create: { width: 2, height: 3, channels: 3, background: '#ee7700' } }).png().toBuffer();
+  const sizingCases = [
+    {
+      request: { prompt: '画一张横图', size: '2688x1536', providerParams: { aspectRatio: '16:9', sizeLevel: '2K', quality: 'high' } },
+      target: { size: '2560x1440', ratio: '16:9', sizeLevel: '2K', quality: 'high' },
+    },
+    {
+      request: { prompt: '画一张竖图', providerParams: { aspectRatio: '9:16', sizeLevel: '4K' } },
+      target: { size: '2160x3840', ratio: '9:16', sizeLevel: '4K', quality: 'auto' },
+    },
+    {
+      request: { prompt: '按自动比例画图', size: '2048x2048', providerParams: { aspectRatio: 'Auto', sizeLevel: '2K' } },
+      target: { size: 'auto', ratio: 'auto', sizeLevel: '2K', quality: 'auto' },
+    },
+    {
+      request: { prompt: '画一张超宽图', size: '1024x1024', providerParams: { aspectRatio: '4:1', sizeLevel: '1K' } },
+      target: { size: 'auto', ratio: '4:1', sizeLevel: '1K', quality: 'auto' },
+    },
+    {
+      request: { prompt: '按明确像素画图', size: '1280x720', providerParams: { aspectRatio: '16:9' } },
+      target: { size: '1280x720', ratio: '16:9', sizeLevel: 'auto', quality: 'auto' },
+    },
+    {
+      request: { prompt: '按竖版比例画图', size: '1536x2688', providerParams: { aspectRatio: '9:16' } },
+      target: { size: 'auto', ratio: '9:16', sizeLevel: 'auto', quality: 'auto' },
+    },
+  ];
   process.env.CODEX_HOME = sandbox;
   process.env.T8PC_CODEX_CLI_PATH = fakeExecutable;
   config.OUTPUT_DIR = join(sandbox, 'output');
@@ -723,8 +832,10 @@ test('Codex images stay local and import only the current generation thread', as
     const args = process.argv.slice(2);
     assert.deepEqual(args.slice(0, 10), ['--ask-for-approval', 'never', 'exec', '--ignore-user-config', '--sandbox', 'read-only', '--disable', 'shell_tool', '--enable', 'image_generation']);
     const input = fs.readFileSync(0, 'utf8');
-    assert.ok(input.includes('画一张图') && input.includes('"ratio":"9:16"'));
-    assert.ok(!args.some((arg) => arg.includes('画一张图')));
+    const { prompt, ...target } = JSON.parse(input.trim().split('\\n').at(-1));
+    const targets = ${JSON.stringify(Object.fromEntries(sizingCases.map(({ request, target }) => [request.prompt, target])))};
+    assert.deepEqual(target, targets[prompt]);
+    assert.ok(!args.some((arg) => arg.includes(prompt)));
     const reference = args[args.indexOf('--image') + 1];
     assert.equal(path.dirname(reference), process.cwd());
     const thread = '9e1e6a54-5035-4aae-bcbe-e8cc8cb23931';
@@ -738,19 +849,21 @@ test('Codex images stay local and import only the current generation thread', as
   `);
   const base = `http://127.0.0.1:${server.address().port}/mcp/agent/cli/codex/image`;
   const data = `data:image/png;base64,${png.toString('base64')}`;
-  const post = (images, headers = {}) => fetch(base, {
+  const post = (images, headers = {}, request = sizingCases[0].request) => fetch(base, {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify({ prompt: '画一张图', providerParams: { aspectRatio: '9:16' }, images }),
+    body: JSON.stringify({ ...request, images }),
   });
   assert.equal((await post([data], { origin: 'https://example.test' })).status, 403);
   assert.equal((await post(Array(11).fill(data))).status, 400);
   assert.equal((await post(['https://example.test/reference.png'])).status, 400);
-  const result = await (await post([data])).json();
-  assert.equal(result.success, true, result.error);
-  const [url] = result.data.imageUrls;
-  assert.match(url, /^\/files\/output\/codex_[a-f\d-]+\.png$/);
-  const image = await sharp(await readFile(join(config.OUTPUT_DIR, url.split('/').at(-1)))).metadata();
-  assert.deepEqual([image.width, image.height], [2, 3]);
+  for (const { request } of sizingCases) {
+    const result = await (await post([data], {}, request)).json();
+    assert.equal(result.success, true, `${request.prompt}: ${result.error}`);
+    const [url] = result.data.imageUrls;
+    assert.match(url, /^\/files\/output\/codex_[a-f\d-]+\.png$/);
+    const image = await sharp(await readFile(join(config.OUTPUT_DIR, url.split('/').at(-1)))).metadata();
+    assert.deepEqual([image.width, image.height], [2, 3]);
+  }
 });
 
 test('Doubao images use the signed-in CLI and only download verified CDN images', async (t) => {

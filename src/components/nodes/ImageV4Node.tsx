@@ -772,7 +772,7 @@ const ImageV4Node = ({ id, data, selected }: NodeProps) => {
           providerModel: externalModel,
           model: externalModel,
           prompt: finalPrompt,
-          size: externalImageSizeFor(submissionAspectRatio, submissionSizeLevel),
+          size: isCodexImage ? undefined : externalImageSizeFor(submissionAspectRatio, submissionSizeLevel),
           images: isCliImage || isSeedream55 ? images : referenceItems,
           n: submissionImageCount,
           providerParams: {
@@ -973,7 +973,7 @@ const ImageV4Node = ({ id, data, selected }: NodeProps) => {
             providerModel: externalModel,
             model: externalModel,
             prompt: anglePrompt,
-            size: externalImageSizeFor(submissionAspectRatio, angleSizeLevel),
+            size: isCodexImage ? undefined : externalImageSizeFor(submissionAspectRatio, angleSizeLevel),
             images: [sourceImage],
             n: 1,
             providerParams: {

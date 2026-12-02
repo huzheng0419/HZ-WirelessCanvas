@@ -568,9 +568,10 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
       if (isExternalSelected && providerSelection.provider) {
         const providerModel = externalProviderModel;
         if (!providerModel) throw new Error('扩展平台未配置可用图像模型');
-        const isImageCli = providerSelection.provider.protocol === 'codex-cli' || providerSelection.provider.protocol === 'doubao-cli';
+        const isCodexImage = providerSelection.provider.protocol === 'codex-cli';
+        const isImageCli = isCodexImage || providerSelection.provider.protocol === 'doubao-cli';
         const isSeedream55 = providerSelection.provider.protocol === 'volcengine' && providerModel === SEEDREAM_55_MODEL;
-        let size = externalImageSizeFor(aspectRatio, isSeedream55 && sizeLevel === '4K' ? '2K' : sizeLevel);
+        let size = isCodexImage ? undefined : externalImageSizeFor(aspectRatio, isSeedream55 && sizeLevel === '4K' ? '2K' : sizeLevel);
         if (isComfyExternal && comfyWorkflow) {
           const width = comfyNumberForSource('width', 1024);
           const height = comfyNumberForSource('height', 1024);
@@ -608,7 +609,7 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
             ).trim()
           : '';
         logBus.info(
-          `扩展平台提交: ${providerSelection.provider.label || providerSelection.provider.id} · ${providerModel}${loraLog} · size=${size} · 参考图=${allRefs.length}`,
+          `扩展平台提交: ${providerSelection.provider.label || providerSelection.provider.id} · ${providerModel}${loraLog} · size=${size ?? `${aspectRatio} / ${sizeLevel}`} · 参考图=${allRefs.length}`,
           src,
         );
         const res = await generateExternalImage({
