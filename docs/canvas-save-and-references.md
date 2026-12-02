@@ -42,16 +42,18 @@ Seedance 编辑器和提交路径都使用排序后的素材。仅加载节点�
 
 ## Agent 的 CLI 执行方式
 
-打开画布右下角 Agent，在「执行方式」选择 API 模型、Codex CLI、豆包 CLI 或 WorkBuddy Code CLI。安装 Codex CLI 后点击「登录 Codex」，在系统浏览器完成 ChatGPT 授权，回到画布即可看到登录状态。也可以点击「复制登录命令」，在本机终端运行。豆包安装后点击「豆包扫码登录」，用豆包手机 App 扫码确认，二维码过期后可以重新获取。开发版和 Windows 安装版都使用当前操作系统用户的 CLI 登录会话。
+打开画布右下角 Agent，在「执行方式」选择 API 模型、Codex CLI、豆包 CLI 或 WorkBuddy Code CLI。安装 Codex CLI 后点击「登录 Codex」，在系统浏览器完成 ChatGPT 授权，回到画布即可看到登录状态。也可以点击「复制登录命令」，在本机终端运行。开发版和 Windows 安装版都使用当前操作系统用户的 CLI 登录会话。
 
 ```powershell
 npm install -g @openai/codex
 codex login
-npm install -g @bytedance/doubao-cli
-doubao login
 ```
 
 后端在本机路径中检测 `codex`、`doubao` 和 `codebuddy`。Windows 也会检测标准的 npm 全局安装目录。如果安装在其他位置，可在启动画布前把 CLI 的绝对路径分别设为 `T8PC_CODEX_CLI_PATH`、`T8PC_DOUBAO_CLI_PATH` 或 `T8PC_WORKBUDDY_CLI_PATH`。CLI 只从本机画布调用。
+
+### 豆包 CLI 扫码登录
+
+在 Windows x64 上，选择「豆包 CLI」，点击「豆包扫码登录」。若本机还没有 CLI，画布会联网下载并校验豆包官方组件，准备好后直接显示二维码。用手机豆包 App 扫码确认，回到 Agent 面板查看登录状态。已准备好的 CLI 会在下次登录时复用。下载失败、取消或二维码过期时，可再次点击登录重试。[豆包 CLI 官方软件包](https://www.npmjs.com/package/@bytedance/doubao-cli)
 
 Agent 面板里的 Codex CLI 和豆包 CLI 都可以查看「上传素材」或「添加到 Agent」附带的图片，以及视频抽帧。每段视频最多抽取 12 张，按顺序附上约略秒数，多素材会均分抽帧额度。Codex 接收独立画面，豆包按顺序查看最多四帧一组的拼图。检查对白、音效或其他声音时，请选支持音频的 API 模型并上传音频。CLI 提出的画布操作仍经原有工具入口，修改节点、导入素材或提交生成时沿用画布确认，保存完成后返回画布版本。
 
@@ -59,13 +61,7 @@ Agent 面板里的 Codex CLI 和豆包 CLI 都可以查看「上传素材」或�
 
 ### WorkBuddy Code CLI
 
-在运行画布的电脑上安装腾讯的 WorkBuddy Code CLI。使用 npm 安装前需准备 Node.js 18.20 或更新版本。[腾讯官方安装指南](https://www.codebuddy.cn/docs/cli/installation)
-
-```powershell
-npm install -g @tencent-ai/codebuddy-code
-```
-
-安装后，在画布右下角 Agent 的「执行方式」选「WorkBuddy Code CLI」，点击「登录 WorkBuddy」。CLI 会在系统浏览器打开腾讯国内站授权页。回到面板看到「已登录」即可发送消息。如果浏览器未打开，可点击等待区的备用授权链接。点击「取消」或切换执行方式会结束本次授权等待。需要选择其他站点时，可用「复制启动命令」，在终端运行 `codebuddy` 再选择对应站点。
+在 Windows x64 上，选择「WorkBuddy Code CLI」，点击「登录 WorkBuddy」。缺少 CLI 时，画布会先下载并校验腾讯官方组件。随后在腾讯国内站授权页选择可用的登录方式。回到面板看到「已登录」即可发送消息。如果浏览器未打开，可点击面板里的授权链接。下载失败时可点击「登录 WorkBuddy」重试。点击「取消」或切换执行方式会结束本次下载或授权等待。[腾讯官方安装指南](https://www.codebuddy.cn/docs/cli/installation)
 
 验收时，先用未登录的本机 CLI 点击「登录 WorkBuddy」，检查浏览器授权后画布显示「已登录」，再刷新状态验证已保存的会话。另检查取消后可再次登录，已登录时刷新状态不会启动新授权。
 

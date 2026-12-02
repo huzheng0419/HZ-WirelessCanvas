@@ -50,3 +50,13 @@ test('video output previews read native dimensions without starting playback', (
   assert.match(legacyOutputNode, /loadMetadataOnVisible\s+onLoadedMetadata=\{rememberAspectRatio\}/);
   assert.match(legacyOutputNode, /\$\{video\.videoWidth\} \/ \$\{video\.videoHeight\}/);
 });
+
+test('the single video output play target stays centered under theme hover styles', () => {
+  const css = read('../src/styles/index.css');
+  const rule = css.match(/\.t8-output-video-player > \.t8-looping-video-placeholder\s*\{([^}]+)\}/)?.[1] || '';
+
+  assert.match(rule, /inset:\s*0;/);
+  assert.match(rule, /margin:\s*auto;/);
+  assert.match(rule, /translate:\s*none\s*!important;/);
+  assert.match(rule, /scale:\s*none\s*!important;/);
+});

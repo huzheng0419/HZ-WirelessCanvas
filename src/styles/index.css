@@ -882,14 +882,16 @@ html[data-theme-visual] .t8-canvas-shell::after,
 
 /* Keep the play target above the drag surface while leaving the rest of the card draggable. */
 .t8-output-video-player > .t8-looping-video-placeholder {
-  inset: 50% auto auto 50%;
+  inset: 0;
   width: 48px;
   height: 48px;
+  margin: auto;
   padding: 0;
   border-radius: 50% !important;
   background-color: rgba(0, 0, 0, .65) !important;
   color: #fff !important;
-  translate: -50% -50%;
+  translate: none !important;
+  scale: none !important;
   z-index: 4;
 }
 

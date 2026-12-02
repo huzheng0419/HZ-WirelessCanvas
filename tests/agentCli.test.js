@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,26 @@ const router = require('../backend/src/routes/mcp.js');
 const config = require('../backend/src/config.js');
 const { resolveBundledFfmpeg } = require('../backend/src/providers/llmMedia.js');
 const sharp = require('sharp');
+
+test('Windows CLI setup rejects corrupt downloads and removes partial files', { skip: process.platform !== 'win32' || process.arch !== 'x64' }, async (t) => {
+  const { installManagedAgentCli, findManagedAgentCli } = require('../backend/src/utils/managedAgentCli');
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-cli-download-test-'));
+  const oldBase = config.BASE_DIR;
+  config.BASE_DIR = sandbox;
+  t.after(async () => {
+    config.BASE_DIR = oldBase;
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('invalid zip'));
+  for (const runtime of ['doubao-cli', 'workbuddy-cli']) {
+    const signal = new AbortController().signal;
+    await assert.rejects(installManagedAgentCli(runtime, signal, () => {}), /校验失败/);
+    assert.equal(findManagedAgentCli(runtime), null);
+    assert.deepEqual(await readdir(join(sandbox, 'runtime-cache')), []);
+    await assert.rejects(installManagedAgentCli(runtime, AbortSignal.abort(), () => {}), { name: 'AbortError' });
+  }
+  assert.equal(fetch.mock.callCount(), 2);
+});
 
 test('both Agent CLI requests preserve uploaded image and video parts', async (t) => {
   const oldFetch = globalThis.fetch;
@@ -190,6 +210,7 @@ test('WorkBuddy browser login cancels cleanly and preserves an existing account 
   const fixtureToken = 'fixture-private-credential';
   process.env.T8PC_WORKBUDDY_CLI_PATH = executable;
   const app = express();
+  app.use(express.json());
   app.use('/mcp', router);
   const server = app.listen(0, '127.0.0.1');
   t.after(async () => {
@@ -257,9 +278,18 @@ test('WorkBuddy browser login cancels cleanly and preserves an existing account 
   };
   const loggedIn = { available: true, signedIn: true, message: '已登录' };
   assert.equal((await login({ headers: { origin: 'https://example.test' } })).status, 403);
+  const setup = { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ installIfMissing: true }) };
+  for (const provider of ['workbuddy', 'doubao']) {
+    const response = await fetch(`${base}/${provider}/login`, { method: 'POST', ...setup });
+    assert.equal(response.status, 403);
+    await response.json();
+  }
   assert.equal((await getStatus()).data.signedIn, false);
   const controller = new AbortController();
-  const first = await login({ signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) });
+  const first = await login({
+    ...setup, headers: { ...setup.headers, 'sec-fetch-site': 'same-origin' },
+    signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+  });
   const pending = assert.rejects(first.text(), { name: 'AbortError' });
   try {
     assert.equal(first.status, 200);

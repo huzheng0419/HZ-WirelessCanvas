@@ -2,7 +2,7 @@ import type { AgentModelMessage } from './agentMcp';
 
 export type AgentRuntime = 'api' | 'codex-cli' | 'doubao-cli' | 'workbuddy-cli';
 export type CliAgentRuntime = Exclude<AgentRuntime, 'api'>;
-export type AgentCliStatus = { available: boolean; signedIn: boolean | null; message: string };
+export type AgentCliStatus = { available: boolean; signedIn: boolean | null; message: string; setupSupported?: boolean };
 
 export const AGENT_RUNTIME_LABELS: Record<AgentRuntime, string> = {
   api: 'API 模型',
@@ -77,14 +77,25 @@ export async function requestCodexLogin(signal: AbortSignal): Promise<AgentCliSt
   return payload.data;
 }
 
-export async function requestDoubaoLogin(signal: AbortSignal, onQr: (image: string) => void): Promise<void> {
-  const response = await fetch('/api/mcp/agent/cli/doubao/login', { method: 'POST', signal, cache: 'no-store' });
+type CliLoginSetup = { installIfMissing: boolean; onSetup: (message: string) => void };
+
+function startCliLogin(provider: 'doubao' | 'workbuddy', signal: AbortSignal, installIfMissing: boolean) {
+  return fetch(`/api/mcp/agent/cli/${provider}/login`, {
+    method: 'POST', signal, cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ installIfMissing }),
+  });
+}
+
+export async function requestDoubaoLogin(signal: AbortSignal, onQr: (image: string) => void, setup: CliLoginSetup): Promise<void> {
+  const response = await startCliLogin('doubao', signal, setup.installIfMissing);
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
     throw new Error(payload?.error || `HTTP ${response.status}`);
   }
   if (!response.body) throw new Error('未收到豆包登录结果');
   for await (const event of readCliLoginEvents(response.body)) {
+    if (event.type === 'setup' && typeof event.message === 'string') setup.onSetup(event.message);
     if (event.type === 'qr' && typeof event.image === 'string' && event.image.startsWith('data:image/png;base64,')) onQr(event.image);
     if (event.type === 'error') throw new Error(event.message || '登录失败');
     if (event.type === 'signed-in') return;
@@ -92,15 +103,16 @@ export async function requestDoubaoLogin(signal: AbortSignal, onQr: (image: stri
   throw new Error('登录连接已结束，请刷新状态或重新获取二维码');
 }
 
-export async function requestWorkbuddyLogin(signal: AbortSignal, onUrl: (url: string) => void): Promise<AgentCliStatus> {
-  const response = await fetch('/api/mcp/agent/cli/workbuddy/login', { method: 'POST', signal, cache: 'no-store' });
-  if (response.status === 404) throw new Error('画布后端缺少 WorkBuddy 登录接口。请更新画布，或复制启动命令到终端运行。');
+export async function requestWorkbuddyLogin(signal: AbortSignal, onUrl: (url: string) => void, setup: CliLoginSetup): Promise<AgentCliStatus> {
+  const response = await startCliLogin('workbuddy', signal, setup.installIfMissing);
+  if (response.status === 404) throw new Error('画布后端缺少 WorkBuddy 登录接口，请更新画布。');
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
     throw new Error(payload?.error || `HTTP ${response.status}`);
   }
   if (!response.body) throw new Error('未收到 WorkBuddy 登录结果');
   for await (const event of readCliLoginEvents(response.body)) {
+    if (event.type === 'setup' && typeof event.message === 'string') setup.onSetup(event.message);
     if (event.type === 'url' && typeof event.url === 'string') {
       const url = new URL(event.url);
       if (url.protocol !== 'https:' || url.username || url.password || url.port) {

@@ -139,7 +139,14 @@ router.post('/agent/cli/doubao/image', localAgentCliOnly, (req, res) => (
 
 router.post('/agent/cli/codex/login', localAgentCliOnly, (_req, res) => replyAgentCli(res, loginCodexCli));
 
-router.post('/agent/cli/workbuddy/login', localAgentCliOnly, async (_req, res) => {
+function allowLocalCliSetup(req, res, next) {
+  if (req.body?.installIfMissing === true && (!req.is('application/json') || req.get('sec-fetch-site') !== 'same-origin')) {
+    return res.status(403).json({ success: false, error: '请从本机画布的登录入口准备 CLI。' });
+  }
+  return next();
+}
+
+router.post('/agent/cli/workbuddy/login', localAgentCliOnly, allowLocalCliSetup, async (req, res) => {
   const controller = new AbortController();
   const abort = () => { if (!res.writableFinished) controller.abort(); };
   res.once('close', abort);
@@ -149,7 +156,10 @@ router.post('/agent/cli/workbuddy/login', localAgentCliOnly, async (_req, res) =
     res.write(`${JSON.stringify(event)}\n`);
   };
   try {
-    const status = await loginWorkbuddyCli(controller.signal, (url) => send({ type: 'url', url }));
+    const status = await loginWorkbuddyCli(controller.signal, (url) => send({ type: 'url', url }), {
+      installIfMissing: req.body?.installIfMissing === true,
+      onSetup: (message) => send({ type: 'setup', message }),
+    });
     send({ type: 'signed-in', status });
   } catch (error) {
     if (controller.signal.aborted) return;
@@ -162,7 +172,7 @@ router.post('/agent/cli/workbuddy/login', localAgentCliOnly, async (_req, res) =
   }
 });
 
-router.post('/agent/cli/doubao/login', localAgentCliOnly, async (_req, res) => {
+router.post('/agent/cli/doubao/login', localAgentCliOnly, allowLocalCliSetup, async (req, res) => {
   const controller = new AbortController();
   const abort = () => { if (!res.writableFinished) controller.abort(); };
   res.once('close', abort);
@@ -171,7 +181,10 @@ router.post('/agent/cli/doubao/login', localAgentCliOnly, async (_req, res) => {
     if (!controller.signal.aborted) res.write(`${JSON.stringify(event)}\n`);
   };
   try {
-    await loginDoubaoCli(controller.signal, (image) => send({ type: 'qr', image }));
+    await loginDoubaoCli(controller.signal, (image) => send({ type: 'qr', image }), {
+      installIfMissing: req.body?.installIfMissing === true,
+      onSetup: (message) => send({ type: 'setup', message }),
+    });
     send({ type: 'signed-in' });
   } catch (error) {
     send({ type: 'error', message: error.message });

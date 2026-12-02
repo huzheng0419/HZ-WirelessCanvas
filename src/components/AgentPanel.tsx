@@ -491,6 +491,7 @@ function AgentConversation({
   const [cliStatus, setCliStatus] = useState<AgentCliStatus | null>(null);
   const [cliStatusVersion, setCliStatusVersion] = useState(0);
   const [doubaoQr, setDoubaoQr] = useState('');
+  const [cliSetupMessage, setCliSetupMessage] = useState('');
   const [workbuddyLoginUrl, setWorkbuddyLoginUrl] = useState('');
   const [cliLoginError, setCliLoginError] = useState('');
   const [cliLoginPending, setCliLoginPending] = useState(false);
@@ -498,6 +499,7 @@ function AgentConversation({
   const cliLoginRef = useRef<AbortController | null>(null);
   useEffect(() => {
     setDoubaoQr('');
+    setCliSetupMessage('');
     setWorkbuddyLoginUrl('');
     setCliLoginError('');
     setCliLoginPending(false);
@@ -526,12 +528,19 @@ function AgentConversation({
     setCliLoginError('');
     setCliCommandCopied(false);
     setDoubaoQr('');
+    setCliSetupMessage('');
     setWorkbuddyLoginUrl('');
+    const setup = {
+      installIfMissing: cliStatus?.setupSupported === true,
+      onSetup: (message: string) => {
+        if (!controller.signal.aborted) setCliSetupMessage(message);
+      },
+    };
     try {
       if (runtime === 'workbuddy-cli') {
         const status = await requestWorkbuddyLogin(controller.signal, (url) => {
           if (!controller.signal.aborted) setWorkbuddyLoginUrl(url);
-        });
+        }, setup);
         if (!controller.signal.aborted) setCliStatus(status);
       } else if (runtime === 'codex-cli') {
         const status = await requestCodexLogin(controller.signal);
@@ -539,7 +548,7 @@ function AgentConversation({
       } else {
         await requestDoubaoLogin(controller.signal, (image) => {
           if (!controller.signal.aborted) setDoubaoQr(image);
-        });
+        }, setup);
         if (!controller.signal.aborted) setCliStatusVersion((n) => n + 1);
       }
     } catch (error) {
@@ -1763,7 +1772,7 @@ function AgentConversation({
             )}
           </div>
         )}
-        {runtime === 'doubao-cli' && (cliLoginPending || cliLoginError || (cliStatus?.available && cliStatus.signedIn !== true)) && (
+        {runtime === 'doubao-cli' && (cliLoginPending || cliLoginError || ((cliStatus?.available || cliStatus?.setupSupported) && cliStatus.signedIn !== true)) && (
           <div className="mb-2 rounded-lg border border-white/10 p-2 text-xs">
             {doubaoQr && (
               <div className="mb-2 flex flex-col items-center gap-1.5 text-center">
@@ -1774,12 +1783,12 @@ function AgentConversation({
             {cliLoginError && <p role="alert" className="mb-2 text-amber-300">{cliLoginError}</p>}
             {cliLoginPending ? (
               <div className="flex items-center justify-between gap-2">
-                <span role="status">{doubaoQr ? '等待手机确认' : '正在获取二维码...'}</span>
+                <span role="status">{doubaoQr ? '等待手机确认' : cliSetupMessage || '正在准备扫码登录…'}</span>
                 <button type="button" className="underline" onClick={() => cliLoginRef.current?.abort()}>取消</button>
               </div>
             ) : (
               <button type="button" disabled={busy} className="underline" onClick={() => void startCliLogin()}>
-                {cliLoginError ? '重新获取二维码' : '豆包扫码登录'}
+                {cliLoginError ? '重试扫码登录' : '豆包扫码登录'}
               </button>
             )}
           </div>
@@ -1790,7 +1799,7 @@ function AgentConversation({
             {cliLoginPending ? (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <span role="status">请在浏览器完成 WorkBuddy 授权</span>
+                  <span role="status">{workbuddyLoginUrl ? '请在浏览器完成 WorkBuddy 授权' : cliSetupMessage || '正在准备 WorkBuddy 登录…'}</span>
                   <button type="button" className="underline" onClick={() => cliLoginRef.current?.abort()}>取消</button>
                 </div>
                 {workbuddyLoginUrl && (
@@ -1801,12 +1810,11 @@ function AgentConversation({
               </>
             ) : (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                {cliStatus?.available ? (
+                {cliStatus?.available || cliStatus?.setupSupported ? (
                   <button type="button" disabled={busy} className="underline" onClick={() => void startCliLogin()}>登录 WorkBuddy</button>
                 ) : cliStatus?.available === false && (
                   <button type="button" className="underline" onClick={() => void copyCliCommand('npm install -g @tencent-ai/codebuddy-code')}>复制安装命令</button>
                 )}
-                <button type="button" className="underline" onClick={() => void copyCliCommand('codebuddy')}>复制启动命令</button>
                 {cliCommandCopied && <span role="status">已复制命令，请在本机终端运行</span>}
               </div>
             )}

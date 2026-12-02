@@ -10,6 +10,7 @@ const { resolveT8LocalMediaPath } = require('../providers/mediaResolver');
 const { prepareAgentCliMedia } = require('../providers/agentMedia');
 const { writeAssetAtomically } = require('./assetDownload');
 const { isDoubaoImageSessionId, withDoubaoImageSession } = require('./doubaoImageSession');
+const { findManagedAgentCli, installManagedAgentCli, supportsManagedAgentCli } = require('./managedAgentCli');
 
 const CLI = Object.freeze({
   'codex-cli': {
@@ -92,7 +93,8 @@ function resolveCli(runtime, env = process.env) {
     const entry = path.join(directory, 'node_modules', cli.npmEntry);
     if (isFile(entry)) return { command: process.execPath, prefix: [entry], node: true };
   }
-  return null;
+  const executable = findManagedAgentCli(runtime);
+  return executable ? { command: executable, prefix: [] } : null;
 }
 
 function cliEnvironment(runtime, useNode) {
@@ -209,9 +211,24 @@ async function readLoginQr(filename) {
   return `data:image/png;base64,${png.toString('base64')}`;
 }
 
-async function loginDoubaoCli(signal, onQr) {
-  const executable = resolveCli('doubao-cli');
-  if (!executable) throw new AgentCliError('未检测到豆包 CLI。请安装后重试。', 503);
+async function resolveLoginCli(runtime, signal, { installIfMissing = false, onSetup = () => {} } = {}) {
+  const executable = resolveCli(runtime);
+  if (executable) return executable;
+  const cli = getCli(runtime);
+  if (!installIfMissing) throw new AgentCliError(`未检测到 ${cli.name}。请安装后重试。`, 503);
+  if (process.env[cli.pathEnv]?.trim()) {
+    throw new AgentCliError(`配置的 ${cli.name} 路径无效，请修正路径后重试`, 503);
+  }
+  const installed = await installManagedAgentCli(runtime, signal, onSetup).catch((error) => {
+    signal.throwIfAborted();
+    throw new AgentCliError(error.message, 503);
+  });
+  if (!installed) throw new AgentCliError(`${cli.name} 准备失败，请重试`, 503);
+  onSetup(`${cli.name} 已准备好，正在启动登录…`);
+  return { command: installed, prefix: [] };
+}
+
+async function loginDoubaoCli(signal, onQr, setup) {
   if (doubaoLoginActive) throw new AgentCliError('已有一个豆包登录正在进行', 409);
   doubaoLoginActive = true;
   const localAbort = new AbortController();
@@ -236,6 +253,7 @@ async function loginDoubaoCli(signal, onQr) {
     }
   };
   try {
+    const executable = await resolveLoginCli('doubao-cli', combined, setup);
     const result = await runCli('doubao-cli', executable, ['login', '--qr=png'], {
       cwd: os.tmpdir(), signal: combined, timeoutMs: 300_000, onOutput,
     });
@@ -264,7 +282,15 @@ const LOGIN_REQUIRED = /login_required|not logged in|sign\s*in|未登录|请先�
 async function getAgentCliStatus(runtime, signal) {
   const cli = getCli(runtime);
   const executable = resolveCli(runtime);
-  if (!executable) return { available: false, signedIn: false, message: `未检测到 ${cli.name}。请安装后重试。` };
+  if (!executable) {
+    const setupSupported = supportsManagedAgentCli(runtime) && !process.env[cli.pathEnv]?.trim();
+    return {
+      available: false,
+      signedIn: false,
+      ...(setupSupported && { setupSupported }),
+      message: setupSupported ? `首次登录时将自动准备 ${cli.name}。` : `未检测到 ${cli.name}。请安装后重试。`,
+    };
+  }
   try {
     if (runtime === 'workbuddy-cli') return await readWorkbuddyLogin(executable, signal);
     const { code, stdout, stderr } = await runCli(runtime, executable, cli.status, { cwd: os.tmpdir(), signal, timeoutMs: 8000 });
@@ -355,12 +381,11 @@ async function readWorkbuddyLogin(executable, signal, onUrl) {
   return { available: true, signedIn, message: signedIn ? '已登录' : loginMessage(runtime) };
 }
 
-async function loginWorkbuddyCli(signal, onUrl) {
-  const executable = resolveCli('workbuddy-cli');
-  if (!executable) throw new AgentCliError('未检测到 WorkBuddy Code CLI。请安装后重试。', 503);
+async function loginWorkbuddyCli(signal, onUrl, setup) {
   if (workbuddyLoginActive) throw new AgentCliError('已有一个 WorkBuddy 登录正在进行', 409);
   workbuddyLoginActive = true;
   try {
+    const executable = await resolveLoginCli('workbuddy-cli', signal, setup);
     return await readWorkbuddyLogin(executable, signal, onUrl);
   } finally {
     workbuddyLoginActive = false;

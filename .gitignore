@@ -107,6 +107,7 @@ node_modules
 
 # Auto-downloaded portable runtime
 .runtime/
+/runtime-cache/
 
 # Backend data(鏈湴鏁版嵁,涓嶅叆搴?
 data/
