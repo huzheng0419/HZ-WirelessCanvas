@@ -1,4 +1,4 @@
-import { asAgentMaterialReferences, type AgentModelMessage } from './agentMcp.ts';
+import { asAgentMaterialReferences, normalizeWorkBuddyTurn, type AgentModelMessage } from './agentMcp.ts';
 
 export type AgentRuntime = 'api' | 'codex-cli' | 'doubao-cli' | 'workbuddy-cli';
 export type CliAgentRuntime = Exclude<AgentRuntime, 'api'>;
@@ -28,6 +28,18 @@ export function rememberAgentRuntime(runtime: AgentRuntime) {
 
 export async function readAgentCliStatus(runtime: CliAgentRuntime, signal: AbortSignal): Promise<AgentCliStatus> {
   const response = await fetch(`/api/mcp/agent/cli/status?runtime=${encodeURIComponent(runtime)}`, { signal, cache: 'no-store' });
+  return parseAgentCliStatus(response, runtime);
+}
+
+export async function detectAndConnectCodex(signal: AbortSignal): Promise<AgentCliStatus> {
+  const response = await fetch('/api/mcp/agent/cli/codex/connect', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal, cache: 'no-store',
+  });
+  if (response.status === 404) return readAgentCliStatus('codex-cli', signal);
+  return parseAgentCliStatus(response, 'codex-cli');
+}
+
+async function parseAgentCliStatus(response: Response, runtime: CliAgentRuntime): Promise<AgentCliStatus> {
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw new Error(payload?.error || `检测 ${AGENT_RUNTIME_LABELS[runtime]} 失败（HTTP ${response.status}）`);
   const status = payload?.data;
@@ -45,6 +57,7 @@ export async function requestAgentCliTurn(
   currentMessageIndex?: number,
   onReasoning?: (chunk: string) => void,
 ): Promise<string> {
+  const readTurn = (value: string) => runtime === 'workbuddy-cli' ? normalizeWorkBuddyTurn(value) : value;
   const content = runtime === 'workbuddy-cli' ? asAgentMaterialReferences(messages) : messages.map((message) => {
     if (typeof message.content === 'string') return message;
     const parts = message.content.map((part) => part.type === 'audio_url'
@@ -70,20 +83,23 @@ export async function requestAgentCliTurn(
       if (event.type === 'progress') onProgress?.(event.phase);
       if (event.type === 'reasoning' && typeof event.content === 'string') onReasoning?.(event.content);
       if (event.type === 'error') throw new Error(event.message || 'CLI 请求失败');
-      if (event.type === 'result' && typeof event.content === 'string' && event.content.trim()) return event.content;
+      if (event.type === 'result' && typeof event.content === 'string' && event.content.trim()) return readTurn(event.content);
     }
     throw new Error('CLI 没有返回内容');
   }
   const payload = await response.json();
   if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
   if (typeof payload.data?.content !== 'string' || !payload.data.content.trim()) throw new Error('CLI 没有返回内容');
-  return payload.data.content;
+  return readTurn(payload.data.content);
 }
 
-export async function requestCodexLogin(signal: AbortSignal, switchAccount = false): Promise<AgentCliStatus> {
-  const response = await startCliLogin('codex', signal, { switchAccount });
-  const payload = await response.json().catch(() => null);
+export async function requestCodexLogin(signal: AbortSignal, switchAccount = false, setup?: Omit<CliLoginSetup, 'switchAccount'> & { onUrl: (url: string) => void }): Promise<AgentCliStatus> {
+  const response = await startCliLogin('codex', signal, { switchAccount, installIfMissing: setup?.installIfMissing }, Boolean(setup));
   if (response.status === 404) throw new Error('画布后端缺少 Codex 登录接口。请更新画布，或复制登录命令到终端运行。');
+  if (setup && response.ok && response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
+    return readBrowserCliLogin(response, 'Codex', setup.onUrl, setup.onSetup);
+  }
+  const payload = await response.json().catch(() => null);
   if (!response.ok || payload?.data?.signedIn !== true) {
     throw new Error(payload?.error || '未能确认 Codex 登录，请刷新状态或在终端登录。');
   }
@@ -93,10 +109,10 @@ export async function requestCodexLogin(signal: AbortSignal, switchAccount = fal
 type CliLoginOptions = { installIfMissing?: boolean; switchAccount?: boolean };
 type CliLoginSetup = CliLoginOptions & { onSetup: (message: string) => void };
 
-function startCliLogin(provider: 'codex' | 'doubao' | 'workbuddy', signal: AbortSignal, { installIfMissing, switchAccount }: CliLoginOptions) {
+function startCliLogin(provider: 'codex' | 'doubao' | 'workbuddy', signal: AbortSignal, { installIfMissing, switchAccount }: CliLoginOptions, stream = false) {
   return fetch(`/api/mcp/agent/cli/${provider}/login`, {
     method: 'POST', signal, cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(stream ? { Accept: 'application/x-ndjson' } : {}) },
     body: JSON.stringify({ installIfMissing, switchAccount }),
   });
 }
@@ -124,21 +140,26 @@ export async function requestWorkbuddyLogin(signal: AbortSignal, onUrl: (url: st
     const payload = await response.json().catch(() => null);
     throw new Error(payload?.error || `HTTP ${response.status}`);
   }
-  if (!response.body) throw new Error('未收到 WorkBuddy 登录结果');
+  return readBrowserCliLogin(response, 'WorkBuddy', onUrl, setup.onSetup);
+}
+
+async function readBrowserCliLogin(response: Response, name: 'Codex' | 'WorkBuddy', onUrl: (url: string) => void, onSetup: (message: string) => void): Promise<AgentCliStatus> {
+  if (!response.body) throw new Error(`未收到 ${name} 登录结果`);
   for await (const event of readCliEvents<CliLoginEvent>(response.body)) {
-    if (event.type === 'setup' && typeof event.message === 'string') setup.onSetup(event.message);
+    if (event.type === 'setup' && typeof event.message === 'string') onSetup(event.message);
     if (event.type === 'url' && typeof event.url === 'string') {
       const url = new URL(event.url);
-      if (url.protocol !== 'https:' || url.username || url.password || url.port) {
-        throw new Error('WorkBuddy 授权地址无效，请重新登录');
+      if (url.protocol !== 'https:' || url.username || url.password || url.port
+        || name === 'Codex' && (url.hostname !== 'auth.openai.com' || url.pathname !== '/oauth/authorize')) {
+        throw new Error(`${name} 授权地址无效，请重新登录`);
       }
       onUrl(url.href);
     }
-    if (event.type === 'error') throw new Error(event.message || 'WorkBuddy 登录失败');
+    if (event.type === 'error') throw new Error(event.message || `${name} 登录失败`);
     if (event.type === 'signed-in' && event.status?.available === true && event.status.signedIn === true
       && typeof event.status.message === 'string') return event.status;
   }
-  throw new Error('未能确认 WorkBuddy 登录，请刷新状态或重试。');
+  throw new Error(`未能确认 ${name} 登录，请刷新状态或重试。`);
 }
 
 type CliLoginEvent = { type?: string; image?: unknown; url?: unknown; message?: string; status?: AgentCliStatus };

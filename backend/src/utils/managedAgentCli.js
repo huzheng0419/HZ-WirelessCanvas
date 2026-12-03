@@ -8,6 +8,17 @@ const { promisify } = require('node:util');
 const config = require('../config');
 
 const RUNTIMES = {
+  // OpenAI's standalone package and the matching codex-package_SHA256SUMS entry.
+  'codex-cli': {
+    name: 'Codex CLI',
+    version: '0.173.0',
+    target: 'x86_64-pc-windows-msvc',
+    folder: 'codex-cli-0.173.0-win-x64',
+    archiveFolder: '',
+    binary: 'bin/codex.exe',
+    url: 'https://releases.openai.com/codex/releases/0.173.0/codex-package-x86_64-pc-windows-msvc.tar.gz',
+    sha256: '898c1f28feb61d663993a101c2f63c6880fa8922e87e0933cfa3e88f7479f9c0',
+  },
   // From @bytedance/doubao-cli's published artifacts.json.
   'doubao-cli': {
     name: '豆包 CLI',
@@ -81,7 +92,7 @@ async function installManagedAgentCli(runtime, signal, onProgress) {
   const spec = RUNTIMES[runtime];
   await fs.promises.mkdir(cache, { recursive: true });
   const staging = await fs.promises.mkdtemp(path.join(cache, `.${runtime}-`));
-  const archive = path.join(staging, 'runtime.zip');
+  const archive = path.join(staging, 'runtime.archive');
   const contents = path.join(staging, 'contents');
   const downloadSignal = AbortSignal.any([signal, AbortSignal.timeout(600_000)]);
   try {
@@ -99,6 +110,12 @@ async function installManagedAgentCli(runtime, signal, onProgress) {
     const unpacked = path.join(contents, spec.archiveFolder);
     if (!(await fs.promises.lstat(path.join(unpacked, spec.binary), { throwIfNoEntry: false }))?.isFile()) {
       throw new Error(`${spec.name} 安装包内容不完整`);
+    }
+    if (runtime === 'codex-cli') {
+      const manifest = JSON.parse(await fs.promises.readFile(path.join(unpacked, 'codex-package.json'), 'utf8'));
+      if (manifest.version !== spec.version || manifest.target !== spec.target || manifest.entrypoint !== spec.binary) {
+        throw new Error('Codex CLI 的版本或平台与预期不符');
+      }
     }
     if (runtime === 'doubao-cli') {
       const manifest = JSON.parse(await fs.promises.readFile(path.join(unpacked, 'manifest.json'), 'utf8'));

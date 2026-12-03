@@ -48,6 +48,12 @@ Seedance 编辑器和提交路径都使用排序后的素材。仅加载节点�
 
 「执行方式」下方有「检测并连接 Codex」「检测并连接 豆包」和「检测并连接 WorkBuddy」三个按钮。点击后，画布会检查当前系统用户的本机 CLI 会话。检测到已登录时，当前 Agent 对话会选用对应的 CLI，可以直接发送消息。未登录时会提示先登录，启动被系统拒绝时会显示错误码。
 
+在 Windows x64 上，已安装的 Codex 无法启动（例如返回 `EPERM`）时，「检测并连接 Codex」会尝试其他本机版本。都无法启动时，画布会下载并校验 OpenAI 官方独立组件，由 Codex 自己检测同一 Windows 用户的已有登录。检测成功后会直接选用 Codex CLI。这个过程不会发起登录或切换账号。普通的「刷新状态」只检查当前状态。
+
+客户在自己的 Windows x64 电脑运行画布时，打开「Agent → 执行方式 → Codex CLI」，点击「登录 Codex」。画布先检测本机已安装的版本。缺少可启动的版本时，这次点击会下载并校验 OpenAI 官方独立组件，存入当前用户的画布运行时目录。完成后，在系统浏览器登录自己的 ChatGPT 账号并确认授权，回到画布看到「已登录」即可发送消息。[OpenAI Windows CLI 安装说明](https://github.com/openai/codex#quickstart) [ChatGPT 授权说明](https://learn.chatgpt.com/docs/auth)
+
+浏览器没有自动打开时，点击画布中的「打开 ChatGPT 授权页」。也可以在面板取消或重试。手动指定 `T8PC_CODEX_CLI_PATH` 时，画布只使用该路径。若 Windows 仍拒绝启动，面板会显示错误，可以点击「复制状态检测命令」核对本机状态。
+
 打开画布右下角 Agent，在「执行方式」选择 API 模型、Codex CLI、豆包 CLI 或 WorkBuddy Code CLI。画布检测到当前系统用户已有 Codex 登录会话时，可以直接使用。需要登录时，点击「登录 Codex」在系统浏览器完成 ChatGPT 授权，或点击「复制登录命令」后在本机终端运行。
 
 ```powershell

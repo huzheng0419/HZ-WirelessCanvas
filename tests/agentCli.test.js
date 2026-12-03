@@ -7,8 +7,10 @@ import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } fr
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { requestAgentCliTurn, requestCodexLogin, requestDoubaoLogin, requestWorkbuddyLogin } from '../src/services/agentCli.ts';
+import { runAgentToolLoop } from '../src/services/agentMcp.ts';
 
 const require = createRequire(import.meta.url);
 const express = require('express');
@@ -152,6 +154,58 @@ test('a synchronous Codex spawn EPERM is reported as unknown login state and doe
   assert.deepEqual(spawn.mock.calls.map(({ arguments: args }) => args[1]), [['login', 'status'], ['login', 'status']]);
 });
 
+test('Windows Codex recovers from a blocked automatic discovery for status and chat without repeating a started process', {
+  skip: process.platform !== 'win32',
+}, async (t) => {
+  const { getAgentCliStatus, requestAgentCli } = require('../backend/src/utils/agentCli');
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-codex-fallback-'));
+  const keys = ['APPDATA', 'LOCALAPPDATA', 'PATH', 'T8PC_CODEX_CLI_PATH'];
+  const previous = keys.map((key) => [key, process.env[key]]);
+  t.after(async () => {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  const first = join(sandbox, 'codex.exe');
+  const standalone = join(sandbox, 'OpenAI', 'Codex', 'bin', 'standalone-0.172.0');
+  const second = join(standalone, 'codex.exe');
+  await mkdir(standalone, { recursive: true });
+  await writeFile(first, 'fixture');
+  await writeFile(second, 'fixture');
+  Object.assign(process.env, { APPDATA: sandbox, LOCALAPPDATA: sandbox, PATH: `${sandbox};${sandbox}` });
+  delete process.env.T8PC_CODEX_CLI_PATH;
+  const realSpawn = childProcess.spawn;
+  const calls = [];
+  let firstStarts = false;
+  t.mock.method(childProcess, 'spawn', (command, args, options) => {
+    calls.push(command);
+    assert.equal(options.shell, false);
+    if (command === first) {
+      if (firstStarts) return realSpawn(process.execPath, ['-e', 'process.exit(1)'], options);
+      const child = new childProcess.ChildProcess();
+      child.stdin = new PassThrough();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      queueMicrotask(() => child.emit('error', Object.assign(new Error('spawn EPERM'), { code: 'EPERM' })));
+      return child;
+    }
+    assert.equal(command, second);
+    if (args[0] === 'login') return realSpawn(process.execPath, ['-e', "console.log('Logged in using ChatGPT');"], options);
+    assert.ok(args.includes('exec') && args.includes('read-only'));
+    const reply = JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '模拟回复' } });
+    return realSpawn(process.execPath, ['-e', `console.log(${JSON.stringify(reply)})`], options);
+  });
+  const messages = [{ role: 'system', content: '画布工具' }, { role: 'user', content: '测试' }];
+  assert.equal((await getAgentCliStatus('codex-cli')).signedIn, true);
+  assert.equal(await requestAgentCli('codex-cli', messages), '模拟回复');
+  firstStarts = true;
+  assert.equal((await getAgentCliStatus('codex-cli')).signedIn, null);
+  await assert.rejects(requestAgentCli('codex-cli', messages), /执行失败/);
+  assert.deepEqual(calls, [first, second, first, second, first, first]);
+});
+
 test('Windows Doubao npm discovery starts the installed binary with a hidden console', { skip: process.platform !== 'win32' }, async (t) => {
   const { getAgentCliStatus } = require('../backend/src/utils/agentCli');
   const sandbox = await mkdtemp(join(tmpdir(), 'canvas-doubao-npm-test-'));
@@ -206,14 +260,14 @@ test('Windows CLI setup rejects corrupt downloads and removes partial files', { 
     await rm(sandbox, { recursive: true, force: true });
   });
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('invalid zip'));
-  for (const runtime of ['doubao-cli', 'workbuddy-cli']) {
+  for (const runtime of ['codex-cli', 'doubao-cli', 'workbuddy-cli']) {
     const signal = new AbortController().signal;
     await assert.rejects(installManagedAgentCli(runtime, signal, () => {}), /校验失败/);
     assert.equal(findManagedAgentCli(runtime), null);
     assert.deepEqual(await readdir(join(sandbox, 'runtime-cache')), []);
     await assert.rejects(installManagedAgentCli(runtime, AbortSignal.abort(), () => {}), { name: 'AbortError' });
   }
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 3);
 });
 
 test('both Agent CLI requests preserve uploaded image and video parts', async (t) => {
@@ -286,6 +340,89 @@ test('WorkBuddy transport keeps text and canvas references without passing binar
   ] }];
   const reply = await requestAgentCliTurn('workbuddy-cli', messages, new AbortController().signal);
   assert.equal(JSON.parse(reply).reply, '收到引用');
+});
+
+test('WorkBuddy reads the canvas, binds materials from a JSON block after prose, and sees the save result', async (t) => {
+  const { prepareAgentToolCall } = require('../tools/mcp-canvas/server.cjs');
+  const reply = "I'll inspect the canvas.";
+  const tagged = reply + '<tool_calls:6124c78e>\n'
+    + '<tool_call:6124c78e>canvas_get argument_name="canvas_get" canvasId="canvas-1"\n'
+    + '$$__METADATA__$$="{}"{/canvas_get}';
+  const binding = { name: 'canvas_bind_materials', arguments: {
+    canvasId: 'canvas-1',
+    targetNodeId: 'node-6',
+    references: [
+      { referenceKey: 'person', sourceNodeId: 'upload-2', kind: 'image', url: '/files/input/person.png' },
+      { referenceKey: 'manager', sourceNodeId: 'upload-3', kind: 'image', url: '/files/input/manager.png' },
+      { referenceKey: 'clothes', sourceNodeId: 'upload-4', kind: 'image', url: '/files/input/clothes.png' },
+    ],
+    promptTemplate: '{{ref:person}} 为人物形象，{{ref:manager}} 为经理，{{ref:clothes}} 为服装参考。',
+  } };
+  const bindReply = '已核对三张素材，准备绑定到节点 #6。';
+  const proseThenJson = `节点 #6 目前没有素材连线。\n\n${JSON.stringify({ reply: bindReply, tools: [binding] })}`;
+  const replies = [];
+  const calls = [];
+  const reasoning = [];
+  const signal = new AbortController().signal;
+  const intercepted = t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.runtime, 'workbuddy-cli');
+    const previous = body.messages.at(-1).content;
+    let content;
+    if (!calls.length) {
+      assert.equal(previous, '帮我正确引用节点6所需要的素材');
+      content = tagged;
+    } else if (calls.length === 1) {
+      assert.match(previous, /MCP 工具结果.*canvas_get.*node-6/);
+      assert.doesNotMatch(JSON.stringify(body.messages), /<tool_call/);
+      content = proseThenJson;
+    } else {
+      assert.match(previous, /MCP 工具结果.*canvas_bind_materials.*saved/);
+      content = '{"reply":"已核对素材引用的保存回执","tools":[]}';
+    }
+    const events = [
+      { type: 'reasoning', content: '查找素材' },
+      { type: 'result', content },
+    ];
+    return new Response(events.map((event) => JSON.stringify(event) + '\n').join(''), {
+      headers: { 'Content-Type': 'application/x-ndjson' },
+    });
+  });
+  await runAgentToolLoop({
+    messages: [{ role: 'system', content: '画布工具' }, { role: 'user', content: '帮我正确引用节点6所需要的素材' }],
+    signal,
+    request: (messages) => requestAgentCliTurn('workbuddy-cli', messages, signal, undefined, undefined, undefined, (value) => reasoning.push(value)),
+    execute: async (call) => {
+      calls.push(call);
+      if (call.name === 'canvas_get') return { nodes: [{ id: 'node-6' }] };
+      assert.throws(() => prepareAgentToolCall(call.name, call.arguments, 'canvas-1'), { code: 'CONFIRMATION_REQUIRED' });
+      const approved = prepareAgentToolCall(call.name, call.arguments, 'canvas-1', true);
+      assert.deepEqual(approved.references, binding.arguments.references);
+      return { verified: true, canvasSave: { status: 'saved', revision: 2 } };
+    },
+    onReply: (value) => replies.push(value),
+    onToolResult() {},
+  });
+  assert.equal(intercepted.mock.callCount(), 3);
+  assert.deepEqual(calls, [{ name: 'canvas_get', arguments: { canvasId: 'canvas-1' } }, binding]);
+  assert.deepEqual(replies, [reply, bindReply, '已核对素材引用的保存回执']);
+  assert.deepEqual(reasoning, ['查找素材', '查找素材', '查找素材']);
+});
+
+test('WorkBuddy JSON transport refuses incomplete tool batches and preserves quoted examples', async (t) => {
+  const valid = '<tool_calls:6124c78e><tool_call:6124c78e>canvas_get argument_name="canvas_get" canvasId="canvas-1"{/canvas_get}';
+  let content = valid + '<tool_call:6124c78e>canvas_bind_materials argument_name="canvas_bind_materials"';
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { content } }));
+  const send = () => requestAgentCliTurn('workbuddy-cli', [], new AbortController().signal);
+  await assert.rejects(send(), /本轮未执行工具/);
+  content = valid.replace('<tool_call:6124c78e>', '<tool_call:cafe5678>');
+  await assert.rejects(send(), /本轮未执行工具/);
+  content = '示例使用以下格式：\n\x60\x60\x60text\n' + valid + '\n\x60\x60\x60';
+  assert.equal(await send(), content);
+  content = JSON.stringify({ reply: valid, tools: [] });
+  assert.equal(await send(), content);
+  content = valid;
+  assert.deepEqual(JSON.parse(await send()).tools, [{ name: 'canvas_get', arguments: { canvasId: 'canvas-1' } }]);
 });
 
 test('WorkBuddy CLI requests disable native tools and return canvas suggestions to the existing loop', async (t) => {
@@ -561,6 +698,42 @@ test('WorkBuddy browser login cancels cleanly and preserves an existing account 
   assert.match(missing.error, /WorkBuddy/);
 });
 
+test('Codex connect reuses the local login without starting authorization', async (t) => {
+  const previous = process.env.T8PC_CODEX_CLI_PATH;
+  process.env.T8PC_CODEX_CLI_PATH = process.execPath;
+  const app = express();
+  app.use(express.json());
+  app.use('/mcp', router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+    if (previous === undefined) delete process.env.T8PC_CODEX_CLI_PATH;
+    else process.env.T8PC_CODEX_CLI_PATH = previous;
+  });
+  await once(server, 'listening');
+  const url = `http://127.0.0.1:${server.address().port}/mcp/agent/cli/codex/connect`;
+  const connect = (headers = {}) => fetch(url, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{}',
+  });
+  const realSpawn = childProcess.spawn;
+  let signedIn = true;
+  const spawn = t.mock.method(childProcess, 'spawn', (command, args, options) => {
+    assert.equal(command, process.execPath);
+    assert.deepEqual(args, ['login', 'status']);
+    return realSpawn(process.execPath, ['-e', signedIn ? '' : "console.error('Not logged in'); process.exitCode = 1"], options);
+  });
+  assert.equal((await connect()).status, 403);
+  assert.equal((await connect({ 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal(spawn.mock.callCount(), 0);
+
+  const headers = { 'sec-fetch-site': 'same-origin' };
+  assert.equal((await (await connect(headers)).json()).data.signedIn, true);
+  signedIn = false;
+  assert.equal((await (await connect(headers)).json()).data.signedIn, false);
+  assert.equal(spawn.mock.callCount(), 2);
+});
+
 test('Codex browser login is local, cancellable, and updates the CLI login status', async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'canvas-codex-login-test-'));
   const previous = process.env.T8PC_CODEX_CLI_PATH;
@@ -569,6 +742,7 @@ test('Codex browser login is local, cancellable, and updates the CLI login statu
   const started = join(sandbox, 'started');
   const confirm = join(sandbox, 'confirm');
   const logoutFlag = join(sandbox, 'logged-out');
+  const authUrl = 'https://auth.openai.com/oauth/authorize?state=fixture';
   process.env.T8PC_CODEX_CLI_PATH = executable;
   const app = express();
   app.use(express.json());
@@ -597,6 +771,9 @@ test('Codex browser login is local, cancellable, and updates the CLI login statu
     } else {
       assert.deepEqual(args, ['login']);
       fs.writeFileSync(${JSON.stringify(started)}, 'opened');
+      console.error('https://example.test/oauth/authorize?state=foreign');
+      process.stderr.write('https://auth.openai.com/oauth/');
+      setTimeout(() => console.error('authorize?state=fixture'), 5);
       const timer = setInterval(() => {
         if (fs.existsSync(${JSON.stringify(confirm)})) {
           fs.writeFileSync(done, 'signed in');
@@ -608,6 +785,7 @@ test('Codex browser login is local, cancellable, and updates the CLI login statu
   const base = `http://127.0.0.1:${server.address().port}/mcp/agent/cli`;
   const login = (options = {}) => fetch(`${base}/codex/login`, { method: 'POST', signal: AbortSignal.timeout(8000), ...options });
   assert.equal((await login({ headers: { origin: 'https://example.test' } })).status, 403);
+  assert.equal((await login({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ installIfMissing: true }) })).status, 403);
   assert.equal((await (await fetch(`${base}/status?runtime=codex-cli`)).json()).data.signedIn, false);
   const controller = new AbortController();
   const pending = assert.rejects(login({ signal: controller.signal }), { name: 'AbortError' });
@@ -637,6 +815,12 @@ test('Codex browser login is local, cancellable, and updates the CLI login statu
   assert.equal(response.status, 200);
   assert.equal((await response.json()).data.signedIn, true);
   assert.equal(await readFile(logoutFlag, 'utf8'), 'logout');
+  const streaming = await login({ ...switchOptions, headers: { ...switchOptions.headers, accept: 'application/x-ndjson' } });
+  assert.match(streaming.headers.get('Content-Type'), /application\/x-ndjson/);
+  const events = (await streaming.text()).trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(events.map(({ type }) => type), ['setup', 'url', 'signed-in']);
+  assert.equal(events[1].url, authUrl);
+  assert.equal(events[2].status.signedIn, true);
   await rm(confirm);
   await rm(started);
   const cancellingSwitch = new AbortController();

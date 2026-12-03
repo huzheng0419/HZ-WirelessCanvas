@@ -52,6 +52,7 @@ const activeAccountUsers = new Map();
 const switchingAccounts = new Set();
 let windowsDesktopCodex;
 let codexLoginActive = false;
+let codexConnectActive = false;
 let doubaoLoginActive = false;
 let workbuddyLoginActive = false;
 
@@ -59,6 +60,16 @@ class AgentCliError extends Error {
   constructor(message, status = 400) {
     super(message);
     this.status = status;
+  }
+}
+
+class AgentCliLaunchError extends AgentCliError {
+  constructor(runtime, code) {
+    const name = getCli(runtime).name;
+    super(code === 'EPERM' || code === 'EACCES'
+      ? `系统拒绝启动 ${name}（${code}），暂时无法检测本机登录状态。`
+      : `无法启动 ${name}（${code || '启动失败'}）`, 503);
+    this.code = code;
   }
 }
 
@@ -144,22 +155,25 @@ function findWindowsDesktopCodex(env, signal) {
   });
 }
 
-function findWindowsStandaloneCodex(env) {
-  if (!env.LOCALAPPDATA || !path.isAbsolute(env.LOCALAPPDATA)) return null;
+function* findWindowsStandaloneCodex(env) {
+  if (!env.LOCALAPPDATA || !path.isAbsolute(env.LOCALAPPDATA)) return;
   const root = path.join(env.LOCALAPPDATA, 'OpenAI', 'Codex', 'bin');
+  let versions;
   try {
-    const versions = fs.readdirSync(root, { withFileTypes: true })
+    versions = fs.readdirSync(root, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && /^standalone-\d+\.\d+\.\d+$/.test(entry.name))
       .map((entry) => entry.name)
       .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
-    const command = versions.map((version) => path.join(root, version, 'codex.exe')).find(isFile);
-    return command ? { command, prefix: [] } : null;
   } catch {
-    return null;
+    return;
+  }
+  for (const version of versions) {
+    const command = path.join(root, version, 'codex.exe');
+    if (isFile(command)) yield { command, prefix: [] };
   }
 }
 
-async function resolveCli(runtime, signal, env = process.env) {
+async function* discoverCli(runtime, signal, env = process.env) {
   signal?.throwIfAborted();
   const cli = getCli(runtime);
   const override = (env[cli.pathEnv] || '').trim();
@@ -170,37 +184,64 @@ async function resolveCli(runtime, signal, env = process.env) {
     directories.push(path.join(env.LOCALAPPDATA, 'codebuddy', 'bin'));
   }
   if (override) {
-    if (!path.isAbsolute(override) || !isFile(override) || /\.(?:cmd|bat|ps1)$/i.test(override)) return null;
+    if (!path.isAbsolute(override) || !isFile(override) || /\.(?:cmd|bat|ps1)$/i.test(override)) return;
     const normalizedOverride = path.normalize(override);
     const npmPath = `${path.sep}${path.normalize(cli.npmEntry)}`;
     const isNpmEntry = process.platform === 'win32'
       ? normalizedOverride.toLowerCase().endsWith(npmPath.toLowerCase())
       : normalizedOverride.endsWith(npmPath);
-    if (isNpmEntry) return resolveNpmEntry(runtime, override, env);
-    return /\.(?:cjs|mjs|js)$/i.test(override)
-      ? { command: process.execPath, prefix: [override], node: true }
-      : { command: override, prefix: [] };
+    if (isNpmEntry) {
+      yield resolveNpmEntry(runtime, override, env);
+    } else {
+      yield /\.(?:cjs|mjs|js)$/i.test(override)
+        ? { command: process.execPath, prefix: [override], node: true }
+        : { command: override, prefix: [] };
+    }
+    return;
   }
   const windowsCodex = process.platform === 'win32' && runtime === 'codex-cli';
   for (const directory of directories) {
     const binary = path.join(directory, process.platform === 'win32' ? `${cli.binary}.exe` : cli.binary);
     // Resolve desktop packages through their registered installation instead of an execution alias.
     if (windowsCodex && /(?:^|[\\/])WindowsApps(?:[\\/]|$)/i.test(directory)) continue;
-    if (isFile(binary)) return { command: binary, prefix: [] };
+    if (isFile(binary)) yield { command: binary, prefix: [] };
     if (process.platform !== 'win32') continue;
     // npm's Windows shims are batch files. Resolve the published entry point without a shell.
     const entry = path.join(directory, 'node_modules', cli.npmEntry);
-    if (isFile(entry)) return resolveNpmEntry(runtime, entry, env);
+    if (isFile(entry)) yield resolveNpmEntry(runtime, entry, env);
   }
-  if (windowsCodex) return findWindowsStandaloneCodex(env) || findWindowsDesktopCodex(env, signal);
+  if (windowsCodex) {
+    const codexHome = env.CODEX_HOME || path.join(os.homedir(), '.codex');
+    const standalone = path.join(codexHome, 'packages', 'standalone', 'current');
+    const currentBinaries = [path.join(standalone, 'bin', 'codex.exe'), path.join(standalone, 'codex.exe')];
+    if (env.LOCALAPPDATA && path.isAbsolute(env.LOCALAPPDATA)) {
+      currentBinaries.push(path.join(env.LOCALAPPDATA, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe'));
+    }
+    for (const command of currentBinaries) {
+      if (path.isAbsolute(command) && isFile(command)) yield { command, prefix: [] };
+    }
+    yield* findWindowsStandaloneCodex(env);
+    const managed = findManagedAgentCli(runtime);
+    if (managed) yield { command: managed, prefix: [] };
+    const desktop = await findWindowsDesktopCodex(env, signal);
+    if (desktop) yield desktop;
+    return;
+  }
   const executable = findManagedAgentCli(runtime);
-  return executable ? { command: executable, prefix: [] } : null;
+  if (executable) yield { command: executable, prefix: [] };
+}
+
+async function resolveCli(runtime, signal) {
+  for await (const executable of discoverCli(runtime, signal)) return executable;
+  return null;
 }
 
 function cliEnvironment(runtime, useNode, tempDirectory) {
   const common = /^(PATH|PATHEXT|HOME|USERPROFILE|USER|USERNAME|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|SYSTEMROOT|WINDIR|COMSPEC|OS|PROGRAMDATA|PROGRAMFILES(?:\(X86\))?|TEMP|TMP|TMPDIR|LANG|LC_\w+|XDG_\w+|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS)$/i;
   const codex = /^(CODEX_HOME|CODEX_API_KEY|OPENAI_API_KEY)$/;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => common.test(key) || (runtime === 'codex-cli' && codex.test(key))));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => (
+    common.test(key) || (runtime === 'codex-cli' && codex.test(process.platform === 'win32' ? key.toUpperCase() : key))
+  )));
   if (runtime === 'workbuddy-cli') {
     Object.assign(env, {
       DISABLE_AUTOUPDATER: '1',
@@ -230,12 +271,37 @@ function stopProcess(child) {
   try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill(); }
 }
 
-function runCli(runtime, executable, args, { input, cwd, tempDirectory, signal, timeoutMs, onOutput, startInput, countOutput }) {
+function retryableCliLaunchError(error) {
+  return error instanceof AgentCliLaunchError && ['EPERM', 'EACCES', 'ENOENT'].includes(error.code);
+}
+
+async function runCli(runtime, executable, args, options) {
+  const canTryAnother = (error) => process.platform === 'win32' && runtime === 'codex-cli'
+    && !process.env.T8PC_CODEX_CLI_PATH?.trim() && !options.signal?.aborted
+    && retryableCliLaunchError(error);
+  try {
+    return await spawnCli(runtime, executable, args, options);
+  } catch (error) {
+    if (!canTryAnother(error)) throw error;
+    const launchKey = ({ command, prefix }) => JSON.stringify([command, ...prefix]).toLowerCase();
+    const attempted = new Set([launchKey(executable)]);
+    for await (const candidate of discoverCli(runtime, options.signal)) {
+      const key = launchKey(candidate);
+      if (attempted.has(key)) continue;
+      attempted.add(key);
+      try {
+        return await spawnCli(runtime, candidate, args, options);
+      } catch (fallbackError) {
+        if (!canTryAnother(fallbackError)) throw fallbackError;
+      }
+    }
+    throw error;
+  }
+}
+
+function spawnCli(runtime, executable, args, { input, cwd, tempDirectory, signal, timeoutMs, onOutput, startInput, countOutput }) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const launchError = (error) => new AgentCliError(['EPERM', 'EACCES'].includes(error.code)
-      ? `系统拒绝启动 ${getCli(runtime).name}（${error.code}），暂时无法检测本机登录状态。`
-      : `无法启动 ${getCli(runtime).name}（${error.code || '启动失败'}）`, 503);
     let child;
     try {
       child = childProcess.spawn(executable.command, [...executable.prefix, ...args], {
@@ -243,7 +309,7 @@ function runCli(runtime, executable, args, { input, cwd, tempDirectory, signal, 
         detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'], shell: false,
       });
     } catch (error) {
-      return reject(launchError(error));
+      return reject(new AgentCliLaunchError(runtime, error.code));
     }
     const output = [];
     const diagnostics = [];
@@ -288,12 +354,14 @@ function runCli(runtime, executable, args, { input, cwd, tempDirectory, signal, 
     });
     child.on('error', (error) => {
       cleanup();
-      reject(launchError(error));
+      reject(child.pid
+        ? new AgentCliError(`${getCli(runtime).name} 进程异常（${error.code || '进程错误'}）`, 502)
+        : new AgentCliLaunchError(runtime, error.code));
     });
     child.on('close', (code) => {
       cleanup();
       if (failure) reject(failure);
-      else resolve({ code, stdout: Buffer.concat(output).toString('utf8'), stderr: Buffer.concat(diagnostics).toString('utf8') });
+      else resolve({ code, stdout: Buffer.concat(output).toString('utf8'), stderr: Buffer.concat(diagnostics).toString('utf8'), executable });
     });
     // Some CLIs exit before reading the prompt when their login has expired.
     child.stdin.on('error', () => {});
@@ -353,6 +421,11 @@ async function resolveLoginCli(runtime, signal, { installIfMissing = false, onSe
   if (process.env[cli.pathEnv]?.trim()) {
     throw new AgentCliError(`配置的 ${cli.name} 路径无效，请修正路径后重试`, 503);
   }
+  return prepareManagedCli(runtime, signal, onSetup);
+}
+
+async function prepareManagedCli(runtime, signal, onSetup) {
+  const cli = getCli(runtime);
   const installed = await installManagedAgentCli(runtime, signal, onSetup).catch((error) => {
     signal.throwIfAborted();
     throw new AgentCliError(error.message, 503);
@@ -457,15 +530,39 @@ async function getAgentCliStatus(runtime, signal) {
   }
   try {
     if (runtime === 'workbuddy-cli') return await readWorkbuddyLogin(executable, signal);
-    const { code, stdout, stderr } = await runCli(runtime, executable, cli.status, { cwd: os.tmpdir(), signal, timeoutMs: 8000 });
-    if (code === 0) {
-      return { available: true, signedIn: true, message: executable.desktop ? '已登录（Codex 桌面版）' : '已登录' };
-    }
-    if (LOGIN_REQUIRED.test(`${stdout}\n${stderr}`)) return { available: true, signedIn: false, message: loginMessage(runtime) };
-    return { available: true, signedIn: null, message: `无法确认 ${cli.name} 登录状态，请检查终端。` };
+    return await readCliStatus(runtime, executable, signal);
   } catch (error) {
     if (signal?.aborted) throw error;
-    return { available: true, signedIn: null, message: error.message };
+    const setupSupported = runtime === 'codex-cli' && retryableCliLaunchError(error) && supportsManagedAgentCli(runtime)
+      && !process.env[cli.pathEnv]?.trim() && !findManagedAgentCli(runtime);
+    return { available: true, signedIn: null, ...(setupSupported && { setupSupported }), message: error.message };
+  }
+}
+
+async function readCliStatus(runtime, executable, signal) {
+  const cli = getCli(runtime);
+  const { code, stdout, stderr, executable: launched } = await runCli(runtime, executable, cli.status, {
+    cwd: os.tmpdir(), signal, timeoutMs: 8000,
+  });
+  if (code === 0) {
+    return { available: true, signedIn: true, message: launched.desktop ? '已登录（Codex 桌面版）' : '已登录' };
+  }
+  if (LOGIN_REQUIRED.test(`${stdout}\n${stderr}`)) return { available: true, signedIn: false, message: loginMessage(runtime) };
+  return { available: true, signedIn: null, message: `无法确认 ${cli.name} 登录状态，请检查终端。` };
+}
+
+async function connectCodexCli(signal = new AbortController().signal) {
+  const runtime = 'codex-cli';
+  if (codexConnectActive || codexLoginActive) throw new AgentCliError('Codex 正在连接或登录，请稍后重试。', 409);
+  codexConnectActive = true;
+  try {
+    const status = await getAgentCliStatus(runtime, signal);
+    if (!status.available || status.signedIn !== null || !status.setupSupported) return status;
+    const executable = await prepareManagedCli(runtime, signal, () => {});
+    // Let Codex itself check the current user's login with the same environment as a chat turn.
+    return await readCliStatus(runtime, executable, signal);
+  } finally {
+    codexConnectActive = false;
   }
 }
 
@@ -558,21 +655,51 @@ async function loginWorkbuddyCli(signal, onUrl, setup) {
   }
 }
 
-async function loginCodexCli(signal, { switchAccount = false } = {}) {
+function readCodexAuthorizationUrl(onUrl) {
+  const pending = { stdout: '', stderr: '' };
+  let sent = false;
+  return (source, chunk) => {
+    if (sent) return;
+    const lines = (pending[source] + chunk.toString('utf8')).split(/\r?\n/);
+    pending[source] = lines.pop().slice(-8192);
+    for (const line of lines) {
+      const text = line.trim();
+      if (!text.startsWith('https://auth.openai.com/oauth/authorize?') || text.length > 8192) continue;
+      const url = new URL(text);
+      if (url.origin !== 'https://auth.openai.com' || url.pathname !== '/oauth/authorize' || url.username || url.password) continue;
+      sent = true;
+      onUrl(url.href);
+      return;
+    }
+  };
+}
+
+async function loginCodexCli(signal = new AbortController().signal, { switchAccount = false, installIfMissing = false, onSetup = () => {}, onUrl } = {}) {
   const runtime = 'codex-cli';
+  if (codexConnectActive) throw new AgentCliError('Codex 正在检测并连接，请稍后重试。', 409);
   if (codexLoginActive) throw new AgentCliError('已有一个 Codex 登录正在进行', 409);
   const endSwitch = beginAccountSwitch(runtime, switchAccount);
   codexLoginActive = true;
   try {
-    const executable = await resolveCli(runtime, signal);
-    if (!executable) throw new AgentCliError('未检测到 Codex CLI。请安装后重试。', 503);
-    if (switchAccount) await logoutCli(runtime, executable, signal);
-    else {
+    let executable;
+    if (switchAccount) {
+      executable = await resolveLoginCli(runtime, signal);
+      await logoutCli(runtime, executable, signal);
+    } else {
       const current = await getAgentCliStatus(runtime, signal);
       if (current.signedIn === true) return current;
-      if (current.signedIn === null) throw new AgentCliError(current.message, 503);
+      if (installIfMissing && current.setupSupported) {
+        executable = await prepareManagedCli(runtime, signal, onSetup);
+      } else if (current.signedIn === null) {
+        throw new AgentCliError(current.message, 503);
+      } else {
+        executable = await resolveLoginCli(runtime, signal, { installIfMissing, onSetup });
+      }
     }
-    const result = await runCli(runtime, executable, ['login'], { cwd: os.tmpdir(), signal, timeoutMs: 300_000 });
+    onSetup('正在打开 ChatGPT 授权页…');
+    const result = await runCli(runtime, executable, ['login'], {
+      cwd: os.tmpdir(), signal, timeoutMs: 300_000, onOutput: onUrl && readCodexAuthorizationUrl(onUrl),
+    });
     if (result.code !== 0) throw new AgentCliError('Codex 浏览器登录未完成。请重试，或复制登录命令到终端运行。', 502);
     const status = await getAgentCliStatus(runtime, signal);
     if (status.signedIn !== true) throw new AgentCliError('暂时无法确认 Codex 登录状态，请刷新状态后重试。', 502);
@@ -1415,4 +1542,4 @@ async function runDoubaoImage(input, executable, signal, session) {
   }
 }
 
-module.exports = { getAgentCliStatus, requestAgentCli, loginCodexCli, loginDoubaoCli, loginWorkbuddyCli, requestCodexImage, requestDoubaoImage };
+module.exports = { getAgentCliStatus, requestAgentCli, connectCodexCli, loginCodexCli, loginDoubaoCli, loginWorkbuddyCli, requestCodexImage, requestDoubaoImage };

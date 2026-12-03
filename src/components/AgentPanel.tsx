@@ -25,7 +25,7 @@ import { buildLlmModelOptions } from '../utils/llmModels';
 import { AGENT_SKILLS, SD25V5_SKILL_ID, loadAgentSkill, type AgentSkillId } from '../skills/agentSkills';
 import { asAgentMaterialReferences, bindAgentPreparationReferences, compactAgentToolHistory, isAgentMaterialBindingRequest, readAgentApiResponse, routeAgentSeedreamImage, runAgentToolLoop, type AgentTool, type AgentToolCall, type AgentModelMessage } from '../services/agentMcp';
 import type { CanvasBindingSource } from '../services/canvasMaterialBinding';
-import { AGENT_RUNTIME_LABELS, readAgentCliStatus, readAgentRuntime, rememberAgentRuntime, requestAgentCliTurn, requestCodexLogin, requestDoubaoLogin, requestWorkbuddyLogin, type AgentCliStatus, type AgentRuntime, type CliAgentRuntime } from '../services/agentCli';
+import { AGENT_RUNTIME_LABELS, detectAndConnectCodex, readAgentCliStatus, readAgentRuntime, rememberAgentRuntime, requestAgentCliTurn, requestCodexLogin, requestDoubaoLogin, requestWorkbuddyLogin, type AgentCliStatus, type AgentRuntime, type CliAgentRuntime } from '../services/agentCli';
 import { applyAgentChatLayoutChange, createAgentChatId, createAgentChatLayout, readAgentChatLayout, updateAgentChatLayout, type AgentChatLayoutChange, type AgentChatMessage as ChatMessage } from '../services/agentChatHistory';
 import { AGENT_ATTACHMENT_LIMIT, AGENT_FILE_ACCEPT, buildAgentUserContent, limitAgentMediaHistory, prepareAgentCanvasMedia, selectAgentAttachments, validateAgentFile, type AgentAttachment, type AgentCanvasImportRequest, type AgentContentPart, type AgentMediaKind } from '../services/agentAttachments';
 import { uploadFile } from '../services/generation';
@@ -516,7 +516,7 @@ function AgentConversation({
   const [cliStatusVersion, setCliStatusVersion] = useState(0);
   const [doubaoQr, setDoubaoQr] = useState('');
   const [cliSetupMessage, setCliSetupMessage] = useState('');
-  const [workbuddyLoginUrl, setWorkbuddyLoginUrl] = useState('');
+  const [browserLoginUrl, setBrowserLoginUrl] = useState('');
   const [cliLoginError, setCliLoginError] = useState('');
   const [cliLoginPending, setCliLoginPending] = useState(false);
   const [cliCommandCopied, setCliCommandCopied] = useState(false);
@@ -536,7 +536,7 @@ function AgentConversation({
   useEffect(() => {
     setDoubaoQr('');
     setCliSetupMessage('');
-    setWorkbuddyLoginUrl('');
+    setBrowserLoginUrl('');
     setCliLoginError('');
     setCliLoginPending(false);
     setCliCommandCopied(false);
@@ -574,11 +574,13 @@ function AgentConversation({
     cliDetectionRef.current = controller;
     setCliDetection({ runtime: next });
     try {
-      const status = await readAgentCliStatus(next, controller.signal);
+      const status = next === 'codex-cli'
+        ? await detectAndConnectCodex(controller.signal)
+        : await readAgentCliStatus(next, controller.signal);
       if (controller.signal.aborted) return;
       if (next === runtime) setCliStatus(status);
       if (!status.available || status.signedIn !== true) {
-        setCliDetection({ runtime: next, message: status.message });
+        setCliDetection(next === runtime ? null : { runtime: next, message: status.message });
         return;
       }
       if (uploadAbortRef.current) {
@@ -612,7 +614,7 @@ function AgentConversation({
     setCliCommandCopied(false);
     setDoubaoQr('');
     setCliSetupMessage(switchAccount ? '正在切换账号…' : '');
-    setWorkbuddyLoginUrl('');
+    setBrowserLoginUrl('');
     const setup = {
       installIfMissing: cliStatus?.setupSupported === true,
       switchAccount,
@@ -620,14 +622,15 @@ function AgentConversation({
         if (!controller.signal.aborted) setCliSetupMessage(message);
       },
     };
+    const onUrl = (url: string) => {
+      if (!controller.signal.aborted) setBrowserLoginUrl(url);
+    };
     try {
       if (runtime === 'workbuddy-cli') {
-        const status = await requestWorkbuddyLogin(controller.signal, (url) => {
-          if (!controller.signal.aborted) setWorkbuddyLoginUrl(url);
-        }, setup);
+        const status = await requestWorkbuddyLogin(controller.signal, onUrl, setup);
         if (!controller.signal.aborted) setCliStatus(status);
       } else if (runtime === 'codex-cli') {
-        const status = await requestCodexLogin(controller.signal, switchAccount);
+        const status = await requestCodexLogin(controller.signal, switchAccount, { ...setup, onUrl });
         if (!controller.signal.aborted) setCliStatus(status);
       } else {
         await requestDoubaoLogin(controller.signal, (image) => {
@@ -642,7 +645,7 @@ function AgentConversation({
         cliLoginRef.current = null;
         setCliLoginPending(false);
         setDoubaoQr('');
-        setWorkbuddyLoginUrl('');
+        setBrowserLoginUrl('');
         if (switchAccount) setCliStatusVersion((n) => n + 1);
       }
     }
@@ -1892,7 +1895,9 @@ function AgentConversation({
         </div>
         {cliDetection && (
           <p role="status" className="t8-agent-panel__muted mb-2 break-words text-[11px] text-zinc-400">
-            {AGENT_RUNTIME_LABELS[cliDetection.runtime]} · {cliDetection.message ?? '正在检测本机登录…'}
+            {AGENT_RUNTIME_LABELS[cliDetection.runtime]} · {cliDetection.message ?? (cliDetection.runtime === 'codex-cli'
+              ? '正在检测本机登录，必要时会准备官方连接组件…'
+              : '正在检测本机登录…')}
           </p>
         )}
         {runtime !== 'api' && (
@@ -1910,17 +1915,23 @@ function AgentConversation({
           <div className="mb-2 rounded-lg border border-white/10 p-2 text-xs">
             {cliLoginError && <p role="alert" className="mb-2 text-amber-300">{cliLoginError}</p>}
             {cliLoginPending ? (
-              <div className="flex items-center justify-between gap-2">
-                <span role="status">{cliSetupMessage ? '正在切换账号，请在浏览器选择要授权的账号…' : '请在浏览器完成 ChatGPT 授权'}</span>
-                <button type="button" className="underline" onClick={() => cliLoginRef.current?.abort()}>取消</button>
-              </div>
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span role="status">{browserLoginUrl ? '请在浏览器完成 ChatGPT 授权' : cliSetupMessage || '正在准备 Codex 登录…'}</span>
+                  <button type="button" className="underline" onClick={() => cliLoginRef.current?.abort()}>取消</button>
+                </div>
+                {browserLoginUrl && (
+                  <a className="mt-2 inline-block underline" href={browserLoginUrl} target="_blank" rel="noopener noreferrer">打开 ChatGPT 授权页</a>
+                )}
+              </>
             ) : (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                {cliStatus?.available && cliStatus.signedIn === false && (
-                  <button type="button" disabled={busy} className="underline" onClick={() => void startCliLogin()}>登录 Codex</button>
+                {(cliStatus?.setupSupported || (cliStatus?.available && cliStatus.signedIn === false)) && (
+                  <button type="button" disabled={busy || cliDetecting} className="underline" onClick={() => void startCliLogin()}>登录 Codex</button>
                 )}
-                <button type="button" className="underline" onClick={() => void copyCliCommand(cliStatus?.available === false ? 'npm install -g @openai/codex\ncodex login' : 'codex login')}>
-                  {cliStatus?.available === false ? '复制安装和登录命令' : '复制登录命令'}
+                <button type="button" className="underline" onClick={() => void copyCliCommand(cliStatus?.available === false
+                  ? 'npm install -g @openai/codex\ncodex login' : cliStatus?.signedIn === null ? 'codex login status' : 'codex login')}>
+                  {cliStatus?.available === false ? '复制安装和登录命令' : cliStatus?.signedIn === null ? '复制状态检测命令' : '复制登录命令'}
                 </button>
                 {cliCommandCopied && <span role="status">已复制命令，请在本机终端运行</span>}
               </div>
@@ -1954,11 +1965,11 @@ function AgentConversation({
             {cliLoginPending ? (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <span role="status">{workbuddyLoginUrl ? '请在浏览器完成 WorkBuddy 授权' : cliSetupMessage || '正在准备 WorkBuddy 登录…'}</span>
+                  <span role="status">{browserLoginUrl ? '请在浏览器完成 WorkBuddy 授权' : cliSetupMessage || '正在准备 WorkBuddy 登录…'}</span>
                   <button type="button" className="underline" onClick={() => cliLoginRef.current?.abort()}>取消</button>
                 </div>
-                {workbuddyLoginUrl && (
-                  <a className="mt-2 inline-block underline" href={workbuddyLoginUrl} target="_blank" rel="noopener noreferrer">
+                {browserLoginUrl && (
+                  <a className="mt-2 inline-block underline" href={browserLoginUrl} target="_blank" rel="noopener noreferrer">
                     浏览器未打开？手动打开授权页面
                   </a>
                 )}

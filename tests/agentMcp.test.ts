@@ -248,6 +248,29 @@ test('parser supports tool envelopes and legacy commands but rejects invalid cal
   assert.throws(() => parseAgentTurn('{"tools":['));
 });
 
+test('plain and fenced final JSON tool envelopes work after a progress paragraph', () => {
+  const call = { name: 'canvas_bind_materials', arguments: {
+    targetNodeId: 'node-6', sourceNodeIds: ['upload-2', 'upload-3'], promptTemplate: '参考 {{ref:source-1}}，保留人物身份。',
+  } };
+  const progress = '已核对节点和素材，接下来准备绑定。';
+  const turn = { reply: '已找到两项素材。', tools: [call] };
+  const json = JSON.stringify(turn, null, 2);
+  const fence = '\x60\x60\x60';
+  assert.deepEqual(parseAgentTurn(`${progress}\n\n${json}`), turn);
+  assert.deepEqual(parseAgentTurn(`${progress}\r\n${fence}json\r\n${json}\r\n${fence}`), turn);
+  assert.deepEqual(parseAgentTurn(`${progress}\n${JSON.stringify({ ...turn, reply: '' })}`), { ...turn, reply: progress });
+  for (const quoted of [
+    `这是调用示例：\n${json}`,
+    `这个例子用来说明格式。\n${fence}json\n${json}\n${fence}`,
+    `> 引用一段文档\n${json}`,
+    `这是一段普通数据。\n${JSON.stringify({ reply: '普通数据', example: true })}`,
+  ]) assert.deepEqual(parseAgentTurn(quoted), { reply: quoted, tools: [] });
+
+  assert.throws(() => parseAgentTurn(`${progress}\n${json.slice(0, -1)}`), /不完整或无效/);
+  assert.throws(() => parseAgentTurn(`${progress}\n${json}\n${json}`), /不完整或无效/);
+  assert.throws(() => parseAgentTurn(`${progress}\n${JSON.stringify({ ...turn, tools: [call, { name: call.name, arguments: [] }] })}`), /无效的 MCP 工具调用/);
+});
+
 const spacedDsmlLookup = `< ｜ ｜ DSML ｜ ｜ calls>
 < ｜ ｜ DSML ｜ ｜ invoke name="canvas_get">
 < ｜ ｜ DSML ｜ ｜ parameter name="arguments" string="false">{"canvasId":"canvas-1","materialsOnly":true,"materialQuery":"天禧"}</ ｜ ｜ DSML ｜ ｜ parameter>
@@ -320,11 +343,33 @@ test('an incomplete or invalid DSML batch cannot execute any tool', async () => 
 
 test('tool markup quoted inside a structured or prose reply remains text', () => {
   const reply = `协议示例如下\n${spacedDsmlLookup}`;
+  const fence = '```';
   assert.deepEqual(parseAgentTurn(JSON.stringify({ reply, tools: [] })), { reply, tools: [] });
   assert.deepEqual(parseAgentTurn(reply), { reply, tools: [] });
+  for (const quoted of [
+    `协议示例：\n\n${spacedDsmlLookup}`,
+    `协议示例。\n\n${fence}xml\n\n${spacedDsmlLookup}\n${fence}`,
+    `${fence}\n${spacedDsmlLookup}\n${fence}`,
+    `前面的内容只用于展示。\n\n${spacedDsmlLookup}\n\n不要执行。`,
+  ]) {
+    assert.deepEqual(parseAgentTurn(quoted), { reply: quoted, tools: [] });
+  }
 });
 
-test('DeepSeek lookup results feed the next agent round without displaying raw tool markup', async () => {
+test('DeepSeek tool blocks following a progress paragraph still execute and feed the next round', async () => {
+  const progress = '我先读取画布，确认 #6 是哪个节点，并核对现有素材。';
+  const screenshotFormat = `< | | DSML | | calls>
+< | | DSML | | invoke name="canvas_get">
+< | | DSML | | parameter name="canvasId" string="true">canvas-1</ | | DSML | | parameter>
+</ | | DSML | | invoke>
+</ | | DSML | | calls>`;
+  assert.deepEqual(parseAgentTurn(`${progress}\r\n\r\n${screenshotFormat}`), {
+    reply: progress,
+    tools: [{ name: 'canvas_get', arguments: { canvasId: 'canvas-1' } }],
+  });
+  assert.equal(parseAgentTurn(`${progress}\n${screenshotFormat}`).tools.length, 1);
+  assert.throws(() => parseAgentTurn(`${progress}\n\n${screenshotFormat.split('</ | | DSML | | calls>')[0]}`), /无法解析的 DSML/);
+
   const calls: string[] = [];
   const replies: string[] = [];
   await runAgentToolLoop({
@@ -332,7 +377,7 @@ test('DeepSeek lookup results feed the next agent round without displaying raw t
     signal: new AbortController().signal,
     request: async (messages) => {
       if (calls.length === 0) {
-        const chunks = [nativeDsmlLookup.slice(0, 50), nativeDsmlLookup.slice(50)];
+        const chunks = [`${progress}\n\n`, nativeDsmlLookup.slice(0, 50), nativeDsmlLookup.slice(50)];
         const stream = chunks.map((content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`).join('');
         return readAgentApiResponse(new Response(`${stream}data: [DONE]\n\n`, {
           headers: { 'Content-Type': 'text/event-stream' },
@@ -350,7 +395,7 @@ test('DeepSeek lookup results feed the next agent round without displaying raw t
     onToolResult: () => {},
   });
   assert.deepEqual(calls, ['canvas_get', 'canvas_find_nodes']);
-  assert.deepEqual(replies, ['查询完成']);
+  assert.deepEqual(replies, [progress, '查询完成']);
 });
 
 test('Agent API replies distinguish truncation, filters and reasoning-only output', () => {

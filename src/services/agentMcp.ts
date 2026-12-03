@@ -162,7 +162,65 @@ const DSML_TOKEN = /<\s*(\/?)\s*[|｜]\s*(?:[|｜]\s*)?DSML\s*[|｜]\s*(?:[|｜]
 const DSML_NAME = /(?:^|\s)name\s*=\s*["']([^"']+)["']/i;
 const DSML_STRING = /(?:^|\s)string\s*=\s*["'](true|false)["']/i;
 
-function parseDsmlToolCalls(content: string): AgentToolCall[] | null {
+type AgentTurn = { reply: string; tools: AgentToolCall[] };
+
+export function normalizeWorkBuddyTurn(content: string): string {
+  const start = /<tool_calls?:/.exec(content);
+  if (!start) return content;
+  const reply = content.slice(0, start.index).trim();
+  if (/^\s*\{|\x60\x60\x60|~~~|^[ \t]*>/m.test(reply) || /[:："'“‘\x60]\s*$/.test(reply)) return content;
+
+  const invalid = () => new Error('WorkBuddy 返回的工具调用格式不完整或无效，本轮未执行工具。');
+  const wrapper = /<tool_calls:([\da-f]{8})>/iy;
+  wrapper.lastIndex = start.index;
+  const opening = wrapper.exec(content);
+  if (!opening) throw invalid();
+
+  const id = opening[1];
+  const ending = `</tool_calls:${id}>`;
+  const invoke = /\s*<tool_call:([\da-f]{8})>\s*([a-z_][\w-]*)/iy;
+  const argument = /\s+([a-z_][\w-]*|\$\$_+METADATA_+\$\$)\s*=\s*("(?:[^"\\]|\\[\s\S])*"|true|false|null|-?\d+(?:\.\d+)?)/iy;
+  const tools: AgentToolCall[] = [];
+  let cursor = wrapper.lastIndex;
+  while (true) {
+    const rest = content.slice(cursor).trimStart();
+    if (!rest || rest.trimEnd() === ending) break;
+    invoke.lastIndex = cursor;
+    const call = invoke.exec(content);
+    if (!call || call[1] !== id || tools.length >= 10) throw invalid();
+    const name = call[2];
+    const fields = new Map<string, unknown>();
+    argument.lastIndex = invoke.lastIndex;
+    let endOfArguments = argument.lastIndex;
+    for (let field = argument.exec(content); field; field = argument.exec(content)) {
+      const key = field[1].startsWith('$') ? '$metadata' : field[1];
+      if (fields.has(key)) throw invalid();
+      try { fields.set(key, JSON.parse(field[2])); } catch { throw invalid(); }
+      endOfArguments = argument.lastIndex;
+    }
+    const suffix = content.slice(endOfArguments).trimStart();
+    const close = `{/${name}}`;
+    if (!suffix.startsWith(close) || fields.get('argument_name') !== name) throw invalid();
+    const metadata = fields.get('$metadata');
+    if (fields.has('$metadata') && (typeof metadata !== 'string' || !/^\s*\{\s*\}\s*$/.test(metadata))) {
+      throw invalid();
+    }
+    fields.delete('argument_name');
+    fields.delete('$metadata');
+    let arguments_ = Object.fromEntries(fields);
+    if (fields.has('arguments')) {
+      if (fields.size !== 1 || typeof arguments_.arguments !== 'string') throw invalid();
+      try { arguments_ = JSON.parse(arguments_.arguments); } catch { throw invalid(); }
+      if (!arguments_ || typeof arguments_ !== 'object' || Array.isArray(arguments_)) throw invalid();
+    }
+    tools.push({ name, arguments: arguments_ });
+    cursor = content.length - suffix.length + close.length;
+  }
+  if (!tools.length) throw invalid();
+  return JSON.stringify({ reply, tools });
+}
+
+function parseDsmlTurn(content: string): AgentTurn | null {
   const tokens = [...content.matchAll(DSML_TOKEN)].map((match) => ({
     tag: match[3].toLowerCase(),
     closing: Boolean(match[1] || match[2]),
@@ -170,60 +228,60 @@ function parseDsmlToolCalls(content: string): AgentToolCall[] | null {
     start: match.index,
     end: match.index + match[0].length,
   }));
-  // A protocol reply starts with a tag. Markup quoted in prose or JSON is ordinary text.
   const first = tokens[0];
-  if (first?.start !== 0) return null;
-  if (first.closing || first.tag === 'parameter') return [];
+  if (!first) return null;
+  const prefix = content.slice(0, first.start);
+  const wrapped = first.tag !== 'invoke';
+  if (prefix) {
+    // The tool block may follow a progress paragraph, but must be a separate,
+    // unquoted block at the end of the response.
+    const suffix = content.slice(tokens[tokens.length - 1].end).trim();
+    if (!wrapped || !/(?:\r?\n[ \t]*|[。！？.!?][ \t]*)\r?\n$/.test(prefix) || /[:：]\s*$/.test(prefix)
+      || /```|~~~|^[ \t]*>/m.test(prefix) || (suffix && suffix !== '<｜end▁of▁sentence｜>')) return null;
+  }
+  const invalid = { reply: '', tools: [] };
+  if (first.closing || first.tag === 'parameter') return invalid;
   // Some gateways omit the slash in closing tags.
   const isClose = (token: (typeof tokens)[number] | undefined, tag: string) =>
     token?.tag === tag && !token.attributes.trim();
-  const wrapped = first.tag !== 'invoke';
   const end = wrapped ? tokens.length - 1 : tokens.length;
-  if (wrapped && (first.attributes.trim() || !isClose(tokens[end], first.tag))) return [];
+  if (wrapped && (first.attributes.trim() || !isClose(tokens[end], first.tag))) return invalid;
   const calls: AgentToolCall[] = [];
   let index = wrapped ? 1 : 0;
   try {
     while (index < end) {
       const invoke = tokens[index++];
       const name = invoke.attributes.match(DSML_NAME)?.[1].trim();
-      if (invoke.tag !== 'invoke' || invoke.closing || !name) return [];
+      if (invoke.tag !== 'invoke' || invoke.closing || !name) return invalid;
       const parameters = new Map<string, unknown>();
       while (tokens[index]?.tag === 'parameter') {
         const parameter = tokens[index++];
         const close = tokens[index++];
         const key = parameter.attributes.match(DSML_NAME)?.[1].trim();
-        if (!key || parameter.closing || !isClose(close, 'parameter') || parameters.has(key)) return [];
+        if (!key || parameter.closing || !isClose(close, 'parameter') || parameters.has(key)) return invalid;
         const string = parameter.attributes.match(DSML_STRING)?.[1].toLowerCase();
         const value = content.slice(parameter.end, close.start);
         parameters.set(key, string === 'true' ? value : JSON.parse(value));
       }
-      if (index >= end || !isClose(tokens[index++], 'invoke')) return [];
+      if (index >= end || !isClose(tokens[index++], 'invoke')) return invalid;
 
       let args = Object.fromEntries(parameters);
       if (parameters.size === 1 && parameters.has('arguments')) {
         const wrappedArgs = parameters.get('arguments');
         const decoded = typeof wrappedArgs === 'string' ? JSON.parse(wrappedArgs) : wrappedArgs;
-        if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) return [];
+        if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) return invalid;
         args = decoded;
       }
       calls.push({ name, arguments: args });
     }
   } catch {
-    return [];
+    return invalid;
   }
   if (calls.length > 10) throw new Error('单轮工具调用必须是数组，且最多 10 个');
-  return calls;
+  return { reply: prefix.trim(), tools: calls };
 }
 
-export function parseAgentTurn(content: string): { reply: string; tools: AgentToolCall[] } {
-  const cleaned = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
-  const dsmlCalls = parseDsmlToolCalls(cleaned);
-  if (dsmlCalls) {
-    if (dsmlCalls.length === 0) throw new Error('模型返回了无法解析的 DSML 工具调用');
-    return { reply: '', tools: dsmlCalls };
-  }
-  if (!cleaned.startsWith('{')) return { reply: content, tools: [] };
-  const parsed = JSON.parse(cleaned);
+function parseAgentJsonTurn(parsed: Record<string, unknown>): AgentTurn {
   const calls = parsed.tools ?? (Array.isArray(parsed.commands) && parsed.commands.length
     ? [{ name: 'canvas_execute_commands', arguments: { commands: parsed.commands } }]
     : []);
@@ -234,6 +292,43 @@ export function parseAgentTurn(content: string): { reply: string; tools: AgentTo
     }
   }
   return { reply: typeof parsed.reply === 'string' ? parsed.reply : '', tools: calls };
+}
+
+function parseTrailingAgentJson(content: string): AgentTurn | null {
+  // Treat only a standalone final envelope as a tool request.
+  const block = /\r?\n[ \t]*(?:(```json)[ \t]*\r?\n[ \t]*)?(?=\{\s*"(?:reply|tools)"\s*:)/i.exec(content);
+  if (!block) return null;
+  const prefix = content.slice(0, block.index).trimEnd();
+  const leadIn = prefix.split(/\r?\n[ \t]*\r?\n/).at(-1) || '';
+  if (!prefix || /[:："“‘'`]$/.test(prefix) || /```|~~~|^[ \t]*>/m.test(prefix)
+    || prefix.search(DSML_TOKEN) !== -1 || /示例|例子|举例|例如|范例|\bexample\b/i.test(leadIn)) return null;
+
+  const source = content.slice(block.index + block[0].length).trim();
+  const endFence = /\r?\n[ \t]*```$/.exec(source);
+  if (block[1] && !endFence) throw new Error('模型返回的 JSON 工具调用未完整结束');
+  const json = endFence && block[1] ? source.slice(0, endFence.index) : source;
+  let parsed;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw new Error('模型返回了不完整或无效的 JSON 工具调用');
+  }
+  if (!parsed || typeof parsed.reply !== 'string' || !Object.hasOwn(parsed, 'tools')) return null;
+  if (!Array.isArray(parsed.tools)) throw new Error('模型返回了无效的 MCP 工具调用');
+  const turn = parseAgentJsonTurn(parsed);
+  return { ...turn, reply: turn.reply.trim() ? turn.reply : prefix };
+}
+
+export function parseAgentTurn(content: string): AgentTurn {
+  const trimmed = content.trim();
+  const cleaned = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  if (cleaned.startsWith('{')) return parseAgentJsonTurn(JSON.parse(cleaned));
+  const json = parseTrailingAgentJson(trimmed);
+  if (json) return json;
+  const dsml = parseDsmlTurn(trimmed);
+  if (!dsml) return { reply: content, tools: [] };
+  if (dsml.tools.length === 0) throw new Error('模型返回了无法解析的 DSML 工具调用');
+  return dsml;
 }
 
 type AgentApiChoice = {

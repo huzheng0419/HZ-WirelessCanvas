@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const config = require('../config');
-const { getAgentCliStatus, requestAgentCli, loginCodexCli, loginDoubaoCli, loginWorkbuddyCli, requestCodexImage, requestDoubaoImage } = require('../utils/agentCli');
+const { getAgentCliStatus, requestAgentCli, connectCodexCli, loginCodexCli, loginDoubaoCli, loginWorkbuddyCli, requestCodexImage, requestDoubaoImage } = require('../utils/agentCli');
 
 const router = express.Router();
 const TOOL_NAMES = [
@@ -157,19 +157,26 @@ router.post('/agent/cli/doubao/image', localAgentCliOnly, (req, res) => (
   replyAgentCli(res, (signal) => requestDoubaoImage(req.body, signal))
 ));
 
+function isLocalCliAction(req) {
+  return req.is('application/json') && req.get('sec-fetch-site') === 'same-origin';
+}
+
 function allowLocalCliLoginChanges(req, res, next) {
   const switchAccount = req.body?.switchAccount === true;
-  if ((switchAccount || req.body?.installIfMissing === true) && (!req.is('application/json') || req.get('sec-fetch-site') !== 'same-origin')) {
+  if ((switchAccount || req.body?.installIfMissing === true) && !isLocalCliAction(req)) {
     return res.status(403).json({ success: false, error: switchAccount ? '请从本机画布的 Agent 面板切换账号。' : '请从本机画布的登录入口准备 CLI。' });
   }
   return next();
 }
 
-router.post('/agent/cli/codex/login', localAgentCliOnly, allowLocalCliLoginChanges, (req, res) => (
-  replyAgentCli(res, (signal) => loginCodexCli(signal, { switchAccount: req.body?.switchAccount === true }))
-));
+router.post('/agent/cli/codex/connect', localAgentCliOnly, (req, res) => {
+  if (!isLocalCliAction(req)) {
+    return res.status(403).json({ success: false, error: '请从本机画布的 Agent 面板连接 Codex。' });
+  }
+  return replyAgentCli(res, connectCodexCli);
+});
 
-router.post('/agent/cli/workbuddy/login', localAgentCliOnly, allowLocalCliLoginChanges, async (req, res) => {
+async function replyCliBrowserLogin(res, login, defaultError) {
   const controller = new AbortController();
   const abort = () => { if (!res.writableFinished) controller.abort(); };
   res.once('close', abort);
@@ -179,22 +186,35 @@ router.post('/agent/cli/workbuddy/login', localAgentCliOnly, allowLocalCliLoginC
     res.write(`${JSON.stringify(event)}\n`);
   };
   try {
-    const status = await loginWorkbuddyCli(controller.signal, (url) => send({ type: 'url', url }), {
-      installIfMissing: req.body?.installIfMissing === true,
-      switchAccount: req.body?.switchAccount === true,
+    const status = await login(controller.signal, {
+      onUrl: (url) => send({ type: 'url', url }),
       onSetup: (message) => send({ type: 'setup', message }),
     });
     send({ type: 'signed-in', status });
   } catch (error) {
     if (controller.signal.aborted) return;
-    const message = error.status ? error.message : 'WorkBuddy 登录未完成，请重试。';
+    const message = error.status ? error.message : defaultError;
     if (res.headersSent) send({ type: 'error', message });
     else res.status(error.status || 500).json({ success: false, error: message });
   } finally {
     res.off('close', abort);
     if (!controller.signal.aborted && !res.writableEnded) res.end();
   }
+}
+
+router.post('/agent/cli/codex/login', localAgentCliOnly, allowLocalCliLoginChanges, (req, res) => {
+  const options = { installIfMissing: req.body?.installIfMissing === true, switchAccount: req.body?.switchAccount === true };
+  if (req.get('accept') !== 'application/x-ndjson') return replyAgentCli(res, (signal) => loginCodexCli(signal, options));
+  return replyCliBrowserLogin(res, (signal, callbacks) => loginCodexCli(signal, { ...options, ...callbacks }), 'Codex 登录未完成，请重试。');
 });
+
+router.post('/agent/cli/workbuddy/login', localAgentCliOnly, allowLocalCliLoginChanges, (req, res) => (
+  replyCliBrowserLogin(res, (signal, { onUrl, onSetup }) => loginWorkbuddyCli(signal, onUrl, {
+    installIfMissing: req.body?.installIfMissing === true,
+    switchAccount: req.body?.switchAccount === true,
+    onSetup,
+  }), 'WorkBuddy 登录未完成，请重试。')
+));
 
 router.post('/agent/cli/doubao/login', localAgentCliOnly, allowLocalCliLoginChanges, async (req, res) => {
   const controller = new AbortController();
