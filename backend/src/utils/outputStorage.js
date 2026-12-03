@@ -4,8 +4,8 @@ const { randomUUID } = require('crypto');
 const config = require('../config');
 
 const URL_PREFIX = /^\/(?:files\/)?output\//;
-const LOCATION_PREFIX = '~storage-';
-const LOCATION_ID = /^~storage-[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const PREFERRED_LOCATION_ID = '~storage-default';
+const LOCATION_ID = /^~storage-(?:default|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/i;
 const DIRECTORY_NAME = 'HZ-WirelessCanvas-output';
 
 function settingsPath() {
@@ -21,8 +21,27 @@ function readStorage() {
   }
 }
 
-function defaultLocation() {
+function legacyLocation() {
   return { id: null, directory: path.resolve(config.OUTPUT_DIR) };
+}
+
+function preferredLocation() {
+  if (!config.PREFERRED_OUTPUT_DIR) return null;
+  return { id: PREFERRED_LOCATION_ID, directory: config.PREFERRED_OUTPUT_DIR };
+}
+
+function defaultLocation() {
+  const preferred = preferredLocation();
+  if (preferred) {
+    try {
+      fs.mkdirSync(preferred.directory, { recursive: true });
+      fs.accessSync(outputDirectoryForWrite(preferred), fs.constants.W_OK);
+      return preferred;
+    } catch {
+      // A missing or unavailable D: drive must not prevent the app from saving results.
+    }
+  }
+  return legacyLocation();
 }
 
 function activeLocation(storage = readStorage()) {
@@ -55,14 +74,15 @@ function setOutputDirectory(selectedFolder) {
     const requested = path.resolve(supplied);
     fs.mkdirSync(requested, { recursive: true });
     const folder = fs.realpathSync(requested);
-    const original = defaultLocation().directory;
-    const roots = [fs.existsSync(original) ? fs.realpathSync(original) : original, ...storage.locations.map((item) => item.directory)];
+    const roots = [legacyLocation(), preferredLocation(), ...storage.locations]
+      .filter(Boolean)
+      .map(({ directory }) => fs.existsSync(directory) ? fs.realpathSync(directory) : directory);
     if (roots.some((directory) => containsPath(directory, folder))) {
       throw new Error('请选择生成结果目录之外的位置。留空可恢复默认目录。');
     }
     let location = storage.locations.find((item) => samePath(item.folder, folder));
     if (!location) {
-      const id = LOCATION_PREFIX + randomUUID();
+      const id = '~storage-' + randomUUID();
       const standard = path.join(folder, DIRECTORY_NAME);
       const directory = fs.existsSync(standard) ? path.join(folder, `${DIRECTORY_NAME}-${id.slice(-8)}`) : standard;
       fs.mkdirSync(directory);
@@ -86,10 +106,12 @@ function setOutputDirectory(selectedFolder) {
 }
 
 function outputLocations() {
-  const available = readStorage().locations.filter(({ directory }) => {
+  const available = [preferredLocation(), ...readStorage().locations].filter((location) => {
+    if (!location) return false;
+    const { directory } = location;
     try { return samePath(fs.realpathSync(directory), directory); } catch { return false; }
   });
-  return [defaultLocation(), ...available];
+  return [legacyLocation(), ...available];
 }
 
 function safeParts(relative) {
@@ -133,7 +155,9 @@ function resolveOutputPath(url, { existing = false } = {}) {
   try { parts = safeParts(decodeURIComponent(clean.slice(match[0].length))); } catch { return ''; }
   if (!parts) return '';
   const locationId = LOCATION_ID.test(parts[0]) && parts.length > 1 ? parts.shift() : null;
-  const location = locationId ? readStorage().locations.find(({ id }) => id === locationId) : defaultLocation();
+  const location = locationId === PREFERRED_LOCATION_ID
+    ? preferredLocation()
+    : locationId ? readStorage().locations.find(({ id }) => id === locationId) : legacyLocation();
   if (!location || !parts.length) return '';
   const file = path.join(location.directory, ...parts);
   if (!existing && !location.id) return file;

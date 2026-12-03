@@ -37,6 +37,9 @@ HOST: process.env.HOST || '0.0.0.0',
   DATA_DIR: path.join(DATA_ROOT, 'data'),
   INPUT_DIR: path.join(DATA_ROOT, 'input'),
   OUTPUT_DIR: path.join(DATA_ROOT, 'output'),
+  PREFERRED_OUTPUT_DIR: IS_PACKAGED && process.platform === 'win32'
+    ? path.join('D:\\', 'HZ-WirelessCanvas', 'output')
+    : '',
   THUMBNAILS_DIR: path.join(DATA_ROOT, 'thumbnails'),
 
   // 数据文件

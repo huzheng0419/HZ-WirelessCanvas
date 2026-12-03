@@ -7289,7 +7289,7 @@ const altDragCloneRef = useRef<{
               <button
                 key={side || 'retry'}
                 type="button"
-                className="rounded border border-amber-600 px-2 py-1"
+                className="t8-canvas-merge-action"
                 onClick={() => {
                   const resolution = side && { side, revision: activeMergeNotice.revision };
                   void persistCanvasDraft(activeId, true, resolution || undefined).catch((error) => {

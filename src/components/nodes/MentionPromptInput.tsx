@@ -58,7 +58,7 @@ interface Props {
   expandable?: boolean;
   promptTemplateKind?: PromptTemplateKind | false;
   autoLink?: boolean;
-  preservePromptTokens?: boolean;
+  autoRebind?: boolean;
 }
 
 const rejectedAutoLinks: string[] = [];
@@ -345,7 +345,7 @@ const MentionPromptInput = ({
   expandable = true,
   promptTemplateKind = false,
   autoLink = false,
-  preservePromptTokens = false,
+  autoRebind = true,
 }: Props) => {
   const localRef = useRef<HTMLDivElement | null>(null);
   const expandedEditorRef = useRef<HTMLDivElement | null>(null);
@@ -447,19 +447,19 @@ const MentionPromptInput = ({
   );
 
   const reboundMentions = useMemo(
-    () => rebindMediaMentions(value || '', mentions || [], mentionableMaterials),
-    [mentionableMaterials, mentions, value],
+    () => autoRebind ? rebindMediaMentions(value || '', mentions || [], mentionableMaterials) : null,
+    [autoRebind, mentionableMaterials, mentions, value],
   );
 
   useEffect(() => {
-    if (expanded || !reboundMentions.changed || (preservePromptTokens && reboundMentions.text !== value)) return;
+    if (expanded || !reboundMentions?.changed) return;
     const signature = `${value}\u0000${JSON.stringify(mentions)}\u0000${mentionableMaterials.map((material) => `${material.kind}:${material.url}:${material.sourceKey || ''}`).join('|')}`;
     if (lastRebindInputRef.current === signature) return;
     lastRebindInputRef.current = signature;
     editorStateRef.current = { text: reboundMentions.text, mentions: reboundMentions.mentions };
     lastLocalInputValueRef.current = reboundMentions.text;
     onChange(reboundMentions.text, reboundMentions.mentions);
-  }, [expanded, mentionableMaterials, mentions, onChange, preservePromptTokens, reboundMentions, value]);
+  }, [expanded, mentionableMaterials, mentions, onChange, reboundMentions, value]);
 
   const filteredMaterials = useMemo(() => {
     const q = queryState.query.trim().toLowerCase();
@@ -1429,7 +1429,7 @@ const MentionPromptInput = ({
           title={title}
           expandable={false}
           editorRef={expandedEditorRef}
-          preservePromptTokens={preservePromptTokens}
+          autoRebind={autoRebind}
           autoLink={autoLink}
           promptTemplateKind={promptTemplateKind}
           className="h-full w-full rounded border px-3 py-2 text-sm leading-relaxed outline-none"

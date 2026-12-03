@@ -2,7 +2,7 @@
 
 const path = require('path');
 const express = require('express');
-const config = require('../config');
+const { outputDirectoryForWrite } = require('../utils/outputStorage');
 const {
   COMPLIANCE_WARNING,
   SUPPORTED_PLATFORM_HINTS,
@@ -51,7 +51,7 @@ router.post('/resolve', async (req, res) => {
     const proxy = normalizeOptionalSecret(req.body?.proxy, 512, '代理地址');
     const cookie = normalizeOptionalSecret(req.body?.cookie, 12000, 'Cookie');
     const mode = normalizeMode(req.body?.mode);
-    const downloadPath = path.join(config.OUTPUT_DIR, 'parsehub');
+    const downloadPath = path.join(outputDirectoryForWrite(), 'parsehub');
 
     const payload = await runParseHubBridge({
       action: mode,

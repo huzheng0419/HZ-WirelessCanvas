@@ -1026,6 +1026,45 @@ html[data-video-theater="true"] [data-canvas-floating-ui="fullscreen-video-viewe
   transform: translateY(-50%) scale(1);
 }
 
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle.source::before {
+  width: 72px;
+}
+
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle.source::after {
+  left: 16px;
+  width: 44px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.t8-canvas-shell .react-flow__node:not(.react-flow__node-bulkPhantom) .react-flow__handle.source:is(:hover, :focus-visible)::after {
+  border-color: #94a3b8;
+  background: #172033;
+  color: #fff;
+  box-shadow: 0 0 0 1px #fff, 0 4px 12px rgb(15 23 42 / 42%);
+}
+
+.t8-canvas-merge-action {
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px solid #78350f;
+  border-radius: 6px;
+  background: #78350f;
+  color: #fff;
+  font-weight: 600;
+}
+
+.t8-canvas-merge-action:hover {
+  background: #451a03;
+}
+
+.t8-canvas-merge-action:focus-visible {
+  outline: 2px solid #78350f;
+  outline-offset: 2px;
+}
+
 html[data-theme-visual] .t8-canvas-shell .react-flow__controls,
 .t8-canvas-shell[data-theme-visual] .react-flow__controls {
   left: var(--t8-floating-control-left, 14px) !important;

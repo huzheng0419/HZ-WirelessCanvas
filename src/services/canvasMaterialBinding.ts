@@ -9,10 +9,116 @@ import { mergeImageReferences } from '../utils/mergeImageReferences.ts';
 export type CanvasBindingSource = { nodeId: string; referenceKey: string; kind?: 'image' | 'video' | 'audio'; url?: string };
 type Media = Material & { kind: 'image' | 'video' | 'audio' };
 type SourceEdge = Pick<Edge, 'source' | 'sourceHandle'>;
+type SavedMaterial = Pick<MediaMention, 'kind'>
+  & Partial<Pick<MediaMention, 'url' | 'sourceNodeId' | 'sourceField' | 'sourceIndex' | 'sourceKey'>>
+  & { materialOrderKey?: string };
+export type AssetReference = SavedMaterial & { token?: string; providerRole?: string; assetId?: string; role?: string; sha256?: string };
 const imageTypes = new Set(['image', 'image-v4']);
 const seedanceTypes = new Set(['seedance', 'seedance-2-5', 'cd-video', 'video-gen']);
+const singleOutputFields = new Set(['imageUrl', 'firstFrameUrl', 'lastFrameUrl', 'videoUrl', 'audioUrl', 'audioUrl_1']);
 const matchesUrl = (a: string, b: string) => normalizeCanvasMediaUrl(a) === normalizeCanvasMediaUrl(b);
 const slot = (material: Media) => `${material.kind}:${materialSourceKey(material) || material.id}`;
+
+function canvasMention(material: Media, token: string, start: number, id = `canvas-binding:${start}`): MediaMention {
+  return {
+    id, kind: material.kind, materialKey: materialMentionKey(material), url: material.url, label: material.label,
+    sourceNodeId: material.sourceNodeId, sourceField: material.sourceField, sourceIndex: material.sourceIndex,
+    sourceKey: material.sourceKey, xixiReferenceUrl: material.xixiReferenceUrl,
+    xixiReferenceSource: material.xixiReferenceSource, xixiReferenceKind: material.xixiReferenceKind,
+    xixiReferenceUploadedAt: material.xixiReferenceUploadedAt, xixiReferenceProvider: material.xixiReferenceProvider,
+    token, start, end: start + token.length,
+  };
+}
+
+function findLiveMaterial(saved: SavedMaterial, materials: readonly Media[]): Media | undefined {
+  const candidates = materials.filter((item) => item.kind === saved.kind
+    && (!saved.sourceNodeId || item.sourceNodeId === saved.sourceNodeId));
+  const sourceKey = materialSourceKey(saved);
+  const orderKey = saved.materialOrderKey || (sourceKey && `slot:${saved.kind}:${sourceKey}`);
+  const atSlot = orderKey ? candidates.find((item) => materialOrderKey(item) === orderKey) : undefined;
+  if (atSlot && matchesUrl(atSlot.url, saved.url || '')) return atSlot;
+  const sameFile = candidates.filter((item) => matchesUrl(item.url, saved.url || ''));
+  if (sameFile.length === 1) return sameFile[0];
+  // An array can reuse a removed item's index. Only a dedicated output can identify a regenerated file by slot alone.
+  if (!sameFile.length && atSlot?.origin === 'upstream' && singleOutputFields.has(atSlot.sourceField || '')) return atSlot;
+  return undefined;
+}
+
+export function syncSeedanceMaterialBindings(
+  prompt: string,
+  mentions: readonly MediaMention[],
+  assetReferencePlan: readonly AssetReference[],
+  orderedMaterials: readonly Material[],
+) {
+  const materials = orderedMaterials.filter(isMentionableMaterial);
+  const tokens = new Map(materials.map((item, index) => [`@${item.kind}${index + 1}`, item]));
+  const planned = new Map<Media, AssetReference>();
+  const missingFrames: AssetReference[] = [];
+  for (const entry of assetReferencePlan) {
+    if (!entry) continue;
+    const material = findLiveMaterial(entry, materials);
+    const isFrame = entry.providerRole === 'first_frame' || entry.providerRole === 'last_frame';
+    if (isFrame && (!material || (entry.materialOrderKey && entry.materialOrderKey !== materialOrderKey(material)))) {
+      missingFrames.push(entry);
+    } else if (material) {
+      planned.set(material, entry);
+    }
+  }
+
+  let text = '';
+  let cursor = 0;
+  let renumbered = false;
+  let unbound: string | undefined;
+  const nextMentions: MediaMention[] = [];
+  const mentionIds = new Set(mentions.map((item) => item?.id));
+  const used = new Set<Media>();
+  for (const match of prompt.matchAll(/@(image|video|audio)\d+/gi)) {
+    const original = match[0];
+    const end = match.index + original.length;
+    const atPosition = mentions.filter((item) => item?.start === match.index && item.end === end && item.token === original);
+    const saved = atPosition.length ? atPosition : assetReferencePlan.filter((entry) => entry?.token === original);
+    let token = original;
+    text += prompt.slice(cursor, match.index);
+    if (saved.length) {
+      const material = findLiveMaterial(saved[0], materials);
+      if (!material || material.kind !== match[1].toLowerCase()
+        || saved.some((item) => findLiveMaterial(item, materials) !== material)) return { unresolvedToken: original };
+      token = tokenForMaterial(material, materials);
+      renumbered ||= token !== original;
+      used.add(material);
+      let id = atPosition[0]?.id;
+      if (!id) {
+        id = `canvas-binding:${text.length}`;
+        while (mentionIds.has(id)) id += ':recovered';
+        mentionIds.add(id);
+      }
+      nextMentions.push(canvasMention(material, token, text.length, id));
+    } else {
+      // Keep legacy plain-text tokens when their displayed number still exists.
+      if (!tokens.has(original.toLowerCase())) return { unresolvedToken: original };
+      unbound ??= original;
+    }
+    text += token;
+    cursor = end;
+  }
+  if (renumbered && unbound) return { unresolvedToken: unbound };
+  text += prompt.slice(cursor);
+
+  const nextPlan = [...tokens].flatMap<AssetReference>(([token, item]) => {
+    const prior = planned.get(item);
+    if (!prior && !used.has(item)) return [];
+    const entry = {
+      providerRole: 'reference', ...prior, kind: item.kind, sourceNodeId: item.sourceNodeId, url: item.url,
+      token, materialOrderKey: materialOrderKey(item),
+    };
+    if (prior?.sha256 && !matchesUrl(prior.url || '', item.url)) delete entry.sha256;
+    return [entry];
+  }).concat(missingFrames);
+  const patch = { prompt: text, promptMentions: nextMentions, assetReferencePlan: nextPlan };
+  const changed = text !== prompt || JSON.stringify(nextMentions) !== JSON.stringify(mentions)
+    || JSON.stringify(nextPlan) !== JSON.stringify(assetReferencePlan);
+  return { patch, changed };
+}
 
 export function planCanvasMaterialBinding(
   target: Node,
@@ -114,14 +220,7 @@ export function planCanvasMaterialBinding(
   let cursor = 0;
   const addMention = (item: Media) => {
     const token = tokenForMaterial(item, plannedMaterials);
-    mentions.push({
-      id: `canvas-binding:${prompt.length}`, kind: item.kind, materialKey: materialMentionKey(item),
-      url: item.url, label: item.label, sourceNodeId: item.sourceNodeId, sourceField: item.sourceField,
-      sourceIndex: item.sourceIndex, sourceKey: item.sourceKey, xixiReferenceUrl: item.xixiReferenceUrl,
-      xixiReferenceSource: item.xixiReferenceSource, xixiReferenceKind: item.xixiReferenceKind,
-      xixiReferenceUploadedAt: item.xixiReferenceUploadedAt, xixiReferenceProvider: item.xixiReferenceProvider,
-      token, start: prompt.length, end: prompt.length + token.length,
-    });
+    mentions.push(canvasMention(item, token, prompt.length));
     used.add(slot(item));
     prompt += token;
   };

@@ -35,7 +35,8 @@ import MentionPromptInput from './MentionPromptInput';
 import LoopingVideo from '../LoopingVideo';
 import SmartImage from '../SmartImage';
 import ImageHoverPreview from '../ImageHoverPreview';
-import { materialMentionKey, orderSelectionByMaterials, rebindMediaMentions, resolveMediaMentions, selectMentionedMaterials, type MediaMention } from './mediaMentions';
+import { materialMentionKey, orderSelectionByMaterials, selectMentionedMaterials, type MediaMention } from './mediaMentions';
+import { syncSeedanceMaterialBindings, type AssetReference } from '../../services/canvasMaterialBinding';
 import { useDragMaterialStore, type MaterialPayload } from '../../stores/dragMaterial';
 import { useMaterialDropTarget } from '../../hooks/useMaterialDropTarget';
 import { taskCompletionSound } from '../../stores/taskCompletionSound';
@@ -489,6 +490,10 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     () => Array.isArray(d?.promptMentions) ? d.promptMentions : [],
     [d?.promptMentions],
   );
+  const assetReferencePlan = useMemo<AssetReference[]>(
+    () => Array.isArray(d?.assetReferencePlan) ? d.assetReferencePlan : [],
+    [d?.assetReferencePlan],
+  );
 
   const [optLoading, setOptLoading] = useState(() => getPromptOptimizeState(id).loading);
   const [optResult, setOptResult] = useState(() => getPromptOptimizeState(id).result);
@@ -646,8 +651,8 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       ...orderMaterials(visibleUpstreamAudios, order, promptMentions),
       ...localRefMaterials,
     ];
-    const rebound = rebindMediaMentions(localPrompt, promptMentions, materials);
-    update({ materialOrder: order, prompt: rebound.text, promptMentions: rebound.mentions });
+    const referenceSync = syncSeedanceMaterialBindings(localPrompt, promptMentions, assetReferencePlan, materials);
+    update({ materialOrder: order, ...referenceSync.patch });
   };
   const handleExcludeUpstreamMaterial = (m: Material) => {
     if (m.origin !== 'upstream') return;
@@ -721,6 +726,20 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     () => [...orderedImages, ...orderedVideos, ...orderedAudios, ...localRefMaterials],
     [orderedImages, orderedVideos, orderedAudios, localRefMaterials],
   );
+  const referenceSync = useMemo(
+    () => syncSeedanceMaterialBindings(localPrompt, promptMentions, assetReferencePlan, mentionMaterials),
+    [localPrompt, promptMentions, assetReferencePlan, mentionMaterials],
+  );
+  useEffect(() => {
+    if (isBusy || !referenceSync.changed || !referenceSync.patch) return;
+    const patch = referenceSync.patch;
+    setNodes((nodes) => nodes.map((node) => {
+      if (node.id !== id || String(node.data.prompt || '') !== localPrompt
+        || node.data.promptMentions !== d.promptMentions || node.data.assetReferencePlan !== d.assetReferencePlan
+        || node.data.materialOrder !== d.materialOrder) return node;
+      return { ...node, data: { ...node.data, ...patch } };
+    }));
+  }, [isBusy, referenceSync, id, localPrompt, d.promptMentions, d.assetReferencePlan, d.materialOrder, setNodes]);
   const durationOptions = isEcloudSelected
     ? ECLOUD_DURATION_OPTIONS
     : (isSeedance25 ? SD25_DURATION_OPTIONS : SD20_DURATION_OPTIONS);
@@ -1112,13 +1131,11 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
 
   const handleGenerate = async (options: { confirm?: boolean } = {}) => {
     setError(null);
-    const assetPlan: Array<{ providerRole?: string; materialOrderKey?: string; sourceNodeId?: string }> =
-      Array.isArray(d.assetReferencePlan) ? d.assetReferencePlan : [];
     const frameRoles = activeFrameMode === 'firstlast'
       ? ['first_frame', 'last_frame']
       : activeFrameMode === 'first' ? ['first_frame'] : [];
     const wrongFrame = frameRoles.find((role, index) => {
-      const expected = assetPlan.find((item) => item?.providerRole === role);
+      const expected = assetReferencePlan.find((item) => item?.providerRole === role);
       const actual = orderedImages[index];
       if (!expected) return false;
       if (!actual) return true;
@@ -1138,22 +1155,22 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       videoUrls: initialVideoUrls,
       audioUrls: collectedAudioUrls,
     } = collectUpstream();
-    const mediaLimit = isSeedance25 ? 10 : 3;
-    // @提及只决定「哪些音频优先入选」，不改变顺序：发送顺序与素材预览顺序（统一角标 @audio3…）一致。
-    const audioMentionMaterials = orderSelectionByMaterials(
-      selectMentionedMaterials(mentionMaterials, promptMentions, mediaLimit, ['audio']),
-      mentionMaterials,
-    );
-    const audioMentionUrls = audioMentionMaterials.map((material) => materialUrl(material)).filter(Boolean);
-    const initialAudioUrls = [...audioMentionUrls, ...collectedAudioUrls.filter((url) => !audioMentionUrls.includes(url))].slice(0, mediaLimit);
-    const resolvedLocalPrompt = resolveMediaMentions(localPrompt, promptMentions, mentionMaterials);
-    if (!upstreamPrompt && resolvedLocalPrompt !== localPrompt) {
-      const message = '提示词中的 @ 编号与素材绑定不一致，请在编辑器里重新绑定对应素材。';
+    if (!upstreamPrompt && referenceSync.unresolvedToken) {
+      const message = `无法确认 ${referenceSync.unresolvedToken} 对应的素材，请在编辑器里重新绑定这一项。`;
       setError(message);
       logBus.error(message, src);
       return;
     }
-    const finalPrompt = (upstreamPrompt || localPrompt || '').trim();
+    const localReferences = upstreamPrompt ? undefined : referenceSync.patch;
+    const mediaLimit = isSeedance25 ? 10 : 3;
+    // @提及只决定「哪些音频优先入选」，不改变顺序：发送顺序与素材预览顺序（统一角标 @audio3…）一致。
+    const audioMentionMaterials = orderSelectionByMaterials(
+      selectMentionedMaterials(mentionMaterials, localReferences?.promptMentions ?? promptMentions, mediaLimit, ['audio']),
+      mentionMaterials,
+    );
+    const audioMentionUrls = audioMentionMaterials.map((material) => materialUrl(material)).filter(Boolean);
+    const initialAudioUrls = [...audioMentionUrls, ...collectedAudioUrls.filter((url) => !audioMentionUrls.includes(url))].slice(0, mediaLimit);
+    const finalPrompt = (upstreamPrompt || (localReferences?.prompt ?? localPrompt)).trim();
     if (!finalPrompt) {
       setError('未连接 text 节点也未填写 prompt');
       logBus.error('生成中止: 缺少 prompt', src);
@@ -1235,6 +1252,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     activeSubmitRef.current = startedAt;
     writeVideoSubmission(submissionKey, null);
     update({
+      ...(referenceSync.changed && localReferences),
       status: 'submitting',
       error: null,
       videoUrl: null,
@@ -2098,7 +2116,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
             value={localPrompt}
             mentions={promptMentions}
             materials={mentionMaterials}
-            preservePromptTokens
+            autoRebind={false}
             onChange={(value, mentions) => update({ prompt: value, promptMentions: mentions })}
             placeholder="备用:无上游连接时使用"
             isDark={isDark}

@@ -297,7 +297,7 @@ html[data-theme-visual="do-u-love-mi"] .react-flow__node:not(.react-flow__node-g
 }
 
 html[data-theme-visual="do-u-love-mi"] .t8-btn,
-html[data-theme-visual="do-u-love-mi"] button:not(.react-flow__edge button):not(.t8-looping-video-placeholder):not(.t8-group-box__swatch),
+html[data-theme-visual="do-u-love-mi"] button:not(.react-flow__edge button):not(.t8-looping-video-placeholder):not(.t8-group-box__swatch):where(:not(.t8-canvas-merge-action)),
 html[data-theme-visual="do-u-love-mi"] .react-flow__controls-button,
 html[data-theme-visual="do-u-love-mi"] .t8-theme-music-toggle {
   background: color-mix(in srgb, #ffffff 76%, var(--du-orange) 24%) !important;
@@ -314,7 +314,7 @@ html[data-theme-visual="do-u-love-mi"] .t8-theme-music-toggle {
    必须写在下面的 :hover 之后：hover 会把背景换成浅橙，与选中的橙色填充打架，
    特相同时靠顺序决定，写前面就会出现「鼠标一停选中项就变回未选中」。 */
 html[data-theme-visual="do-u-love-mi"] .t8-btn:hover,
-html[data-theme-visual="do-u-love-mi"] button:not(.react-flow__edge button):not(.t8-looping-video-placeholder):not(.t8-group-box__swatch):hover,
+html[data-theme-visual="do-u-love-mi"] button:not(.react-flow__edge button):not(.t8-looping-video-placeholder):not(.t8-group-box__swatch):where(:not(.t8-canvas-merge-action)):hover,
 html[data-theme-visual="do-u-love-mi"] .react-flow__controls-button:hover,
 html[data-theme-visual="do-u-love-mi"] .t8-theme-music-toggle:hover {
   background: color-mix(in srgb, #ffffff 62%, var(--du-orange) 38%) !important;
@@ -325,7 +325,7 @@ html[data-theme-visual="do-u-love-mi"] .t8-theme-music-toggle:hover {
 }
 
 html[data-theme-visual="do-u-love-mi"] .t8-btn[data-active="true"],
-html[data-theme-visual="do-u-love-mi"] button:not(.react-flow__edge button):not(.t8-looping-video-placeholder):not(.t8-group-box__swatch)[data-active="true"],
+html[data-theme-visual="do-u-love-mi"] button:not(.react-flow__edge button):not(.t8-looping-video-placeholder):not(.t8-group-box__swatch):where(:not(.t8-canvas-merge-action))[data-active="true"],
 html[data-theme-visual="do-u-love-mi"] .react-flow__controls-button[data-active="true"],
 html[data-theme-visual="do-u-love-mi"] .t8-theme-music-toggle[data-active="true"] {
   background: linear-gradient(180deg, var(--t8-accent-hover), var(--t8-accent)) !important;

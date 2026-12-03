@@ -17,11 +17,13 @@ test('generated outputs keep their original URLs and bytes across directory chan
   assert.match(path.relative(tempBase, fixture), /^canvas-output-test-[^/\\]+$/);
   const previous = {
     DATA_DIR: config.DATA_DIR, INPUT_DIR: config.INPUT_DIR, OUTPUT_DIR: config.OUTPUT_DIR,
+    PREFERRED_OUTPUT_DIR: config.PREFERRED_OUTPUT_DIR,
     SETTINGS_FILE: config.SETTINGS_FILE, THUMBNAILS_DIR: config.THUMBNAILS_DIR,
   };
   config.DATA_DIR = path.join(fixture, 'app-data');
   config.INPUT_DIR = path.join(fixture, 'input');
   config.OUTPUT_DIR = path.join(fixture, 'original');
+  config.PREFERRED_OUTPUT_DIR = '';
   config.SETTINGS_FILE = path.join(fixture, 'settings.json');
   config.THUMBNAILS_DIR = path.join(fixture, 'thumbnails');
   const exportDirectory = path.join(fixture, 'exports');
@@ -121,4 +123,31 @@ test('generated outputs keep their original URLs and bytes across directory chan
   assert.equal(history.success, true);
   assert.deepEqual(new Set(history.data.map(({ fileUrl }) => fileUrl)), new Set([originalUrl, same.url, other.url]));
   assert.equal(new Set(history.data.map(({ id }) => id)).size, 3);
+
+  // Simulate a Windows installation with a new default and an existing user choice.
+  const preferredDirectory = path.join(fixture, 'preferred', 'output');
+  config.PREFERRED_OUTPUT_DIR = preferredDirectory;
+  const selected = await (await fetch(settingsUrl)).json();
+  assert.equal(selected.data.effectiveDirectory, first.data.effectiveDirectory);
+  assert.equal((await setDirectory('')).status, 200);
+  const preferred = await (await fetch(settingsUrl)).json();
+  assert.deepEqual(preferred.data, { selectedFolder: '', effectiveDirectory: preferredDirectory });
+
+  const preferredFile = storage.newOutputFile('same.png');
+  assert.equal(preferredFile.path, path.join(preferredDirectory, 'same.png'));
+  await writeFile(preferredFile.path, 'image on preferred drive');
+  assert.equal(await textAt(preferredFile.url), 'image on preferred drive');
+  assert.equal(await textAt(originalUrl), 'legacy image');
+  assert.equal(await textAt('/output/same.png'), 'legacy image');
+  assert.equal(resolveT8LocalMediaPath(preferredFile.url), preferredFile.path);
+  assert.equal(storage.outputUrlFromFile(preferredFile.path), preferredFile.url);
+  assert.equal((await setDirectory(path.join(preferredDirectory, 'child'))).status, 400);
+  assert.equal((await setDirectory(input)).status, 200);
+  assert.equal(await textAt(preferredFile.url), 'image on preferred drive');
+
+  config.PREFERRED_OUTPUT_DIR = path.join(preferredFile.path, 'output');
+  const fallback = await (await setDirectory('')).json();
+  assert.deepEqual(fallback.data, { selectedFolder: '', effectiveDirectory: config.OUTPUT_DIR });
+  assert.equal(storage.newOutputFile('fallback.png').path, path.join(config.OUTPUT_DIR, 'fallback.png'));
+  assert.equal(await textAt(originalUrl), 'legacy image');
 });

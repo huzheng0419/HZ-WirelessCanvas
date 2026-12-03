@@ -247,7 +247,7 @@ html[data-theme-visual="fluent"] select option {
 }
 
 html[data-theme-visual="fluent"] .t8-btn,
-html[data-theme-visual="fluent"] button:not(.react-flow__edge button):not(.t8-group-box__swatch),
+html[data-theme-visual="fluent"] button:not(.react-flow__edge button):not(.t8-group-box__swatch):where(:not(.t8-canvas-merge-action)),
 html[data-theme-visual="fluent"] .react-flow__controls-button {
   border-color: var(--t8-border) !important;
   color: var(--t8-text-main) !important;
@@ -288,7 +288,7 @@ html[data-theme-visual="fluent"] .t8-theme-music-toggle:hover {
    这里用「与通用规则同构 + 多一个 [data-active] 属性」的选择器把它拿回来，不靠堆 !important。
    必须写在上面 :hover 之后：同特异性时顺序决定胜负。 */
 html[data-theme-visual="fluent"] .t8-btn[data-active="true"],
-html[data-theme-visual="fluent"] button:not(.react-flow__edge button):not(.t8-group-box__swatch)[data-active="true"],
+html[data-theme-visual="fluent"] button:not(.react-flow__edge button):not(.t8-group-box__swatch):where(:not(.t8-canvas-merge-action))[data-active="true"],
 html[data-theme-visual="fluent"] .react-flow__controls-button[data-active="true"] {
   border-color: color-mix(in srgb, var(--t8-accent) 62%, transparent) !important;
   color: var(--t8-accent) !important;

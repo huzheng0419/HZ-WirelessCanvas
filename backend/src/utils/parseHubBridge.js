@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const config = require('../config');
+const { outputUrlFromFile } = require('./outputStorage');
 const {
   ensureRuntimeArchiveExtracted,
   getRuntimeArchiveInfo,
@@ -368,12 +368,7 @@ function inferMediaKind(item) {
 }
 
 function toOutputUrl(filePath) {
-  if (!filePath) return '';
-  const resolved = path.resolve(String(filePath));
-  const outDir = path.resolve(config.OUTPUT_DIR);
-  if (resolved === outDir || !resolved.startsWith(outDir + path.sep)) return '';
-  const rel = path.relative(outDir, resolved).split(path.sep).map(encodeURIComponent).join('/');
-  return `/files/output/${rel}`;
+  return filePath ? outputUrlFromFile(path.resolve(String(filePath))) : '';
 }
 
 function mediaLabel(kind, index, item) {

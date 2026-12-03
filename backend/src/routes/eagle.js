@@ -5,7 +5,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const config = require('../config');
-const { resolveOutputPath } = require('../utils/outputStorage');
+const { outputDirectoryForWrite, resolveOutputPath } = require('../utils/outputStorage');
 
 const router = express.Router();
 
@@ -168,7 +168,7 @@ async function addUrlToEagle(base, url, payload) {
 }
 
 async function makeTextAsset(material, index) {
-  const dir = config.OUTPUT_DIR;
+  const dir = outputDirectoryForWrite();
   await fsp.mkdir(dir, { recursive: true });
   const name = safeFilename(material.name || `text-${index + 1}`, `text-${index + 1}`);
   const filePath = assertInside(dir, path.join(dir, `eagle_${Date.now()}_${index + 1}_${name}.txt`));

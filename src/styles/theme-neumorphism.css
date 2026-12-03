@@ -166,7 +166,7 @@ html[data-theme-visual="neumorphism"] .t8-textarea:focus {
 }
 
 html[data-theme-visual="neumorphism"] .t8-btn,
-html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch),
+html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch):where(:not(.t8-canvas-merge-action)),
 html[data-theme-visual="neumorphism"] .react-flow__controls-button,
 html[data-theme-visual="neumorphism"] .t8-theme-music-toggle {
   background: var(--neumo-surface-raised) !important;
@@ -187,7 +187,7 @@ html[data-theme-visual="neumorphism"] .t8-theme-music-toggle {
    鼠标一停在选中项上文字就被吃掉（实测：按钮变成一块没有文字的蓝方块）。
    hover 自己的 translate 抬升是独立属性，不受这里覆盖，所以停在选中项上仍有反馈。 */
 html[data-theme-visual="neumorphism"] .t8-btn:hover,
-html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch):hover,
+html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch):where(:not(.t8-canvas-merge-action)):hover,
 html[data-theme-visual="neumorphism"] .react-flow__controls-button:hover,
 html[data-theme-visual="neumorphism"] .t8-theme-music-toggle:hover {
   /* 用独立的 translate 属性，而不是 transform 简写。
@@ -202,7 +202,7 @@ html[data-theme-visual="neumorphism"] .t8-theme-music-toggle:hover {
 }
 
 html[data-theme-visual="neumorphism"] .t8-btn[data-active="true"],
-html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch)[data-active="true"],
+html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch):where(:not(.t8-canvas-merge-action))[data-active="true"],
 html[data-theme-visual="neumorphism"] .react-flow__controls-button[data-active="true"],
 html[data-theme-visual="neumorphism"] .t8-theme-music-toggle[data-active="true"] {
   background: linear-gradient(145deg, var(--t8-accent-hover), var(--t8-accent)) !important;
@@ -220,7 +220,7 @@ html[data-theme-visual="neumorphism"] [data-tab-value="set"] {
 }
 
 html[data-theme-visual="neumorphism"] .t8-btn:active,
-html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch):active {
+html[data-theme-visual="neumorphism"] button:not(.react-flow__edge button):not(.t8-group-box__swatch):where(:not(.t8-canvas-merge-action)):active {
   translate: 0 0;
   box-shadow: var(--neumo-shadow-inset) !important;
 }

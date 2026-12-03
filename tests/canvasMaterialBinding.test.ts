@@ -3,7 +3,8 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import type { Edge, Node } from '@xyflow/react';
 import { asAgentMaterialReferences, bindAgentPreparationReferences, isAgentMaterialBindingRequest } from '../src/services/agentMcp.ts';
-import { planCanvasMaterialBinding } from '../src/services/canvasMaterialBinding.ts';
+import { planCanvasMaterialBinding, syncSeedanceMaterialBindings } from '../src/services/canvasMaterialBinding.ts';
+import { collectUpstreamMaterials, type Material } from '../src/components/nodes/useUpstreamMaterials.ts';
 
 const { callToolWithTransport, prepareAgentToolCall } = createRequire(import.meta.url)('../tools/mcp-canvas/server.cjs');
 const file = (name: string) => `/files/input/${name}`;
@@ -72,6 +73,75 @@ test('retains existing edges and rebinds the old voice when an image changes its
     [...existing, { id: 'new-edge', source: subject.id, target: motion.id }], [{ nodeId: subject.id, referenceKey: 'subject' }]);
   assert.deepEqual(again.nextEdges, []);
   assert.equal(again.patch.prompt, result.patch.prompt);
+});
+
+test('Seedance saves shifted voice references when an image is connected outside the binding tool', () => {
+  const target = node('video', 'seedance-2-5', { prompt: '' });
+  const subject = node('face', 'upload', { imageUrl: file('face.png') });
+  const voice = node('voice', 'upload', { audioUrl: file('voice.mp3') });
+  const prop = node('prop', 'upload', { imageUrl: file('prop.png') });
+  const { patch, nextEdges } = planCanvasMaterialBinding(target, [target, subject, voice], [],
+    [{ nodeId: subject.id, referenceKey: 'face' }, { nodeId: voice.id, referenceKey: 'voice' }],
+    '👔{{ref:face}}出场。{{ref:voice}}说第一句，然后用{{ref:voice}}继续。');
+  const { images, audios } = collectUpstreamMaterials([subject, voice, prop], [...nextEdges, { source: prop.id }]);
+  const result = syncSeedanceMaterialBindings(patch.prompt, patch.promptMentions, patch.assetReferencePlan, [...images, ...audios]);
+
+  assert.equal(result.changed, true);
+  assert.ok(result.patch);
+  assert.equal(result.patch.prompt, '👔@image1出场。@audio3说第一句，然后用@audio3继续。');
+  assert.deepEqual(result.patch.promptMentions.map((mention) => [mention.sourceNodeId, result.patch.prompt.slice(mention.start, mention.end)]),
+    [[subject.id, '@image1'], [voice.id, '@audio3'], [voice.id, '@audio3']]);
+  assert.equal(result.patch.assetReferencePlan.find((entry) => entry.sourceNodeId === voice.id)?.token, '@audio3');
+  const saved = result.patch;
+  assert.equal(syncSeedanceMaterialBindings(saved.prompt, saved.promptMentions, saved.assetReferencePlan, [...images, ...audios]).changed, false);
+});
+
+test('Seedance restores a legacy reference from its saved source and retains the frame role through a reorder', () => {
+  const target = node('video', 'seedance-2-5', {});
+  const first = node('first', 'upload', { imageUrl: file('first.png') });
+  const other = node('other', 'upload', { imageUrl: file('other.png') });
+  const { patch, nextEdges } = planCanvasMaterialBinding(target, [target, first, other], [],
+    [{ nodeId: first.id, referenceKey: 'first' }, { nodeId: other.id, referenceKey: 'other' }],
+    '从{{ref:first}}开始，{{ref:other}}作为参考。');
+  const [frame, reference] = patch.assetReferencePlan;
+  const plan = [{ ...frame, providerRole: 'first_frame' }, reference];
+  const { images } = collectUpstreamMaterials([first, other], nextEdges);
+  const result = syncSeedanceMaterialBindings(patch.prompt, [], plan, images.slice().reverse());
+
+  assert.ok(result.patch);
+  assert.equal(result.patch.prompt, '从@image2开始，@image1作为参考。');
+  assert.deepEqual(result.patch.promptMentions.map((mention) => mention.sourceNodeId), [first.id, other.id]);
+  assert.deepEqual(result.patch.assetReferencePlan.find((entry) => entry.providerRole === 'first_frame'),
+    { ...plan[0], token: '@image2' });
+});
+
+test('Seedance preserves a local file when its old array index is reused and flags a deleted file', () => {
+  const local = (index: number, filename: string): Material => ({
+    id: `local::seedance-image:${file(filename)}`, kind: 'image', origin: 'local', url: file(filename),
+    sourceNodeId: 'video', sourceField: 'localRefImages', sourceIndex: index,
+  });
+  const saved = local(1, 'coat.png');
+  const plan = [{ kind: 'image' as const, sourceNodeId: 'video', url: saved.url, token: '@image2',
+    materialOrderKey: 'slot:image:video:localRefImages:1' }];
+  const result = syncSeedanceMaterialBindings('服装参考@image2。', [], plan, [local(0, 'coat.png'), local(1, 'other.png')]);
+  assert.ok(result.patch);
+  assert.equal(result.patch.prompt, '服装参考@image1。');
+  assert.equal(result.patch.promptMentions[0].url, saved.url);
+  assert.deepEqual(syncSeedanceMaterialBindings('服装参考@image2。', [], plan, [local(1, 'other.png')]), { unresolvedToken: '@image2' });
+});
+
+test('Seedance follows a file reordered within a multi-image output', () => {
+  const before = node('album', 'upload', { imageUrls: [file('first.png'), file('second.png')] });
+  const after = node('album', 'upload', { imageUrls: [file('second.png'), file('first.png')] });
+  const { images } = collectUpstreamMaterials([before], [{ source: before.id }]);
+  const { images: reordered } = collectUpstreamMaterials([after], [{ source: after.id }]);
+  const plan = [{ kind: 'image' as const, sourceNodeId: before.id, url: images[0].url, token: '@image1',
+    materialOrderKey: 'slot:image:album:imageUrls:0' }];
+
+  const result = syncSeedanceMaterialBindings('参考@image1。', [], plan, reordered);
+  assert.ok(result.patch);
+  assert.equal(result.patch.prompt, '参考@image2。');
+  assert.equal(result.patch.promptMentions[0].url, file('first.png'));
 });
 
 test('explicit binding requests carry selectable metadata to text-only execution', () => {
