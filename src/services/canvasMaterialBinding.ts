@@ -1,0 +1,175 @@
+import type { Edge, Node } from '@xyflow/react';
+import { collectUpstreamMaterials, type Material } from '../components/nodes/useUpstreamMaterials.ts';
+import { materialOrderKey, orderMaterials } from '../components/nodes/useOrderedMaterials.ts';
+import { isMentionableMaterial, materialMentionKey, materialSourceKey, tokenForMaterial, type MediaMention } from '../components/nodes/mediaMentions.ts';
+import { normalizeExcludedMaterialIds } from '../utils/materialExclusion.ts';
+import { normalizeCanvasMediaUrl } from '../utils/mediaUrls.ts';
+import { mergeImageReferences } from '../utils/mergeImageReferences.ts';
+
+export type CanvasBindingSource = { nodeId: string; referenceKey: string; kind?: 'image' | 'video' | 'audio'; url?: string };
+type Media = Material & { kind: 'image' | 'video' | 'audio' };
+type SourceEdge = Pick<Edge, 'source' | 'sourceHandle'>;
+const imageTypes = new Set(['image', 'image-v4']);
+const seedanceTypes = new Set(['seedance', 'seedance-2-5', 'cd-video', 'video-gen']);
+const matchesUrl = (a: string, b: string) => normalizeCanvasMediaUrl(a) === normalizeCanvasMediaUrl(b);
+const slot = (material: Media) => `${material.kind}:${materialSourceKey(material) || material.id}`;
+
+export function planCanvasMaterialBinding(
+  target: Node,
+  nodes: readonly Node[],
+  edges: readonly Edge[],
+  sources: readonly CanvasBindingSource[],
+  template?: string,
+) {
+  const image = imageTypes.has(target.type || '');
+  const seedance = seedanceTypes.has(target.type || '');
+  if (!image && !seedance && target.type !== 'video') throw new Error('目标必须是支持素材引用的图像或视频节点');
+  const data = target.data;
+  if (['submitting', 'polling', 'running', 'loading', 'generating'].includes(String(data.status))) {
+    throw new Error('目标节点正在生成，请等当前任务结束后再连接素材');
+  }
+  if (!Array.isArray(sources) || !sources.length || sources.length > 50) throw new Error('请指定 1 到 50 项素材');
+  if (template !== undefined && (typeof template !== 'string' || /@(image|video|audio)\d+/i.test(template))) {
+    throw new Error('新提示词请使用 {{ref:引用键}} 指定素材');
+  }
+
+  const byNode = new Map(nodes.map((node) => [node.id, node]));
+  const gather = (incoming: SourceEdge[]) => {
+    const upstream = Array.from(new Set(incoming.map((edge) => edge.source))).flatMap((id) => {
+      const node = byNode.get(id);
+      return node ? [node] : [];
+    });
+    const { images, videos, audios } = collectUpstreamMaterials(upstream, incoming);
+    return image ? images.filter(isMentionableMaterial) : [...images, ...videos, ...audios].filter(isMentionableMaterial);
+  };
+  const incoming = edges.filter((edge) => edge.target === target.id);
+  const before = gather(incoming);
+  const alreadyConnected = new Set(before.map(slot));
+  const nextEdges: SourceEdge[] = [];
+  const references = new Map<string, Media>();
+  for (const source of sources) {
+    if (!source || !source.referenceKey || !byNode.has(source.nodeId) || source.nodeId === target.id) {
+      throw new Error('素材来源不存在，或与目标节点相同');
+    }
+    const matching = gather([{ source: source.nodeId }]).filter((item) => (
+      (!source.kind || source.kind === item.kind) && (!source.url || matchesUrl(source.url, item.url))
+    ));
+    if (!matching.length) throw new Error(`节点 ${source.nodeId} 没有与目标兼容的指定素材`);
+    matching.forEach((item, index) => {
+      const key = matching.length === 1 ? source.referenceKey : `${source.referenceKey}-${index + 1}`;
+      if (references.has(key)) throw new Error(`引用键重复：${key}`);
+      references.set(key, item);
+      if (alreadyConnected.has(slot(item))) return;
+      const edge = { source: source.nodeId, sourceHandle: item.sourceHandle };
+      if (![...incoming, ...nextEdges].some((entry) => entry.source === edge.source && (entry.sourceHandle || null) === (edge.sourceHandle || null))) {
+        nextEdges.push(edge);
+      }
+    });
+  }
+
+  const after = gather([...incoming, ...nextEdges]);
+  const selectedSlots = new Set([...references.values()].map(slot));
+  const excludedBefore = normalizeExcludedMaterialIds(data.excludedMaterialIds);
+  const excluded = new Set(excludedBefore);
+  for (const material of after) {
+    if (selectedSlots.has(slot(material))) excluded.delete(material.id);
+    else if (!alreadyConnected.has(slot(material))) excluded.add(material.id);
+  }
+  const savedOrder = Array.isArray(data.materialOrder) ? data.materialOrder.filter((key): key is string => typeof key === 'string') : [];
+  const savedMentions = Array.isArray(data.promptMentions) ? data.promptMentions as MediaMention[] : [];
+  const local: Media[] = [];
+  for (const [kind, field] of image
+    ? [['image', 'referenceImages']] as const
+    : [['image', 'localRefImages'], ['video', 'localRefVideos'], ['audio', 'localRefAudios']] as const) {
+    const urls = data[field];
+    if (!Array.isArray(urls)) continue;
+    const prefix = image ? (target.type === 'image-v4' ? 'image-v4-local' : 'local::image') : `local::${seedance ? 'seedance' : 'video'}-${kind}`;
+    for (const url of urls) {
+      if (typeof url === 'string' && url.trim()) local.push({ id: `${prefix}:${url}`, kind, url, origin: 'local', sourceNodeId: target.id });
+    }
+  }
+  const ordered = (materials: Media[], excludedIds: Set<string>, order: readonly string[]) => {
+    const visible = materials.filter((item) => !excludedIds.has(item.id));
+    if (image) return orderMaterials(mergeImageReferences(local, visible).filter(isMentionableMaterial), order);
+    return [
+      ...(['image', 'video', 'audio'] as const).flatMap((kind) => orderMaterials(visible.filter((item) => item.kind === kind), order, savedMentions)),
+      ...local,
+    ];
+  };
+  const oldMaterials = ordered(before, new Set(excludedBefore), savedOrder);
+  const plannedMaterials = ordered(after, excluded, savedOrder);
+  const plannedBySlot = new Map(plannedMaterials.map((material) => [slot(material), material]));
+  const finalReferences = new Map([...references].map(([key, material]) => {
+    const planned = plannedBySlot.get(slot(material));
+    if (!planned) throw new Error(`引用 ${key} 与现有同地址素材冲突，无法确认指定来源`);
+    return [key, planned];
+  }));
+
+  const oldPrompt = String(data.prompt ?? '');
+  const input = template ?? oldPrompt;
+  const pattern = template === undefined ? /@(image|video|audio)(\d+)/gi : /\{\{ref:([^{}]+)\}\}/g;
+  const mentions: MediaMention[] = [];
+  const used = new Set<string>();
+  let prompt = '';
+  let cursor = 0;
+  const addMention = (item: Media) => {
+    const token = tokenForMaterial(item, plannedMaterials);
+    mentions.push({
+      id: `canvas-binding:${prompt.length}`, kind: item.kind, materialKey: materialMentionKey(item),
+      url: item.url, label: item.label, sourceNodeId: item.sourceNodeId, sourceField: item.sourceField,
+      sourceIndex: item.sourceIndex, sourceKey: item.sourceKey, xixiReferenceUrl: item.xixiReferenceUrl,
+      xixiReferenceSource: item.xixiReferenceSource, xixiReferenceKind: item.xixiReferenceKind,
+      xixiReferenceUploadedAt: item.xixiReferenceUploadedAt, xixiReferenceProvider: item.xixiReferenceProvider,
+      token, start: prompt.length, end: prompt.length + token.length,
+    });
+    used.add(slot(item));
+    prompt += token;
+  };
+  for (const match of input.matchAll(pattern)) {
+    prompt += input.slice(cursor, match.index);
+    let material = finalReferences.get(match[1].trim());
+    if (template === undefined) {
+      const previous = savedMentions.find((item) => item.start === match.index && item.token === match[0]);
+      const old = previous
+        ? oldMaterials.find((item) => item.kind === previous.kind && matchesUrl(item.url, previous.url)
+          && (!previous.sourceNodeId || previous.sourceNodeId === item.sourceNodeId)
+          && (!materialSourceKey(previous) || materialSourceKey(previous) === materialSourceKey(item)))
+        : oldMaterials[Number(match[2]) - 1];
+      material = old?.kind === match[1].toLowerCase()
+        ? plannedBySlot.get(slot(old)) || (old.origin === 'local'
+          ? plannedMaterials.find((item) => item.kind === old.kind && matchesUrl(item.url, old.url))
+          : undefined)
+        : undefined;
+    }
+    if (!material) throw new Error(`无法确认原有或指定的素材引用：${match[0]}`);
+    addMention(material);
+    cursor = match.index + match[0].length;
+  }
+  prompt += input.slice(cursor);
+  if (prompt.includes('{{ref:')) throw new Error('提示词中有未完成的素材占位符');
+  const remaining = new Map([...finalReferences.values()].filter((item) => !used.has(slot(item))).map((item) => [slot(item), item]));
+  if (remaining.size) {
+    prompt += prompt ? '\n参考素材：' : '参考素材：';
+    let first = true;
+    for (const material of remaining.values()) {
+      if (!first) prompt += '、';
+      addMention(material);
+      first = false;
+    }
+  }
+
+  const oldPlan = Array.isArray(data.assetReferencePlan) ? data.assetReferencePlan : [];
+  const assetReferencePlan = plannedMaterials.flatMap((item) => {
+    const prior = oldPlan.find((entry) => entry?.kind === item.kind && entry.sourceNodeId === item.sourceNodeId && entry.url === item.url);
+    if (!prior && !used.has(slot(item))) return [];
+    return [{ providerRole: 'reference', ...prior, kind: item.kind, sourceNodeId: item.sourceNodeId, url: item.url,
+      token: tokenForMaterial(item, plannedMaterials), materialOrderKey: materialOrderKey(item) }];
+  });
+  const allOrder = new Set([...plannedMaterials.map(materialOrderKey), ...savedOrder]);
+  const patch = {
+    prompt, promptMentions: mentions, materialOrder: [...allOrder], assetReferencePlan,
+    excludedMaterialIds: [...excluded],
+    ...(target.type === 'image-v4' && (!data.imageV4Mode || data.imageV4Mode === 'text-image') && { imageV4Mode: 'reference-image' }),
+  };
+  return { patch, nextEdges };
+}

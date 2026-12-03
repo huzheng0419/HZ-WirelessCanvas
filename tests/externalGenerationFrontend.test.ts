@@ -78,6 +78,21 @@ test('saved CLI image selections route to the two native image endpoints', async
   }
 });
 
+test('Codex blocks seven reference images before fetch and preserves five in request order', async (t) => {
+  const images = Array.from({ length: 7 }, (_, index) => `/files/input/image-${index + 1}.png`);
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const expected = url === '/api/mcp/agent/cli/codex/image' ? images.slice(0, 5) : images;
+    assert.deepEqual(JSON.parse(String(init?.body)).images, expected);
+    return jsonResponse({ success: true, data: { imageUrls: ['/files/output/result.png'] } });
+  });
+
+  await assert.rejects(generateExternalImage({ providerId: 'codex-image-cli', prompt: 'draw', images }), /最多支持 5 张参考图，当前有 7 张/);
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.deepEqual((await generateExternalImage({ providerId: 'codex-image-cli', prompt: 'draw', images: images.slice(0, 5) })).imageUrls, ['/files/output/result.png']);
+  await generateExternalImage({ providerId: 'doubao-image-cli', prompt: 'draw', images });
+  assert.equal(fetchMock.mock.callCount(), 2);
+});
+
 test('Ark image selections expose both Seedream versions and retain a saved model', () => {
   const oldModel = 'doubao-seedream-4-0-250828';
   const model = 'doubao-seedream-5-5-261028';

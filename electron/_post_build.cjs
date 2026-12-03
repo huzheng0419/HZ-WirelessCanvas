@@ -385,6 +385,7 @@ function main() {
   checkFile(path.join(RES, 'frontend', 'assets'));
   checkFile(path.join(RES, 'frontend', 'hz-logo.png'));
   checkFile(path.join(RES, 'frontend', 'agent-assistant-button.png'));
+  checkFile(path.join(RES, 'frontend', 'skills', 'script-character-profile', 'SKILL.md'));
   checkFile(path.join(RES, 'frontend', 'asset-files', 'director3d-v2', 'objects', 'objects.json'));
 
   console.log('\n[3] 清除可能混入的明文后端源码:');

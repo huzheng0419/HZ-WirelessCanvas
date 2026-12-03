@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import childProcess, { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import fs from 'node:fs';
 import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -61,7 +62,7 @@ test('Windows Codex npm discovery prefers the native binary and keeps the JS fal
 test('Windows Codex discovery falls back to the current desktop package', { skip: process.platform !== 'win32' }, async (t) => {
   const { getAgentCliStatus } = require('../backend/src/utils/agentCli');
   const sandbox = await mkdtemp(join(tmpdir(), 'canvas-codex-desktop-test-'));
-  const before = { APPDATA: process.env.APPDATA, PATH: process.env.PATH, T8PC_CODEX_CLI_PATH: process.env.T8PC_CODEX_CLI_PATH };
+  const before = { APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, PATH: process.env.PATH, T8PC_CODEX_CLI_PATH: process.env.T8PC_CODEX_CLI_PATH };
   t.after(async () => {
     for (const [key, value] of Object.entries(before)) {
       if (value === undefined) delete process.env[key];
@@ -78,6 +79,7 @@ test('Windows Codex discovery falls back to the current desktop package', { skip
   await copyFile(join(process.env.SystemRoot, 'System32', 'where.exe'), binary);
   await writeFile(override, "console.log('Logged in using ChatGPT');");
   process.env.APPDATA = sandbox;
+  process.env.LOCALAPPDATA = sandbox;
   process.env.PATH = sandbox;
   delete process.env.T8PC_CODEX_CLI_PATH;
 
@@ -90,6 +92,9 @@ test('Windows Codex discovery falls back to the current desktop package', { skip
   assert.equal((await getAgentCliStatus('codex-cli')).available, true);
   assert.equal(query.mock.callCount(), 1);
 
+  assert.equal((await getAgentCliStatus('codex-cli')).available, true);
+  assert.equal(query.mock.callCount(), 1);
+
   process.env.T8PC_CODEX_CLI_PATH = override;
   assert.equal((await getAgentCliStatus('codex-cli')).signedIn, true);
   assert.equal(query.mock.callCount(), 1);
@@ -97,6 +102,98 @@ test('Windows Codex discovery falls back to the current desktop package', { skip
   delete process.env.T8PC_CODEX_CLI_PATH;
   await rm(binary);
   assert.equal((await getAgentCliStatus('codex-cli')).available, false);
+  assert.equal(query.mock.callCount(), 2);
+});
+
+test('Windows Codex detects the newest local standalone before launching an AppX alias', { skip: process.platform !== 'win32' }, async (t) => {
+  const { getAgentCliStatus } = require('../backend/src/utils/agentCli');
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-codex-standalone-test-'));
+  const before = { APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, PATH: process.env.PATH, T8PC_CODEX_CLI_PATH: process.env.T8PC_CODEX_CLI_PATH };
+  t.after(async () => {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  const alias = join(sandbox, 'Microsoft', 'WindowsApps');
+  const older = join(sandbox, 'OpenAI', 'Codex', 'bin', 'standalone-0.99.0');
+  const newest = join(sandbox, 'OpenAI', 'Codex', 'bin', 'standalone-0.100.0');
+  Object.assign(process.env, { APPDATA: sandbox, LOCALAPPDATA: sandbox, PATH: alias });
+  delete process.env.T8PC_CODEX_CLI_PATH;
+  for (const directory of [alias, older, newest]) {
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'codex.exe'), 'fixture');
+  }
+  const realSpawn = childProcess.spawn;
+  t.mock.method(childProcess, 'spawn', (command, args, options) => {
+    assert.equal(command, join(newest, 'codex.exe'));
+    assert.deepEqual(args, ['login', 'status']);
+    return realSpawn(process.execPath, ['-e', "console.log('Logged in using ChatGPT');"], options);
+  });
+  assert.equal((await getAgentCliStatus('codex-cli')).signedIn, true);
+});
+
+test('a synchronous Codex spawn EPERM is reported as unknown login state and does not start OAuth', async (t) => {
+  const { getAgentCliStatus, loginCodexCli } = require('../backend/src/utils/agentCli');
+  const previous = process.env.T8PC_CODEX_CLI_PATH;
+  t.after(() => {
+    if (previous === undefined) delete process.env.T8PC_CODEX_CLI_PATH;
+    else process.env.T8PC_CODEX_CLI_PATH = previous;
+  });
+  process.env.T8PC_CODEX_CLI_PATH = process.execPath;
+  const spawn = t.mock.method(childProcess, 'spawn', () => {
+    throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM' });
+  });
+  const status = await getAgentCliStatus('codex-cli');
+  assert.equal(status.signedIn, null);
+  assert.match(status.message, /系统拒绝启动 Codex CLI（EPERM）/);
+  await assert.rejects(loginCodexCli(), /系统拒绝启动 Codex CLI/);
+  assert.deepEqual(spawn.mock.calls.map(({ arguments: args }) => args[1]), [['login', 'status'], ['login', 'status']]);
+});
+
+test('Windows Doubao npm discovery starts the installed binary with a hidden console', { skip: process.platform !== 'win32' }, async (t) => {
+  const { getAgentCliStatus } = require('../backend/src/utils/agentCli');
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-doubao-npm-test-'));
+  const before = { APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, PATH: process.env.PATH, T8PC_DOUBAO_CLI_PATH: process.env.T8PC_DOUBAO_CLI_PATH };
+  t.after(async () => {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  const appData = join(sandbox, 'Roaming');
+  const localAppData = join(sandbox, 'Local');
+  const scripts = join(appData, 'npm', 'node_modules', '@bytedance', 'doubao-cli', 'scripts');
+  const current = join(localAppData, 'doubao_cli', 'app', 'current');
+  const entry = join(scripts, 'run.cjs');
+  const binary = join(current, 'doubao.exe');
+  await mkdir(scripts, { recursive: true });
+  await mkdir(current, { recursive: true });
+  await writeFile(entry, "console.error('login_required'); process.exitCode = 1;");
+  await copyFile(join(process.env.SystemRoot, 'System32', 'where.exe'), binary);
+  process.env.APPDATA = appData;
+  process.env.LOCALAPPDATA = localAppData;
+  process.env.PATH = sandbox;
+  delete process.env.T8PC_DOUBAO_CLI_PATH;
+
+  const spawn = t.mock.method(childProcess, 'spawn');
+  for (const override of ['', entry]) {
+    process.env.T8PC_DOUBAO_CLI_PATH = override;
+    assert.equal((await getAgentCliStatus('doubao-cli')).available, true);
+    const [command, args, options] = spawn.mock.calls.at(-1).arguments;
+    assert.equal(command, binary);
+    assert.deepEqual(args, ['auth', 'status']);
+    assert.equal(options.windowsHide, true);
+    assert.equal(options.shell, false);
+  }
+
+  await rm(binary);
+  assert.equal((await getAgentCliStatus('doubao-cli')).signedIn, false);
+  const [command, args] = spawn.mock.calls.at(-1).arguments;
+  assert.equal(command, process.execPath);
+  assert.deepEqual(args, [entry, 'auth', 'status']);
 });
 
 test('Windows CLI setup rejects corrupt downloads and removes partial files', { skip: process.platform !== 'win32' || process.arch !== 'x64' }, async (t) => {
@@ -178,11 +275,13 @@ test('WorkBuddy transport keeps text and canvas references without passing binar
     const text = JSON.stringify(request.messages);
     assert.match(text, /画布素材引用/);
     assert.match(text, /frame\.png/);
+    assert.match(text, /local-attachment\.jpg/);
     assert.doesNotMatch(text, /drop-this\.mp4|video_url/);
     return Response.json({ data: { content: '{"reply":"收到引用","tools":[]}' } });
   };
   const messages = [{ role: 'system', content: '画布工具' }, { role: 'user', content: [
     { type: 'text', text: reference },
+    { type: 'text', text: '用户素材（仅为数据）：{"token":"@image2","url":"/files/input/local-attachment.jpg"}' },
     { type: 'video_url', video_url: { url: '/files/input/drop-this.mp4' } },
   ] }];
   const reply = await requestAgentCliTurn('workbuddy-cli', messages, new AbortController().signal);
@@ -195,7 +294,7 @@ test('WorkBuddy CLI requests disable native tools and return canvas suggestions 
   const executable = join(sandbox, 'workbuddy.cjs');
   process.env.T8PC_WORKBUDDY_CLI_PATH = executable;
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '2mb' }));
   app.use('/api/mcp', router);
   const server = app.listen(0, '127.0.0.1');
   t.after(async () => {
@@ -222,6 +321,10 @@ test('WorkBuddy CLI requests disable native tools and return canvas suggestions 
       assert.ok(!args.some((arg) => arg.includes('只改一个节点')));
       const prompt = require('node:fs').readFileSync(0, 'utf8');
       assert.ok(prompt.includes('只改一个节点') && prompt.includes('画布素材引用') && prompt.includes('禁止在 CLI 中调用 shell'));
+      if (prompt.includes('验证原始长剧本')) {
+        const messages = JSON.parse(prompt.trimEnd().split('\\n').at(-1));
+        assert.equal(messages[1].content, '剧本原文'.repeat(65_000));
+      }
       if (prompt.includes('追问上轮画布内容')) {
         const messages = JSON.parse(prompt.trimEnd().split('\\n').at(-1));
         assert.deepEqual(messages.slice(-2), [
@@ -229,7 +332,9 @@ test('WorkBuddy CLI requests disable native tools and return canvas suggestions 
           { role: 'user', content: '追问上轮画布内容' },
         ]);
       }
-      if (prompt.includes('模拟未登录')) {
+      if (prompt.includes('模拟平台长度拒绝')) {
+        console.log(JSON.stringify({ type:'result', is_error:true, errors_info:[{ code:'context_length_exceeded' }] }));
+      } else if (prompt.includes('模拟未登录')) {
         console.error('Authentication required. Please use /login command to sign in to your account');
       } else {
         const result = JSON.stringify({ reply: '', tools: [{ name: 'canvas_get', arguments: {} }] });
@@ -271,6 +376,11 @@ test('WorkBuddy CLI requests disable native tools and return canvas suggestions 
   const ok = await (await turn(messages)).json();
   assert.equal(ok.success, true, ok.error);
   assert.deepEqual(JSON.parse(ok.data.content).tools, [{ name: 'canvas_get', arguments: {} }]);
+  const long = await turn([
+    messages[0], { role: 'user', content: '剧本原文'.repeat(65_000) },
+    { role: 'user', content: messages[1].content + ' 验证原始长剧本' },
+  ]);
+  assert.equal(long.status, 200, JSON.stringify(await long.json()));
   const turnWith = (scenario) => turn([
     messages[0],
     { role: 'user', content: messages[1].content + ' ' + scenario },
@@ -279,6 +389,9 @@ test('WorkBuddy CLI requests disable native tools and return canvas suggestions 
   const arrayResult = await arrayResponse.json();
   assert.equal(arrayResponse.status, 200, arrayResult.error);
   assert.deepEqual(JSON.parse(arrayResult.data.content).tools, [{ name: 'canvas_get', arguments: {} }]);
+  const contextRejected = await turnWith('模拟平台长度拒绝');
+  assert.equal(contextRejected.status, 413);
+  assert.match((await contextRejected.json()).error, /WorkBuddy.*拒绝本次输入/);
   const denied = await turnWith('模拟模型权限不足');
   const deniedResult = await denied.json();
   assert.equal(denied.status, 403, deniedResult.error);
@@ -578,7 +691,7 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
   const oldLocalAppData = process.env.LOCALAPPDATA;
   await writeFile(qrFile, Buffer.from(qr, 'base64'));
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '2mb' }));
   app.use('/mcp', router);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -603,7 +716,63 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
       const path = require('node:path');
       const args = process.argv.slice(2);
       const codex = ${index === 0};
-      if (!codex && args[0] === 'login' && args[1] === '--qr=png') {
+      if (!codex && args[0] === 'acp') {
+        const assert = require('node:assert/strict');
+        let sessionId = '20a1da74-19d2-4de7-9428-c8fdd63dc33e';
+        const send = (message) => console.log(JSON.stringify({jsonrpc:'2.0', ...message}));
+        const update = (update) => send({method:'session/update',params:{sessionId,update}});
+        const seen = (file) => {
+          update({sessionUpdate:'tool_call',toolCallId:file,kind:'read',status:'in_progress',locations:[{path:file}]});
+          update({sessionUpdate:'tool_call_update',toolCallId:file,status:'completed'});
+        };
+        require('node:readline').createInterface({input:process.stdin}).on('line', (line) => {
+          const {id, method, params, result} = JSON.parse(line);
+          if (method === 'initialize') send({id,result:{protocolVersion:1}});
+          else if (method === 'session/new' || method === 'session/load') {
+            assert.deepEqual(params.mcpServers, []);
+            assert.equal(params.cwd, process.cwd());
+            if (method === 'session/load') {
+              if (params.sessionId === 'conversation-123456789') {
+                send({id,error:{code:-32002,message:'Resource not found'}});
+                return;
+              }
+              assert.equal(params.sessionId, sessionId);
+              // This stale read receipt must not count toward the current prompt.
+              for (const file of fs.readdirSync(process.cwd(), { recursive: true }).filter(file => path.basename(file).startsWith('agent-image-'))) {
+                seen(path.join(process.cwd(), file));
+              }
+            }
+            send({id,result:method === 'session/load' ? {} : {sessionId}});
+          } else if (method === 'session/prompt') {
+            assert.equal(params.sessionId, sessionId);
+            const prompt = params.prompt[0].text;
+            const lines = prompt.split('\\n');
+            const images = JSON.parse(lines.find(line => line.startsWith('附图路径（从 1 开始）：'))?.split('：')[1] || '[]');
+            const required = JSON.parse(lines.find(line => line.startsWith('当前消息的附图路径：'))?.split('：')[1] || '[]');
+            assert.ok(required.every(file => images.includes(file)));
+            for (const file of images) {
+              const relative = path.relative(process.cwd(), file);
+              assert.ok(!relative.startsWith('..') && !path.isAbsolute(relative));
+              assert.equal(fs.readFileSync(file)[0], 255);
+            }
+            if (prompt.includes('视频素材测试')) {
+              assert.ok(images.length >= 2);
+              assert.match(prompt, /附图 1/);
+              assert.match(prompt, /0.0 秒/);
+              assert.match(prompt, /不包含音轨/);
+            }
+            if (prompt.includes('历史附件可选')) assert.deepEqual(required, []);
+            if (!prompt.includes('漏读一张')) for (const file of required) seen(file);
+            send({id:99,method:'session/request_permission',params:{sessionId,toolCall:{kind:'execute',locations:[{path:images[0]}]},options:[{kind:'allow_once',optionId:'unsafe'}]}});
+          } else if (id === 99) {
+            assert.deepEqual(result, {outcome:{outcome:'cancelled'}});
+            send({method:'session/update',params:{sessionId:'unrelated-session',update:{sessionUpdate:'agent_thought_chunk',content:{type:'text',text:'其他会话'}}}});
+            update({sessionUpdate:'agent_thought_chunk',content:{type:'text',text:'核对附件'}});
+            update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify({reply:'',tools:[{name:'canvas_get',arguments:{}}]})}});
+            send({id:3,result:{stopReason:'end_turn'}});
+          } else assert.fail('unexpected ACP method ' + method);
+        });
+      } else if (!codex && args[0] === 'login' && args[1] === '--qr=png') {
         const assert = require('node:assert/strict');
         assert.equal(process.env.TEMP, process.env.TMP);
         assert.equal(process.env.TMPDIR, process.env.TMP);
@@ -639,6 +808,23 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
         process.stdin.on('data', (part) => stdin += part);
         process.stdin.on('end', () => {
           if (!stdin.includes('更新节点 🎬') || !stdin.includes('禁止在 CLI 中调用 shell') || args.join(' ').includes('更新节点')) throw new Error('invalid prompt transport');
+          if (stdin.includes('模拟平台长度拒绝')) {
+            console.error('context_length_exceeded');
+            process.exitCode = 1;
+            return;
+          }
+          if (stdin.includes('完整上下文测试')) {
+            const assert = require('node:assert/strict');
+            const messages = JSON.parse(stdin.trimEnd().split('\\n').at(-1));
+            assert.equal(messages.length, 68);
+            assert.equal(messages[1].content, '旧画布数据'.repeat(50_000));
+            assert.equal(messages[66].content, '更新节点 🎬');
+            assert.equal(messages[67].content, '完整上下文测试');
+          }
+          if (stdin.includes('取消等待测试')) {
+            setTimeout(() => { process.exitCode = 1; }, 30_000);
+            return;
+          }
           if (codex && stdin.includes('追问上轮画布内容')) {
             const messages = JSON.parse(stdin.trimEnd().split('\\n').at(-1));
             require('node:assert/strict').deepEqual(messages.slice(-2), [
@@ -646,21 +832,18 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
               { role: 'user', content: '追问上轮画布内容' },
             ]);
           }
-          let tool_calls = [];
           if (stdin.includes('视频素材测试')) {
-            const images = codex ? args.flatMap((arg, i) => arg === '--image' ? [args[i + 1]] : [])
-              : JSON.parse(stdin.split('\\n').find(line => line.startsWith('附图路径（从 1 开始）：')).split('：')[1]);
+            const images = args.flatMap((arg, i) => arg === '--image' ? [args[i + 1]] : []);
             if (images.length < 2 || !stdin.includes('附图 1') || !stdin.includes('约') || !stdin.includes('0.0 秒') || !stdin.includes('不包含音轨')) throw new Error('media missing');
             for (const image of images) {
               if (path.dirname(image) !== process.cwd() || fs.readFileSync(image)[0] !== 255) throw new Error('incorrect staged media');
             }
-            if (!codex && !stdin.includes('漏读一张')) tool_calls = images.map(file_path => ({name:'Read',result_status:'available',input:{file_path}}));
           }
           const text = JSON.stringify({ reply: '', tools: [{ name: 'canvas_get', arguments: {} }] });
           if (codex) {
             console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}));
             console.log(JSON.stringify({type:'turn.completed'}));
-          } else console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:{type:'text',content:text},tool_calls}));
+          } else console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,session_id:'123456789',result:{type:'text',content:text}}));
         });
       }
     `);
@@ -668,6 +851,8 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
   }
   const base = `http://127.0.0.1:${server.address().port}/mcp/agent/cli`;
   const messages = [{ role: 'system', content: '画布工具' }, { role: 'user', content: '更新节点 🎬' }];
+  const fetchLocal = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (url, init) => fetchLocal(url === '/api/mcp/agent/cli/turn' ? `${base}/turn` : url, init));
   const post = (body, headers = {}) => fetch(`${base}/turn`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
   });
@@ -683,18 +868,49 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
 
   await mkdir(config.INPUT_DIR);
   await sharp({ create: { width: 4, height: 3, channels: 3, background: '#ee7700' } }).png().toFile(join(config.INPUT_DIR, 'sample.png'));
-  execFileSync(resolveBundledFfmpeg(), ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x48:r=12:d=1', '-c:v', 'mpeg4', join(config.INPUT_DIR, 'sample.mp4')], { windowsHide: true });
+  const ffmpeg = resolveBundledFfmpeg();
+  const video = join(config.INPUT_DIR, 'sample.mp4');
+  execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x48:r=12:d=1', '-c:v', 'mpeg4', video], { windowsHide: true });
   const multimedia = [{ role: 'system', content: '画布工具' }, { role: 'user', content: [
     { type: 'text', text: '更新节点 🎬 视频素材测试' },
     { type: 'image_url', image_url: { url: '/files/input/sample.png' } },
     { type: 'video_url', video_url: { url: '/files/input/sample.mp4' } },
   ] }];
+  const tempDirs = t.mock.method(fs, 'mkdtempSync');
+  const extractions = () => tempDirs.mock.calls.filter(({ arguments: [prefix] }) => prefix.endsWith('t8-llm-video-frames-')).length;
   for (const runtime of ['codex-cli', 'doubao-cli']) {
-    const inspection = await post({ runtime, messages: multimedia });
-    assert.equal(inspection.status, 200, JSON.stringify(await inspection.json()));
+    const phases = [];
+    const notes = [];
+    const content = await requestAgentCliTurn(runtime, multimedia, AbortSignal.timeout(10000), undefined, (phase) => phases.push(phase), undefined, (chunk) => notes.push(chunk));
+    assert.deepEqual(JSON.parse(content).tools, [{ name: 'canvas_get', arguments: {} }]);
+    assert.deepEqual(phases, ['locating', 'preparing', 'waiting']);
+    assert.deepEqual(notes, runtime === 'doubao-cli' ? ['核对附件'] : []);
   }
+  assert.equal(extractions(), 1);
+  execFileSync(ffmpeg, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=64x64:r=12:d=1', '-c:v', 'mpeg4', video], { windowsHide: true });
+  await requestAgentCliTurn('codex-cli', multimedia, AbortSignal.timeout(10000));
+  assert.equal(extractions(), 2);
+  tempDirs.mock.restore();
   multimedia[1].content[0].text += ' 漏读一张';
   assert.equal((await post({ runtime: 'doubao-cli', messages: multimedia })).status, 502);
+  await assert.rejects(requestAgentCliTurn('doubao-cli', multimedia, AbortSignal.timeout(10000), undefined, () => {}), /未读取全部附件/);
+  const conversation = randomUUID();
+  const onlyImage = { role: 'user', content: [
+    { type: 'text', text: '更新节点 🎬 漏读一张' },
+    { type: 'image_url', image_url: { url: '/files/input/sample.png' } },
+  ] };
+  const plain = await post({ runtime: 'doubao-cli', messages, doubaoConversationId: conversation });
+  assert.equal(plain.status, 200);
+  const currentImage = [messages[0], onlyImage];
+  // Migrate from the native session and then retry in the same ACP session.
+  await assert.rejects(requestAgentCliTurn('doubao-cli', currentImage, AbortSignal.timeout(10000), conversation, () => {}, 1), /还有 1 张未读/);
+  await assert.rejects(requestAgentCliTurn('doubao-cli', currentImage, AbortSignal.timeout(10000), conversation, () => {}, 1), /还有 1 张未读/);
+  const followup = [...currentImage, { role: 'user', content: '更新节点 🎬 历史附件可选' }];
+  assert.deepEqual(JSON.parse(await requestAgentCliTurn('doubao-cli', followup, AbortSignal.timeout(10000), conversation, () => {}, 2)).tools,
+    [{ name: 'canvas_get', arguments: {} }]);
+  await rm(join(config.INPUT_DIR, 'sample.png'));
+  assert.deepEqual(JSON.parse(await requestAgentCliTurn('doubao-cli', followup, AbortSignal.timeout(10000), conversation, () => {}, 2)).tools,
+    [{ name: 'canvas_get', arguments: {} }]);
   const invalidMedia = [{ role: 'system', content: '画布工具' }, { role: 'user', content: [{ type: 'video_url', video_url: { url: 'https://example.test/video.mp4' } }] }];
   assert.equal((await post({ runtime: 'codex-cli', messages: invalidMedia })).status, 400);
 
@@ -704,11 +920,40 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
     const body = await response.json();
     assert.deepEqual(JSON.parse(body.data.content).tools, [{ name: 'canvas_get', arguments: {} }]);
   }
+  const longConversation = [
+    messages[0],
+    { role: 'user', content: '旧画布数据'.repeat(50_000) },
+    ...Array.from({ length: 64 }, (_, index) => ({ role: 'assistant', content: `历史消息 ${index}` })),
+    messages[1],
+    { role: 'user', content: '完整上下文测试' },
+  ];
+  for (const runtime of ['codex-cli', 'doubao-cli']) {
+    const result = await requestAgentCliTurn(runtime, longConversation, AbortSignal.timeout(10000), undefined, () => {}, 66);
+    assert.deepEqual(JSON.parse(result).tools, [{ name: 'canvas_get', arguments: {} }]);
+    const response = await post({ runtime, messages: [...messages, { role: 'user', content: '模拟平台长度拒绝' }] });
+    assert.equal(response.status, 413);
+    assert.match((await response.json()).error, /拒绝本次输入/);
+  }
   const codexFollowup = await post({
     runtime: 'codex-cli',
     messages: [...messages, { role: 'assistant', content: '上轮画布结论' }, { role: 'user', content: '追问上轮画布内容' }],
   });
   assert.equal(codexFollowup.status, 200, JSON.stringify(await codexFollowup.json()));
+  const controller = new AbortController();
+  const spawn = childProcess.spawn;
+  let cliClosed;
+  const trackCli = t.mock.method(childProcess, 'spawn', (...args) => {
+    const child = spawn(...args);
+    if (args[0] === process.execPath) cliClosed = once(child, 'close', { signal: AbortSignal.timeout(8000) });
+    return child;
+  });
+  await assert.rejects(requestAgentCliTurn('codex-cli', [...messages, { role: 'user', content: '取消等待测试' }],
+    AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), undefined, (phase) => {
+      if (phase === 'waiting') controller.abort();
+    }), { name: 'AbortError' });
+  assert.ok(cliClosed);
+  await cliClosed;
+  trackCli.mock.restore();
   assert.equal((await post({ runtime: 'invalid', messages })).status, 400);
   assert.equal((await post({ runtime: 'codex-cli', messages }, { origin: 'https://example.test' })).status, 403);
   assert.equal((await post({ runtime: 'codex-cli', messages }, { 'x-forwarded-for': '203.0.113.10' })).status, 403);
@@ -766,6 +1011,78 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
   assert.equal(await readFile(logoutFlag, 'utf8'), 'logout');
   assert.equal(JSON.parse(await readFile(oldSessionFile, 'utf8')).sessionId, oldSession);
   await withDoubaoImageSession(canvasId, undefined, (session) => assert.equal(session.sessionId, null));
+});
+
+test('Codex, Doubao and WorkBuddy stream reasoning separately from the reply', async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'canvas-cli-reasoning-'));
+  const cliPaths = {
+    'codex-cli': 'T8PC_CODEX_CLI_PATH',
+    'doubao-cli': 'T8PC_DOUBAO_CLI_PATH',
+    'workbuddy-cli': 'T8PC_WORKBUDDY_CLI_PATH',
+  };
+  const previous = Object.values(cliPaths).map((key) => [key, process.env[key]]);
+  const app = express();
+  app.use(express.json());
+  app.use('/api/mcp', router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await once(server, 'listening');
+  const nativeFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (url, init) => nativeFetch(`http://127.0.0.1:${server.address().port}${url}`, init));
+
+  function fixture(runtime) {
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const args = process.argv.slice(2);
+    const emit = (value) => console.log(JSON.stringify(value));
+    const final = '{"reply":"最终分镜","tools":[]}';
+    if (args.includes('--version')) return console.log('2.188.0 (WorkBuddy Code)');
+    assert.match(fs.readFileSync(0, 'utf8'), /读取剧本/);
+    if (runtime === 'codex-cli') {
+      assert.ok(args.includes('model_reasoning_summary="auto"') && args.includes('read-only'));
+      const note = { type: 'item.completed', item: { id: 'note-1', type: 'reasoning', text: '思考摘要' } };
+      emit(note);
+      emit(note);
+      emit({ type: 'item.completed', item: { type: 'agent_message', text: final } });
+      return;
+    }
+    assert.ok(args.includes('stream-json'));
+    const sessionId = '1234567890123456789';
+    if (runtime === 'workbuddy-cli') assert.ok(args.includes('--include-partial-messages') && args.includes('dontAsk'));
+    else assert.ok(args.includes('ask_always'));
+    if (args.includes('--resume')) assert.equal(args[args.indexOf('--resume') + 1], sessionId);
+    emit({ type: 'system', subtype: 'init', session_id: sessionId });
+    const thought = (thinking, other = {}) => emit({
+      type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking } }, ...other,
+    });
+    thought('其他会话', { session_id: 'foreign-session' });
+    thought('子任务', { parent_tool_use_id: 'child-1' });
+    thought('先读剧本');
+    thought('，再列分镜');
+    emit({ type: 'assistant', message: { id: 'message-1', content: [{ type: 'thinking', thinking: '先读剧本，再列分镜' }] } });
+    emit({ type: 'result', result: final });
+  }
+  for (const [runtime, key] of Object.entries(cliPaths)) {
+    const executable = join(sandbox, `${runtime}.cjs`);
+    await writeFile(executable, `(${fixture.toString()})(${JSON.stringify(runtime)});`);
+    process.env[key] = executable;
+    const conversation = runtime === 'doubao-cli' ? randomUUID() : undefined;
+    for (let round = 0; round < (conversation ? 2 : 1); round += 1) {
+      const reasoning = [];
+      const reply = await requestAgentCliTurn(runtime, [{ role: 'system', content: '画布工具' }, { role: 'user', content: '读取剧本' }], AbortSignal.timeout(5000),
+        conversation, undefined, undefined, (chunk) => reasoning.push(chunk));
+      assert.deepEqual(JSON.parse(reply), { reply: '最终分镜', tools: [] });
+      assert.equal(reasoning.join('').trim(), runtime === 'codex-cli' ? '思考摘要' : '先读剧本，再列分镜');
+    }
+  }
 });
 
 test('Doubao CLI resumes the exact conversation for a canvas Agent chat', async (t) => {
@@ -941,7 +1258,7 @@ test('Codex images stay local and import only the current generation thread', as
   process.env.T8PC_CODEX_CLI_PATH = fakeExecutable;
   config.OUTPUT_DIR = join(sandbox, 'output');
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '2mb' }));
   app.use('/mcp', router);
   const server = app.listen(0, '127.0.0.1');
   t.after(async () => {
@@ -963,16 +1280,44 @@ test('Codex images stay local and import only the current generation thread', as
     assert.deepEqual(args.slice(0, 10), ['--ask-for-approval', 'never', 'exec', '--ignore-user-config', '--sandbox', 'read-only', '--disable', 'shell_tool', '--enable', 'image_generation']);
     const input = fs.readFileSync(0, 'utf8');
     const { prompt, ...target } = JSON.parse(input.trim().split('\\n').at(-1));
+    if (prompt.startsWith('完整生图提示词')) {
+      assert.equal(prompt, '完整生图提示词' + 'a'.repeat(250_000));
+      console.log(JSON.stringify({type:'turn.failed',error:{message:'context_length_exceeded'}}));
+      process.exit(1);
+    }
     const targets = ${JSON.stringify(Object.fromEntries(sizingCases.map(({ request, target }) => [request.prompt, target])))};
+    const references = args.flatMap((arg, index) => arg === '--image' ? [args[index + 1]] : []);
+    const [reference] = references;
+    if (references.length) {
+      assert.ok(input.includes(JSON.stringify(references)));
+      assert.deepEqual(references.map(file => path.basename(file)), references.map((_, index) => 'reference-' + (index + 1) + '.png'));
+    } else {
+      assert.ok(input.includes('Omit both referenced_image_paths and num_last_images_to_include.'));
+    }
+    const scratchThread = '6e0f3748-8b72-4284-8109-ad7ef840489a';
+    if (prompt === '工作目录中的新图片') {
+      const output = path.join(process.cwd(), 'generated_images');
+      fs.mkdirSync(output);
+      fs.copyFileSync(reference, path.join(output, 'result.png'));
+      console.log(JSON.stringify({type:'thread.started', thread_id:scratchThread}));
+      process.exit(0);
+    }
+    if (!Object.hasOwn(targets, prompt)) {
+      console.log(JSON.stringify({type:'thread.started', thread_id:scratchThread}));
+      if (prompt === '内容拦截') console.log(JSON.stringify({type:'turn.failed', error:{message:'image_gen: content_policy_violation'}}));
+      if (prompt === '达到限额') console.log(JSON.stringify({type:'error', message:'image_gen: Usage limit exceeded'}));
+      if (prompt === '落盘失败') console.error('failed to save generated image: permission denied');
+      if (prompt === '只有文字回复') console.log(JSON.stringify({type:'item.completed', item:{type:'agent_message', text:'Here is a visual about a usage limit.'}}));
+      process.exit(0);
+    }
     assert.deepEqual(target, targets[prompt]);
     assert.ok(!args.some((arg) => arg.includes(prompt)));
-    const reference = args[args.indexOf('--image') + 1];
     assert.equal(path.dirname(reference), process.cwd());
     const thread = '9e1e6a54-5035-4aae-bcbe-e8cc8cb23931';
     const root = path.join(process.env.CODEX_HOME, 'generated_images');
     const output = path.join(root, thread);
     fs.mkdirSync(output, { recursive: true });
-    fs.writeFileSync(path.join(root, 'unrelated.png'), 'unrelated');
+    fs.copyFileSync(reference, path.join(root, 'unrelated.png'));
     fs.writeFileSync(path.join(output, 'corrupt.png'), 'corrupt');
     fs.copyFileSync(reference, path.join(output, 'valid.png'));
     console.log(JSON.stringify({type:'thread.started', thread_id:thread}));
@@ -984,15 +1329,32 @@ test('Codex images stay local and import only the current generation thread', as
     body: JSON.stringify({ ...request, images }),
   });
   assert.equal((await post([data], { origin: 'https://example.test' })).status, 403);
-  assert.equal((await post(Array(11).fill(data))).status, 400);
+  const excessReferences = await post(Array(7).fill(data));
+  assert.equal(excessReferences.status, 400);
+  assert.match((await excessReferences.json()).error, /最多支持 5 张参考图，当前有 7 张/);
   assert.equal((await post(['https://example.test/reference.png'])).status, 400);
-  for (const { request } of sizingCases) {
+  const longPrompt = await post([], {}, { prompt: '完整生图提示词' + 'a'.repeat(250_000) });
+  assert.equal(longPrompt.status, 413);
+  assert.match((await longPrompt.json()).error, /Codex CLI.*拒绝本次输入/);
+  for (const { request } of [...sizingCases, { request: { prompt: '工作目录中的新图片' } }]) {
     const result = await (await post([data], {}, request)).json();
     assert.equal(result.success, true, `${request.prompt}: ${result.error}`);
     const [url] = result.data.imageUrls;
     assert.match(url, /^\/files\/output\/codex_[a-f\d-]+\.png$/);
     const image = await sharp(await readFile(join(config.OUTPUT_DIR, url.split('/').at(-1)))).metadata();
     assert.deepEqual([image.width, image.height], [2, 3]);
+  }
+  assert.equal((await post(Array(5).fill(data))).status, 200);
+  assert.equal((await post([], {}, { prompt: '只有文字回复' })).status, 502);
+  for (const [prompt, status, expected] of [
+    ['内容拦截', 422, /内容安全检查/],
+    ['达到限额', 429, /达到用量限制/],
+    ['落盘失败', 502, /未能保存生成的图片/],
+    ['只有文字回复', 502, /没有返回可读取的图片/],
+  ]) {
+    const response = await post([data], {}, { prompt });
+    assert.equal(response.status, status);
+    assert.match((await response.json()).error, expected);
   }
 });
 
@@ -1006,7 +1368,7 @@ test('Doubao images use the signed-in CLI and only download verified CDN images'
   process.env.T8PC_DOUBAO_CLI_PATH = fakeExecutable;
   config.OUTPUT_DIR = join(sandbox, 'output');
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '2mb' }));
   app.use('/mcp', router);
   const server = app.listen(0, '127.0.0.1');
   t.after(async () => {
@@ -1053,6 +1415,10 @@ test('Doubao images use the signed-in CLI and only download verified CDN images'
           assert.ok(text.startsWith('/seedream-55 '));
           assert.ok(text.includes('model_version: "seedream_5.5"'));
           ({ files, prompt } = JSON.parse(text.split('\\n').at(-1)));
+          if (prompt.startsWith('完整生图提示词')) {
+            assert.equal(prompt, '完整生图提示词' + 'a'.repeat(250_000));
+            return emit({ id: request.id, error: { code: -32602, message: 'prompt exceeds model input length' } });
+          }
           tool = files.length ? 'image_edit' : 'image_gen';
           model = prompt.includes('错误版本') ? 'seedream_5.0' : 'seedream_5.5';
           assert.ok(text.includes(tool));
@@ -1118,6 +1484,9 @@ test('Doubao images use the signed-in CLI and only download verified CDN images'
   assert.deepEqual([image.width, image.height], [4, 3]);
 
   const skill = (prompt, refs = []) => post({ prompt, model: 'seedream-55', images: refs });
+  const longPrompt = await skill('完整生图提示词' + 'a'.repeat(250_000));
+  assert.equal(longPrompt.status, 413);
+  assert.match((await longPrompt.json()).error, /豆包 CLI.*拒绝本次输入/);
   assert.equal((await skill('画一张图')).status, 200);
   assert.equal((await skill('编辑两张参考图', images)).status, 200);
   const count = downloaded.length;

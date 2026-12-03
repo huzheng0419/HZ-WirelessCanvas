@@ -22,7 +22,7 @@ import { useShortcutStore } from '../../stores/shortcuts';
 import { useThemeStore } from '../../stores/theme';
 import { getTemplateMode, resolveThemeTemplate } from '../../theme/defaultTemplates';
 import { formatShortcutList, matchesAnyShortcut } from '../../utils/keyboardShortcuts';
-import { mapPromptBlankLineOffset, removePromptBlankLines, removePromptBlankLinesWithRanges } from '../../utils/promptText';
+import { mapPromptBlankLineOffset, mapPromptEditOffset, removePromptBlankLines, removePromptBlankLinesWithRanges } from '../../utils/promptText';
 import type { PromptTemplateKind } from '../../data/promptTemplateLibrary';
 import type { Material } from './useUpstreamMaterials';
 import {
@@ -31,6 +31,7 @@ import {
   imageMaterialName,
   insertMediaMention,
   isMentionableMaterial,
+  materialForSavedMention,
   materialKindNumber,
   materialMentionKey,
   mentionNumberFromToken,
@@ -168,7 +169,7 @@ function setCaretPlainOffset(root: HTMLElement, targetOffset: number) {
       const len = node.dataset.mentionToken.length;
       if (offset + len >= targetOffset) {
         targetNode = node.parentNode || root;
-        targetNodeOffset = Array.prototype.indexOf.call((targetNode as Node).childNodes, node) + 1;
+        targetNodeOffset = Array.prototype.indexOf.call((targetNode as Node).childNodes, node) + Number(targetOffset > offset);
         return;
       }
       offset += len;
@@ -178,7 +179,7 @@ function setCaretPlainOffset(root: HTMLElement, targetOffset: number) {
       const len = 1;
       if (offset + len >= targetOffset) {
         targetNode = node.parentNode || root;
-        targetNodeOffset = Array.prototype.indexOf.call((targetNode as Node).childNodes, node) + 1;
+        targetNodeOffset = Array.prototype.indexOf.call((targetNode as Node).childNodes, node) + Number(targetOffset > offset);
         return;
       }
       offset += len;
@@ -292,12 +293,10 @@ function readClipboardPlainText(dataTransfer: DataTransfer | null | undefined): 
 }
 
 function editorDomMatchesValue(
-  root: HTMLElement,
+  current: { text: string; mentions: MediaMention[] },
   value: string,
-  fallbackMentions: MediaMention[],
-  inlineMentions: Array<{ mention: MediaMention; material: Material; token: string }>,
+  inlineMentions: Array<{ mention: MediaMention; material: Material }>,
 ) {
-  const current = readRichEditor(root, fallbackMentions);
   if (current.text !== value) return false;
   if (current.mentions.length !== inlineMentions.length) return false;
   return inlineMentions.every((item, index) => {
@@ -415,7 +414,9 @@ const MentionPromptInput = ({
     const before = editorStateRef.current;
     if (before.text === nextText && JSON.stringify(before.mentions) === JSON.stringify(nextMentions)) return;
     const el = localRef.current;
-    const offset = caret ?? (el && document.activeElement === el ? getCaretPlainOffset(el) : before.text.length);
+    const offset = caret ?? (el && document.activeElement === el
+      ? mapPromptBlankLineOffset(readRichEditor(el, []).text, getCaretPlainOffset(el))
+      : before.text.length);
     editHistory.record({ ...before, caret: Math.min(offset, before.text.length) });
   };
 
@@ -471,27 +472,15 @@ const MentionPromptInput = ({
       .map((item) => item.material);
   }, [mentionableMaterials, queryState.contextText, queryState.query]);
 
-  const mentionMaterialMap = useMemo(() => {
-    const map = new Map<string, Material>();
-    for (const material of mentionableMaterials) {
-      map.set(materialMentionKey(material), material);
-    }
-    return map;
-  }, [mentionableMaterials]);
-
   const inlineMentions = useMemo(
     () =>
       mentions
         .filter((mention) => value.slice(mention.start, mention.end) === mention.token)
-        .map((mention) => {
-          const material = mentionMaterialMap.get(mention.materialKey);
-          if (!material) return null;
-          const token = tokenForMaterial(material, mentionableMaterials);
-          if (preservePromptTokens && token !== mention.token) return null;
-          return { mention, material, token };
-        })
-        .filter((item): item is { mention: MediaMention; material: Material; token: string } => !!item),
-    [mentions, value, mentionMaterialMap, mentionableMaterials, preservePromptTokens],
+        .flatMap((mention) => {
+          const material = materialForSavedMention(mention, mentionableMaterials);
+          return material ? [{ mention, material }] : [];
+        }),
+    [mentions, value, mentionableMaterials],
   );
 
   const unresolvedCount = useMemo(
@@ -661,10 +650,11 @@ const MentionPromptInput = ({
     if (composingRef.current) return;
     const focused = document.activeElement === el;
     const current = readRichEditor(el, mentions);
+    const normalized = sanitizeMentionPrompt(current.text, current.mentions);
     const pendingLocalValue = lastLocalInputValueRef.current;
     const propChanged = value !== lastAppliedValueRef.current;
     // Keep browser input while its previous prop is still being echoed. A new prop can be an Agent edit.
-    if (focused && !propChanged && pendingLocalValue !== null && current.text === pendingLocalValue && value !== pendingLocalValue) return;
+    if (focused && !propChanged && pendingLocalValue !== null && normalized.text === pendingLocalValue && value !== pendingLocalValue) return;
     const echoedLocalInput = pendingLocalValue !== null && value === pendingLocalValue;
     lastAppliedValueRef.current = value;
     lastLocalInputValueRef.current = null;
@@ -679,6 +669,7 @@ const MentionPromptInput = ({
     const mentionAtEnd = !!value && mentions.some((mention) => (
       mention.end === value.length && value.slice(mention.start, mention.end) === mention.token
     ));
+    if (mentionAtEnd && echoedLocalInput) trailingMentionPadRef.current = value;
     if (!expanded && mentionAtEnd && !echoedLocalInput && trailingMentionPadRef.current !== value) {
       trailingMentionPadRef.current = value;
       editorStateRef.current = { text: value + ' ', mentions };
@@ -686,21 +677,17 @@ const MentionPromptInput = ({
       return;
     }
     if (!mentionAtEnd) trailingMentionPadRef.current = null;
-    const mentionSpans = Array.from(el.querySelectorAll<HTMLElement>('[data-mention-id]'));
-    const willPatchMentionSpans = inlineMentions.some((item) => {
-      const span = mentionSpans.find((candidate) => candidate.dataset.mentionId === item.mention.id);
-      if (!span) return false;
-      const renderKey = `${item.mention.id}:${item.token}:${item.material.kind}:${item.material.url}`;
-      return span.dataset.mentionRenderedKey !== renderKey;
-    });
-    const shouldSyncDom = !editorDomMatchesValue(el, value, mentions, inlineMentions);
-    const keepCaret = focused && (shouldSyncDom || willPatchMentionSpans) ? getCaretPlainOffset(el) : null;
+    const keepTypedWhitespace = focused && pendingCaretRef.current === null && (!propChanged || echoedLocalInput);
+    const shouldSyncDom = !editorDomMatchesValue(keepTypedWhitespace ? normalized : current, value, inlineMentions);
+    const keepCaret = focused && shouldSyncDom
+      ? mapPromptEditOffset(normalized.text, value, mapPromptBlankLineOffset(current.text, getCaretPlainOffset(el)))
+      : null;
     if (shouldSyncDom) el.innerHTML = editorHtml;
     for (const item of inlineMentions) {
       const span = Array.from(el.querySelectorAll<HTMLElement>('[data-mention-id]'))
         .find((candidate) => candidate.dataset.mentionId === item.mention.id);
       if (!span) continue;
-      span.title = item.token;
+      span.title = item.mention.token;
       const canPreview = item.material.kind === 'image' || item.material.kind === 'audio';
       span.onmouseenter = canPreview ? () => showMentionPreview(item.material, span) : null;
       span.onmouseleave = canPreview ? scheduleHideMentionPreview : null;
@@ -724,7 +711,7 @@ const MentionPromptInput = ({
       // 角标必须是素材的稳定引用序号（@audio3 → 3），图像、视频、音频共用连续序号。
       const materialNumber = mentionNumberFromToken(item.mention.token)
         ?? materialKindNumber(item.material, mentionableMaterials);
-      const renderKey = `${item.mention.id}:${item.token}:${item.material.kind}:${item.material.url}`;
+      const renderKey = `${item.mention.id}:${item.mention.token}:${item.material.kind}:${item.material.url}`;
       if (span.dataset.mentionRenderedKey === renderKey) continue;
       const content = document.createElement('span');
       content.style.cssText = [
@@ -774,7 +761,7 @@ const MentionPromptInput = ({
       span.replaceChildren(content);
       span.dataset.mentionRenderedKey = renderKey;
     }
-    if (document.activeElement === el) {
+    if (document.activeElement === el && (shouldSyncDom || pendingCaretRef.current !== null)) {
       const caret = pendingCaretRef.current ?? keepCaret;
       pendingCaretRef.current = null;
       if (caret !== null) setCaretPlainOffset(el, caret);
@@ -919,7 +906,7 @@ const MentionPromptInput = ({
     recordEditorChange(sanitized.text, sanitized.mentions);
     editorStateRef.current = { text: sanitized.text, mentions: sanitized.mentions };
     lastLocalInputValueRef.current = sanitized.text;
-    pendingCaretRef.current = nextCaret;
+    pendingCaretRef.current = null;
     onChange(sanitized.text, sanitized.mentions);
     if (openFromCaret(sanitized.text, nextCaret, sanitized.mentions)) clearAutoLink();
     else scheduleAutoLink();
@@ -1186,7 +1173,8 @@ const MentionPromptInput = ({
             if (historyAction) {
               e.preventDefault();
               e.stopPropagation();
-              const caret = localRef.current ? getCaretPlainOffset(localRef.current) : 0;
+              const el = localRef.current;
+              const caret = el ? mapPromptBlankLineOffset(readRichEditor(el, []).text, getCaretPlainOffset(el)) : 0;
               const snapshot = editHistory.move(historyAction, { ...editorStateRef.current, caret });
               if (snapshot) {
                 clearAutoLink();
@@ -1227,10 +1215,9 @@ const MentionPromptInput = ({
               const el = localRef.current;
               if (el) {
                 const currentRaw = readRichEditor(el, editorStateRef.current.mentions);
-                const current = sanitizeMentionPrompt(currentRaw.text, currentRaw.mentions);
                 const result = removeMediaMentionAtCaret(
-                  current.text,
-                  current.mentions,
+                  currentRaw.text,
+                  currentRaw.mentions,
                   getCaretPlainOffset(el),
                   e.key,
                 );
@@ -1281,6 +1268,10 @@ const MentionPromptInput = ({
             }
           }}
           onBlur={() => {
+            if (composingRef.current) {
+              composingRef.current = false;
+              handleEditorInput();
+            }
             setIsFocused(false);
             clearAutoLink();
             setQueryState((s) => (s.open ? { ...s, open: false } : s));

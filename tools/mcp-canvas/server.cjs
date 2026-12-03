@@ -27,6 +27,7 @@ const tools = [
       properties: {
         canvasId: { type: 'string', description: '画布 ID。' },
         materialsOnly: { type: 'boolean', description: '只读取素材清单，返回图片、视频和音频的名称、节点ID、URL、资产ID和用途。可配合 nodeIds 缩小范围。' },
+        materialQuery: { type: 'string', description: 'materialsOnly=true 时按素材名称、节点标题、资产用途或编号搜索，例如 天禧。' },
         nodeIds: {
           type: 'array',
           items: { type: 'string' },
@@ -256,6 +257,29 @@ const tools = [
       },
       required: ['canvasId'],
       additionalProperties: false,
+    },
+  },
+  {
+    name: 'canvas_bind_materials',
+    description: '把指定素材连接至已有图像或视频节点，并原子更新提示词中的素材引用。按当前画布编号或节点 ID 定位，保留原有入线，只准备素材。可直接引用聊天素材键 chat-image1 等。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        canvasId: { type: 'string' },
+        targetNodeId: { type: 'string', description: '目标节点 ID 或画布编号，例如 #196。' },
+        sourceNodeIds: { type: 'array', items: { type: 'string' }, description: '素材节点 ID 或编号。每个节点的兼容素材都会被引用。' },
+        references: {
+          type: 'array', description: '精确选择单个素材或聊天引用。',
+          items: { type: 'object', properties: {
+            referenceKey: { type: 'string', description: '供提示词引用的稳定键，例如 character 或 chat-image1。' },
+            sourceNodeId: { type: 'string', description: '来源节点 ID 或编号。' },
+            kind: { type: 'string', enum: ['image', 'video', 'audio'] },
+            url: { type: 'string', description: '用于精确选中该节点中的某一项素材。' },
+          }, required: ['referenceKey'] },
+        },
+        promptTemplate: { type: 'string', description: '可选的新提示词。每处素材引用使用 {{ref:引用键}}。省略则保留现有提示词。' },
+      },
+      required: ['targetNodeId'],
     },
   },
   {
@@ -1435,6 +1459,96 @@ function nodeText(node) {
     .join('\n');
 }
 
+function resolveBindingNode(nodes, selector) {
+  const name = String(selector ?? '').trim();
+  const exact = nodes.find((node) => node.id === name);
+  if (exact) return exact;
+  const serial = /^(?:节点\s*|[#g]\s*)?(\d+)$/i.exec(name)?.[1];
+  const matches = serial ? nodes.filter((node) => Number(node.data?.nodeSerialId) === Number(serial)) : [];
+  if (matches.length === 1) return matches[0];
+  if (matches.length) throw new Error(`节点编号 ${name} 有歧义，请使用具体节点 ID`);
+  throw new Error(`找不到节点 ${name}`);
+}
+
+async function bindCanvasMaterials(args) {
+  const canvasId = requireString(args, 'canvasId');
+  const endpoint = `/canvas/${encodeURIComponent(canvasId)}`;
+  const canvas = canvasData(await requestApi(endpoint));
+  const nodes = canvas.nodes || [];
+  const target = resolveBindingNode(nodes, requireString(args, 'targetNodeId'));
+  const image = STRICT_IMAGE_TYPES.includes(target.type);
+  if (!image && !STRICT_VIDEO_TYPES.includes(target.type)) throw new Error('目标节点必须是支持素材引用的图像或视频节点');
+  if (['submitting', 'polling', 'running', 'loading', 'generating'].includes(target.data?.status)) {
+    throw new Error('目标节点正在生成，请等当前任务结束后再连接素材');
+  }
+  const requested = [
+    ...(Array.isArray(args.sourceNodeIds) ? args.sourceNodeIds.map((sourceNodeId, index) => ({ sourceNodeId, referenceKey: `source-${index + 1}` })) : []),
+    ...(Array.isArray(args.references) ? args.references : []),
+  ];
+  if (!requested.length || requested.length > 50) throw new Error('请指定 1 到 50 项素材');
+  if (args.promptTemplate !== undefined && (typeof args.promptTemplate !== 'string' || /@(image|video|audio)\d+/i.test(args.promptTemplate))) {
+    throw new Error('新提示词请使用 {{ref:引用键}} 指定素材');
+  }
+  const media = canvasMediaMaterials(canvas);
+  const keys = new Set();
+  const unresolved = new Map();
+  const refs = requested.map((reference) => {
+    const key = typeof reference?.referenceKey === 'string' ? reference.referenceKey.trim() : '';
+    if (!key || /[{}\s]/.test(key) || keys.has(key)) throw new Error('引用键必须唯一且不能包含空格或大括号');
+    keys.add(key);
+    const { sourceNodeId, kind, url, name } = reference;
+    if (kind && (!MEDIA_KIND_ORDER.includes(kind) || (image && kind !== 'image'))) throw new Error(`目标节点不支持 ${kind} 素材`);
+    if (url !== undefined && (typeof url !== 'string' || !url.trim())) throw new Error(`引用 ${key} 的素材地址无效`);
+    if (sourceNodeId) {
+      const node = resolveBindingNode(nodes, sourceNodeId);
+      if (node.id === target.id) throw new Error('不能把目标节点连接到自身');
+      if (!media.some((item) => item.sourceNodeId === node.id && (!kind || item.kind === kind))) {
+        throw new Error(`素材 ${key} 与节点 ${sourceNodeId} 的输出不匹配`);
+      }
+      return { nodeId: node.id, kind, url, referenceKey: key };
+    }
+    if (!kind || !url) throw new Error(`引用 ${key} 缺少素材节点或素材地址`);
+    const matches = media.filter((item) => item.kind === kind && item.url === url && item.sourceNodeId !== target.id);
+    const linked = new Set((canvas.edges || []).filter((edge) => edge.target === target.id).map((edge) => edge.source));
+    const existing = matches.find((item) => linked.has(item.sourceNodeId)) || matches[0];
+    if (existing) return { nodeId: existing.sourceNodeId, kind, url, referenceKey: key };
+    if (!/^\/files\/(input|output)\/[^/?#]+$/.test(url)) throw new Error(`请先将素材 ${key} 上传到当前画布`);
+    const identity = `${kind}:${url}`;
+    if (!unresolved.has(identity)) unresolved.set(identity, { kind, url, name });
+    return { kind, url, referenceKey: key };
+  });
+  if (unresolved.size) {
+    const items = [...unresolved.values()];
+    await addSingleAssetUploadNodes({ ...args, wait: true }, items, items);
+    for (const ref of refs) ref.nodeId ||= unresolved.get(`${ref.kind}:${ref.url}`)?.sourceNodeId;
+  }
+  const response = await enqueueCanvasCommands({ ...args, wait: true }, [{
+    action: 'bind_materials', nodeId: target.id, sources: refs, promptTemplate: args.promptTemplate,
+    ...(args.promptTemplate !== undefined && { expectedPrompt: String(target.data?.prompt ?? '') }),
+  }], 300000);
+  const result = commandResultArray(response)[0];
+  if (!result?.ok) throw new Error(result?.message || '素材绑定未确认，请查询原命令。');
+  const { canvasSave, prompt, promptMentions, materialOrder, assetReferencePlan, sourceNodeIds } = result.data || {};
+  if (canvasSave?.status !== 'saved' || canvasSave.canvasId !== canvasId || !Number.isSafeInteger(canvasSave.revision)) {
+    throw new Error('素材绑定保存未确认，请检查目标节点后再重试');
+  }
+  const saved = canvasData(await requestApi(`${endpoint}?minRevision=${canvasSave.revision}`));
+  const savedData = saved.nodes?.find((node) => node.id === target.id)?.data;
+  const linked = new Set((saved.edges || []).filter((edge) => edge.target === target.id).map((edge) => edge.source));
+  const mentionFields = ['token', 'start', 'end', 'kind', 'materialKey', 'url', 'sourceNodeId', 'sourceField', 'sourceIndex'];
+  if (!Number.isSafeInteger(saved.revision) || saved.revision < canvasSave.revision || !savedData || savedData.prompt !== prompt
+    || !Array.isArray(savedData.promptMentions) || savedData.promptMentions.length !== promptMentions.length
+    || promptMentions.some((mention, index) => mentionFields.some((field) => mention[field] !== savedData.promptMentions[index]?.[field]))
+    || JSON.stringify(savedData.materialOrder) !== JSON.stringify(materialOrder)
+    || JSON.stringify(savedData.assetReferencePlan) !== JSON.stringify(assetReferencePlan)
+    || !sourceNodeIds.every((id) => linked.has(id))) {
+    throw new Error('保存后读回的素材连线或引用发生变化，请核对目标节点');
+  }
+  return { targetNodeId: target.id, targetNodeSerialId: target.data?.nodeSerialId, sourceNodeIds, prompt, promptMentions,
+    canvasSave, verified: true, submissionStatus: 'pending',
+    audit: { occurrences: promptMentions.length, bound: promptMentions.length } };
+}
+
 function nodeOutputs(node) {
   const data = node?.data || {};
   const fields = [
@@ -1565,6 +1679,38 @@ function workflowValidation(canvas) {
   const edges = Array.isArray(canvas.edges) ? canvas.edges : [];
   const media = canvasMediaMaterials(canvas);
   const ids = new Set(nodes.map((node) => node.id));
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const upstreamMediaOf = (target, imagesOnly = false) => {
+    const bySource = new Map();
+    for (const edge of edges.filter((item) => item.target === target.id)) {
+      const handles = bySource.get(edge.source) || new Set();
+      handles.add(edge.sourceHandle || null);
+      bySource.set(edge.source, handles);
+    }
+    const excluded = new Set(Array.isArray(target.data?.excludedMaterialIds) ? target.data.excludedMaterialIds : []);
+    return media.filter((item) => {
+      const handles = bySource.get(item.sourceNodeId);
+      if (!handles || (imagesOnly && item.kind !== 'image')) return false;
+      const source = nodeById.get(item.sourceNodeId);
+      const sourceData = source?.data || {};
+      if (source?.type === 'image-v4') {
+        const primary = sourceData.imageUrl || media.find((entry) => entry.sourceNodeId === source.id && entry.kind === 'image')?.url;
+        if (item.kind !== 'image' || item.url !== primary) return false;
+      }
+      const framePorts = Object.hasOwn(sourceData, 'firstFrameUrl') && Object.hasOwn(sourceData, 'lastFrameUrl');
+      if (framePorts && !['firstFrameUrl', 'lastFrameUrl'].includes(item.sourceField)) return false;
+      const port = { firstFrameUrl: 'first', lastFrameUrl: 'last', audioUrl: 'audio-0', audioUrl_1: 'audio-1' }[item.sourceField];
+      const pairedAudio = Object.hasOwn(sourceData, 'audioUrl') && Object.hasOwn(sourceData, 'audioUrl_1');
+      if (port && (framePorts || pairedAudio)) {
+        const opposite = { first: 'last', last: 'first', 'audio-0': 'audio-1', 'audio-1': 'audio-0' }[port];
+        if (!handles.has(port) && !(handles.has(null) && !handles.has(opposite))) return false;
+      }
+      const slotId = source?.type === 'material-set'
+        ? `${item.sourceNodeId}::material-set:${item.sourceNodeId}:${item.kind}:${item.sourceIndex}`
+        : `${item.sourceNodeId}::${item.kind}:${item.url}`;
+      return !excluded.has(slotId);
+    });
+  };
   const errors = [];
   const warnings = [];
   edges.forEach((edge) => {
@@ -1581,8 +1727,7 @@ function workflowValidation(canvas) {
       warnings.push(`视频节点 ${node.id} 没有上游图片；如果本次任务只使用视频/音频参考，可忽略此项`);
     }
     if (videoTypes.has(node.type)) {
-      const sourceIds = new Set(edges.filter((edge) => edge.target === node.id).map((edge) => edge.source));
-      const upstreamMedia = media.filter((item) => sourceIds.has(item.sourceNodeId));
+      const upstreamMedia = upstreamMediaOf(node);
       const mentions = Array.isArray(data.promptMentions) ? data.promptMentions : [];
       const mentioned = new Set(mentions.map((item) => `${item.kind}\u0000${item.url}`));
       const actual = new Set(upstreamMedia.map((item) => `${item.kind}\u0000${item.url}`));
@@ -1599,15 +1744,6 @@ function workflowValidation(canvas) {
         else warnings.push(message);
       }
       if (data.strictReferences) {
-        for (const sourceId of sourceIds) {
-          const sourceMedia = Array.from(new Map(
-            media.filter((item) => item.sourceNodeId === sourceId)
-              .map((item) => [`${item.kind}\u0000${item.url}`, item]),
-          ).values());
-          if (sourceMedia.length !== 1) {
-            errors.push(`严格引用视频节点 ${node.id} 的上游节点 ${sourceId} 含有多余媒体`);
-          }
-        }
         const prompt = String(data.prompt || '');
         const promptTokens = new Set([...prompt.matchAll(/@(image|video|audio)(\d+)/g)].map((match) => match[0]));
         const mentionTokens = new Set(mentions.map((item) => String(item.token || '')));
@@ -1620,8 +1756,7 @@ function workflowValidation(canvas) {
       }
     }
     if (imageTypes.has(node.type) && data.strictReferences) {
-      const sourceIds = new Set(edges.filter((edge) => edge.target === node.id).map((edge) => edge.source));
-      const upstreamMedia = media.filter((item) => sourceIds.has(item.sourceNodeId));
+      const upstreamMedia = upstreamMediaOf(node, true);
       const mentions = Array.isArray(data.promptMentions) ? data.promptMentions : [];
       const mentioned = new Set(mentions.map((item) => `${item.kind}\u0000${item.url}`));
       const actual = new Set(upstreamMedia.map((item) => `${item.kind}\u0000${item.url}`));
@@ -1632,15 +1767,6 @@ function workflowValidation(canvas) {
       }
       if (dangling.length) {
         errors.push(`严格引用图像节点 ${node.id} 的promptMentions引用了不存在的上游素材：${dangling.join(', ')}`);
-      }
-      for (const sourceId of sourceIds) {
-        const sourceMedia = Array.from(new Map(
-          media.filter((item) => item.sourceNodeId === sourceId)
-            .map((item) => [`${item.kind}\u0000${item.url}`, item]),
-        ).values());
-        if (sourceMedia.length !== 1) {
-          errors.push(`严格引用图像节点 ${node.id} 的上游节点 ${sourceId} 含有多余媒体`);
-        }
       }
       const prompt = String(data.prompt || '');
       const promptTokens = new Set([...prompt.matchAll(/@(image|video|audio)(\d+)/g)].map((match) => match[0]));
@@ -1765,7 +1891,11 @@ async function callTool(name, rawArgs) {
       if (args.materialsOnly === true) {
         const canvas = canvasData(result);
         const nodes = wanted ? (canvas.nodes || []).filter((node) => wanted.includes(node.id)) : canvas.nodes;
-        return { success: true, data: { canvasId: args.canvasId, materials: canvasMediaMaterials({ nodes }) } };
+        const query = typeof args.materialQuery === 'string' ? args.materialQuery.trim().toLowerCase() : '';
+        const materials = canvasMediaMaterials({ nodes }).filter((item) => !query || [
+          item.name, item.nodeLabel, item.assetId, item.assetRole, item.nodeSerialId, `#${item.nodeSerialId}`,
+        ].some((value) => String(value ?? '').toLowerCase().includes(query)));
+        return { success: true, data: { canvasId: args.canvasId, materials } };
       }
       const includeEdges = args.includeEdges !== false;
       if (!wanted && includeEdges) return result;
@@ -1901,7 +2031,7 @@ async function callTool(name, rawArgs) {
     case 'canvas_find_nodes': {
       const canvas = canvasData(await requestApi(`/canvas/${encodeURIComponent(requireString(args, 'canvasId'))}`));
       const query = String(args.query || '').trim().toLowerCase();
-      const serialQuery = query.match(/^(?:g|#)\s*(\d+)$/)?.[1];
+      const serialQuery = query.match(/^(?:g|#|节点)?\s*(\d+)$/)?.[1];
       const type = String(args.type || '').trim().toLowerCase();
       const limit = Math.max(1, Math.min(Number(args.limit) || 50, 200));
       const nodes = (Array.isArray(canvas.nodes) ? canvas.nodes : [])
@@ -1919,10 +2049,13 @@ async function callTool(name, rawArgs) {
           label: node.data?.label || node.type || '',
           status: node.data?.status || 'idle',
           taskId: node.data?.taskId || null,
+          nodeSerialId: node.data?.nodeSerialId,
           text: nodeText(node).slice(0, 500),
         }));
       return { nodes, count: nodes.length };
     }
+    case 'canvas_bind_materials':
+      return bindCanvasMaterials(args);
     case 'canvas_set_mentions': {
       const canvasId = requireString(args, 'canvasId');
       const nodeId = requireString(args, 'nodeId');
@@ -2111,7 +2244,7 @@ async function handleMessage(message) {
 const AGENT_TOOL_NAMES = new Set([
   'canvas_get', 'canvas_execute_commands', 'canvas_command_status', 'canvas_run_all', 'canvas_run_node',
   'canvas_cancel_run', 'canvas_import_media', 'canvas_prepare_video', 'canvas_find_nodes',
-  'canvas_set_mentions', 'canvas_wait_task', 'canvas_get_outputs',
+  'canvas_bind_materials', 'canvas_set_mentions', 'canvas_wait_task', 'canvas_get_outputs',
   'canvas_validate_workflow', 'canvas_prepare_image', 'canvas_apply_template', 'canvas_tidy_layout',
   'provider_list',
 ]);
@@ -2132,6 +2265,7 @@ function prepareAgentToolCall(name, rawArgs, canvasId, approved = false) {
   const risks = new Set();
   if (['canvas_run_all', 'canvas_run_node'].includes(name)) risks.add('运行节点，可能调用付费生成 API');
   if (name === 'canvas_set_mentions') risks.add('覆盖节点提示词与素材引用');
+  if (name === 'canvas_bind_materials') risks.add('更新目标节点的素材连线与提示词引用');
   if (name === 'canvas_import_media') risks.add('导入素材并写入本地文件');
   if (['canvas_prepare_video', 'canvas_prepare_image'].includes(name)) {
     args.autoRun = false;

@@ -5,6 +5,13 @@
 import type { AdvancedProviderConfig } from '../types/canvas';
 import { CODEX_IMAGE_PROVIDER_ID, DOUBAO_IMAGE_PROVIDER_ID } from '../utils/advancedProviders.ts';
 
+const MAX_CODEX_IMAGE_REFERENCES = 5;
+
+export function codexImageReferenceLimitError(count: number): string | null {
+  if (count <= MAX_CODEX_IMAGE_REFERENCES) return null;
+  return `Codex CLI 单次最多支持 ${MAX_CODEX_IMAGE_REFERENCES} 张参考图，当前有 ${count} 张。请减少参考图或切换生图来源。`;
+}
+
 async function readJsonResponse(r: Response, context?: { label: string; missingRouteMessage?: string }): Promise<any> {
   const text = await r.text();
   if (!text.trim()) throw new Error(context ? `${context.label}没有返回数据（HTTP ${r.status}）。` : `HTTP ${r.status}: empty response`);
@@ -104,6 +111,8 @@ export interface GenerateExternalImageResult {
 
 export async function generateExternalImage(req: GenerateExternalImageRequest, canvasId?: string | null): Promise<GenerateExternalImageResult> {
   const cli = req.providerId === CODEX_IMAGE_PROVIDER_ID ? 'codex' : req.providerId === DOUBAO_IMAGE_PROVIDER_ID ? 'doubao' : '';
+  const referenceError = cli === 'codex' ? codexImageReferenceLimitError(req.images?.length ?? 0) : null;
+  if (referenceError) throw new Error(referenceError);
   const label = cli ? `${cli === 'codex' ? 'Codex' : '豆包'} CLI 生图接口` : '生图接口';
   const missingRouteMessage = cli ? `当前画布后端缺少${label}。请重启画布服务，再重新生成。` : undefined;
   const endpoint = cli ? `/api/mcp/agent/cli/${cli}/image` : '/api/proxy/external/image';

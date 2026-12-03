@@ -4,6 +4,7 @@ import {
   getAtQuery,
   getUnresolvedMentionCount,
   insertMediaMention,
+  materialForSavedMention,
   removeMediaMentionAtCaret,
   rebindMediaMentions,
   resolveMediaMentions,
@@ -97,6 +98,28 @@ test('saved mentions fall back to their stored url when the current candidate li
 
   assert.equal(getUnresolvedMentionCount(mentions, [image('new', '/files/new.png')]), 0);
   assert.equal(resolveMediaMentions('see @image2', mentions, [image('new', '/files/new.png')]), 'see @image2');
+});
+
+test('saved audio uses the original source slot even when its number and URL change', () => {
+  const original: Material = {
+    id: 'voice',
+    kind: 'audio',
+    url: '/files/voice-old.mp3',
+    sourceNodeId: 'voice-node',
+    sourceField: 'audioUrl',
+    sourceIndex: 0,
+    origin: 'upstream',
+  };
+  const first = image('cover', '/files/cover.png');
+  const saved = insertMediaMention('配音@', [], original, [first, original], 2, 3);
+  const mention: MediaMention = JSON.parse(JSON.stringify(saved.mentions[0]));
+  const otherVoice = { ...original, id: 'other-voice', sourceNodeId: 'other-node' };
+  const replacement = { ...original, url: '/files/voice-new.mp3' };
+
+  assert.equal(mention.token, '@audio2');
+  assert.equal(saved.text.slice(mention.start, mention.end), mention.token);
+  assert.equal(materialForSavedMention(mention, [first, otherVoice, replacement]), replacement);
+  assert.equal(materialForSavedMention(mention, [first])?.url, original.url);
 });
 
 test('mentions rebind to a replaced upstream material with the same source slot', () => {

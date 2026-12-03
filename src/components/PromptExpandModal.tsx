@@ -100,6 +100,7 @@ export default function PromptExpandModal({
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const draftValueRef = useRef(value);
   const [compositionText, setCompositionText] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState<string | null>(null);
   const [toolMessage, setToolMessage] = useState('');
   const [fontSize, setFontSize] = useState(readPromptExpandFontSize);
   const editHistory = usePromptEditHistory<PromptTextSnapshot>();
@@ -107,8 +108,8 @@ export default function PromptExpandModal({
     const input = textareaRef.current;
     return {
       text,
-      start: Math.min(input?.selectionStart ?? text.length, text.length),
-      end: Math.min(input?.selectionEnd ?? text.length, text.length),
+      start: input ? Math.min(mapPromptBlankLineOffset(input.value, input.selectionStart), text.length) : text.length,
+      end: input ? Math.min(mapPromptBlankLineOffset(input.value, input.selectionEnd), text.length) : text.length,
     };
   };
 
@@ -120,20 +121,16 @@ export default function PromptExpandModal({
     textarea.setSelectionRange(pending.start, pending.end);
   }, [value]);
 
-  const handleValueChange = useCallback((nextValue: string, selection?: { start: number; end: number }) => {
+  const handleValueChange = useCallback((nextValue: string, keepDraft = false) => {
     const sanitizedValue = removePromptBlankLines(nextValue);
-    if (selection) {
-      pendingSelectionRef.current = {
-        start: mapPromptBlankLineOffset(nextValue, selection.start),
-        end: mapPromptBlankLineOffset(nextValue, selection.end),
-      };
-    }
+    setEditingText(keepDraft ? nextValue : null);
     if (draftValueRef.current !== sanitizedValue) editHistory.record(readSnapshot(draftValueRef.current));
     draftValueRef.current = sanitizedValue;
     onValueChange(sanitizedValue);
   }, [editHistory, onValueChange]);
 
   useLayoutEffect(() => {
+    if (value !== draftValueRef.current) setEditingText(null);
     draftValueRef.current = value;
   }, [value]);
 
@@ -146,6 +143,7 @@ export default function PromptExpandModal({
       editHistory.clear();
       pendingSelectionRef.current = null;
       setCompositionText(null);
+      setEditingText(null);
     }
   }, [editHistory, open]);
 
@@ -258,6 +256,7 @@ export default function PromptExpandModal({
             textareaRef.current?.focus();
             pendingSelectionRef.current = snapshot;
             draftValueRef.current = snapshot.text;
+            setEditingText(null);
             onValueChange(snapshot.text);
           }
         }}
@@ -358,12 +357,11 @@ export default function PromptExpandModal({
                 ref={textareaRef}
                 readOnly={readOnly}
                 wrap="soft"
-                value={compositionText ?? value}
+                value={compositionText ?? editingText ?? value}
                 onCompositionStart={(event) => setCompositionText(event.currentTarget.value)}
                 onCompositionEnd={(event) => {
                   setCompositionText(null);
-                  const input = event.currentTarget;
-                  handleValueChange(input.value, { start: input.selectionStart, end: input.selectionEnd });
+                  handleValueChange(event.currentTarget.value, true);
                 }}
                 onChange={(event) => {
                   const input = event.currentTarget;
@@ -371,7 +369,15 @@ export default function PromptExpandModal({
                     setCompositionText(input.value);
                     return;
                   }
-                  handleValueChange(input.value, { start: input.selectionStart, end: input.selectionEnd });
+                  handleValueChange(input.value, true);
+                }}
+                onBlur={(event) => {
+                  if (compositionText !== null) {
+                    setCompositionText(null);
+                    handleValueChange(event.currentTarget.value);
+                  } else {
+                    setEditingText(null);
+                  }
                 }}
                 onWheel={handleTextareaWheel}
                 placeholder={placeholder}

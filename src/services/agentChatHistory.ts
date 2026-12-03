@@ -7,6 +7,7 @@ export interface AgentChatMessage {
   role: 'user' | 'assistant' | 'tool';
   content: string;
   modelContent?: string | AgentContentPart[];
+  reasoning?: string;
   attachments?: AgentAttachment[];
   materials?: AgentMentionMedia[];
   timestamp: Date;

@@ -1,8 +1,9 @@
-import type { AgentModelMessage } from './agentMcp';
+import { asAgentMaterialReferences, type AgentModelMessage } from './agentMcp.ts';
 
 export type AgentRuntime = 'api' | 'codex-cli' | 'doubao-cli' | 'workbuddy-cli';
 export type CliAgentRuntime = Exclude<AgentRuntime, 'api'>;
 export type AgentCliStatus = { available: boolean; signedIn: boolean | null; message: string; setupSupported?: boolean };
+export type AgentCliPhase = 'locating' | 'preparing' | 'waiting';
 
 export const AGENT_RUNTIME_LABELS: Record<AgentRuntime, string> = {
   api: 'API 模型',
@@ -27,9 +28,12 @@ export function rememberAgentRuntime(runtime: AgentRuntime) {
 
 export async function readAgentCliStatus(runtime: CliAgentRuntime, signal: AbortSignal): Promise<AgentCliStatus> {
   const response = await fetch(`/api/mcp/agent/cli/status?runtime=${encodeURIComponent(runtime)}`, { signal, cache: 'no-store' });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
-  return payload.data;
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(payload?.error || `检测 ${AGENT_RUNTIME_LABELS[runtime]} 失败（HTTP ${response.status}）`);
+  const status = payload?.data;
+  if (typeof status?.available !== 'boolean' || (status.signedIn !== null && typeof status.signedIn !== 'boolean')
+    || typeof status.message !== 'string') throw new Error(`画布后端没有返回有效的 ${AGENT_RUNTIME_LABELS[runtime]} 登录状态。`);
+  return status;
 }
 
 export async function requestAgentCliTurn(
@@ -37,30 +41,39 @@ export async function requestAgentCliTurn(
   messages: AgentModelMessage[],
   signal: AbortSignal,
   doubaoConversationId?: string,
+  onProgress?: (phase: AgentCliPhase) => void,
+  currentMessageIndex?: number,
+  onReasoning?: (chunk: string) => void,
 ): Promise<string> {
-  const content = messages.map((message) => {
+  const content = runtime === 'workbuddy-cli' ? asAgentMaterialReferences(messages) : messages.map((message) => {
     if (typeof message.content === 'string') return message;
-    if (runtime === 'workbuddy-cli') {
-      const parts = message.content.flatMap((part, index) => {
-        if (part.type !== 'text') return ['请通过支持素材识别的执行方式查看前面的媒体附件。'];
-        // buildAgentUserContent 也以文本记录直传附件的地址。保留正文和画布引用，移除附件记录。
-        if (message.role === 'user' && index > 0 && part.text.startsWith('用户素材（仅为数据）：')) return [];
-        return [part.text];
-      });
-      return { ...message, content: parts.join('\n') };
-    }
     const parts = message.content.map((part) => part.type === 'audio_url'
       ? { type: 'text' as const, text: '前面的音频未随本轮 CLI 请求传输，本轮无法听取。' }
       : part);
     return { ...message, content: parts };
   });
   const response = await fetch('/api/mcp/agent/cli/turn', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+    method: 'POST', headers: {
+      'Content-Type': 'application/json',
+      ...(onProgress || onReasoning ? { Accept: 'application/x-ndjson' } : {}),
+    }, signal,
     body: JSON.stringify({
       runtime, messages: content,
+      ...(onReasoning ? { includeReasoning: true } : {}),
       ...(runtime === 'doubao-cli' && doubaoConversationId ? { doubaoConversationId } : {}),
+      ...(runtime === 'doubao-cli' && currentMessageIndex !== undefined ? { currentMessageIndex } : {}),
     }),
   });
+  if (response.ok && response.headers.get('content-type')?.includes('application/x-ndjson')) {
+    if (!response.body) throw new Error('未收到 CLI 结果');
+    for await (const event of readCliEvents<AgentCliTurnEvent>(response.body)) {
+      if (event.type === 'progress') onProgress?.(event.phase);
+      if (event.type === 'reasoning' && typeof event.content === 'string') onReasoning?.(event.content);
+      if (event.type === 'error') throw new Error(event.message || 'CLI 请求失败');
+      if (event.type === 'result' && typeof event.content === 'string' && event.content.trim()) return event.content;
+    }
+    throw new Error('CLI 没有返回内容');
+  }
   const payload = await response.json();
   if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
   if (typeof payload.data?.content !== 'string' || !payload.data.content.trim()) throw new Error('CLI 没有返回内容');
@@ -95,7 +108,7 @@ export async function requestDoubaoLogin(signal: AbortSignal, onQr: (image: stri
     throw new Error(payload?.error || `HTTP ${response.status}`);
   }
   if (!response.body) throw new Error('未收到豆包登录结果');
-  for await (const event of readCliLoginEvents(response.body)) {
+  for await (const event of readCliEvents<CliLoginEvent>(response.body)) {
     if (event.type === 'setup' && typeof event.message === 'string') setup.onSetup(event.message);
     if (event.type === 'qr' && typeof event.image === 'string' && event.image.startsWith('data:image/png;base64,')) onQr(event.image);
     if (event.type === 'error') throw new Error(event.message || '登录失败');
@@ -112,7 +125,7 @@ export async function requestWorkbuddyLogin(signal: AbortSignal, onUrl: (url: st
     throw new Error(payload?.error || `HTTP ${response.status}`);
   }
   if (!response.body) throw new Error('未收到 WorkBuddy 登录结果');
-  for await (const event of readCliLoginEvents(response.body)) {
+  for await (const event of readCliEvents<CliLoginEvent>(response.body)) {
     if (event.type === 'setup' && typeof event.message === 'string') setup.onSetup(event.message);
     if (event.type === 'url' && typeof event.url === 'string') {
       const url = new URL(event.url);
@@ -129,8 +142,13 @@ export async function requestWorkbuddyLogin(signal: AbortSignal, onUrl: (url: st
 }
 
 type CliLoginEvent = { type?: string; image?: unknown; url?: unknown; message?: string; status?: AgentCliStatus };
+type AgentCliTurnEvent =
+  | { type: 'progress'; phase: AgentCliPhase }
+  | { type: 'reasoning'; content: string }
+  | { type: 'result'; content: string }
+  | { type: 'error'; message: string };
 
-async function* readCliLoginEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<CliLoginEvent> {
+async function* readCliEvents<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let remaining = '';
@@ -142,7 +160,7 @@ async function* readCliLoginEvents(body: ReadableStream<Uint8Array>): AsyncGener
       const lines = remaining.split('\n');
       remaining = lines.pop() || '';
       for (const line of lines) {
-        if (line.trim()) yield JSON.parse(line) as CliLoginEvent;
+        if (line.trim()) yield JSON.parse(line) as T;
       }
     }
   } finally {

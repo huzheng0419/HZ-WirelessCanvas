@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { useNodeConnections, useNodesData } from '@xyflow/react';
-import { collectMaterialSetBucketsFromData, valueOfMaterialSetItem } from '../../utils/materialSet';
-import { normalizeRhNodeId } from '../../utils/rhTextBinding';
-import { dedupeImageResultUrls } from '../../utils/imageResultDedupe';
-import { fileNameFromUrl } from '../../utils/mediaCollection';
+import { collectMaterialSetBucketsFromData, valueOfMaterialSetItem } from '../../utils/materialSet.ts';
+import { normalizeRhNodeId } from '../../utils/rhTextBinding.ts';
+import { dedupeImageResultUrls } from '../../utils/imageResultDedupe.ts';
+import { fileNameFromUrl } from '../../utils/mediaCollection.ts';
 
 /**
  * useUpstreamMaterials - 通用「上游素材聚合」hook
@@ -68,21 +68,23 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
     [conns]
   );
   const upstreamNodes = useNodesData(upstreamIds);
+  return useMemo(() => collectUpstreamMaterials(upstreamNodes, conns), [upstreamNodes, conns]);
+}
 
+export function collectUpstreamMaterials(
+  upstreamNodes: readonly { id: string; type?: string; data: Record<string, unknown> }[],
+  conns: readonly { source: string; sourceHandle?: string | null }[],
+): UpstreamMaterials {
   // v1.2.8.3: 收集每个上游 source 上被连接的 sourceHandle 集合, 供 FramePair 等多端口节点按 handle 区分输出
   // - sourceHandle === 'first' / 'last' (FramePair) → 只取对应帧
   // - sourceHandle === null/undefined / 默认 → 兼容全部 (保持原行为)
-  const handleMap = useMemo(() => {
-    const m = new Map<string, Set<string | null>>();
+    const handleMap = new Map<string, Set<string | null>>();
     for (const c of conns) {
-      let set = m.get(c.source);
-      if (!set) { set = new Set<string | null>(); m.set(c.source, set); }
-      set.add((c as any).sourceHandle ?? null);
+      let set = handleMap.get(c.source);
+      if (!set) { set = new Set<string | null>(); handleMap.set(c.source, set); }
+      set.add(c.sourceHandle ?? null);
     }
-    return m;
-  }, [conns]);
 
-  return useMemo<UpstreamMaterials>(() => {
     const texts: Material[] = [];
     const images: Material[] = [];
     const videos: Material[] = [];
@@ -330,5 +332,4 @@ export function useUpstreamMaterials(nodeId: string): UpstreamMaterials {
     }
 
     return { texts, images: fixedImages, videos, audios };
-  }, [upstreamNodes, handleMap]);
 }

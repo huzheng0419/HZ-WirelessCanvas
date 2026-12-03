@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createPortal, flushSync } from 'react-dom';
 import AgentPanel, { type AgentCanvasCommand, type AgentCanvasCommandResult, type AgentCanvasMaterialOption, type AgentCanvasSnapshot } from './AgentPanel';
 import { confirmCanvasCommandSave, isCanvasWriteAction } from '../services/agentMcp';
+import { planCanvasMaterialBinding } from '../services/canvasMaterialBinding';
 import { DOUBAO_SEEDREAM_55_IMAGE_SOURCE, SEEDREAM_55_IMAGE_SOURCE } from '../utils/advancedProviders';
 import { CanvasHttpError, deliverMcpCommandResult, postMcpCommandState } from '../services/canvasTransport';
 import { selectedCanvasNodeIds } from '../utils/canvasSelection';
@@ -1856,7 +1857,7 @@ interface CanvasInnerProps {
 }
 
 type CanvasDraft = CanvasMergeGraph & { viewport: CanvasViewport };
-type CanvasMergeNotice = { revision: number; conflicts: CanvasMergeConflict[] };
+type CanvasMergeNotice = { revision: number; conflicts: CanvasMergeConflict[]; saveError?: string };
 type CanvasMergeResolution = { revision: number; side: CanvasMergeSide };
 
 function canvasTaskIds(nodes: Node[]): Map<string, string> {
@@ -2481,7 +2482,20 @@ const altDragCloneRef = useRef<{
       throw new api.CanvasSaveConflictError('画布合并未完成');
     });
     savingByCanvasRef.current.set(canvasId, saving);
-    return saving.finally(() => {
+    return saving.catch((error) => {
+      if (!(error instanceof api.CanvasSaveConflictError)) {
+        const revision = canvasRevisionsRef.current.get(canvasId);
+        if (revision !== undefined && pendingSaveByCanvasRef.current.has(canvasId)) {
+          const saveError = error instanceof Error ? error.message : String(error);
+          setCanvasMergeNotices((notices) => {
+            const existing = notices.get(canvasId);
+            if (existing?.saveError === saveError) return notices;
+            return new Map(notices).set(canvasId, { ...existing, revision: existing?.revision ?? revision, conflicts: existing?.conflicts ?? [], saveError });
+          });
+        }
+      }
+      throw error;
+    }).finally(() => {
       if (savingByCanvasRef.current.get(canvasId) === saving) savingByCanvasRef.current.delete(canvasId);
     });
   }, [captureCanvasDraft, applyReconciledCanvas]);
@@ -3036,6 +3050,30 @@ const altDragCloneRef = useRef<{
                 { duration: 420 },
               );
               results.push({ ok: true, action: command.action, message: '已更新视口' });
+              break;
+            }
+            case 'bind_materials': {
+              const target = nodesRef.current.find((node) => node.id === command.nodeId);
+              if (!target) throw new Error('指定的目标节点已不存在');
+              if (command.expectedPrompt !== undefined && String(target.data.prompt ?? '') !== command.expectedPrompt) {
+                throw new Error('目标提示词已被修改，请读取最新内容后再绑定素材');
+              }
+              const { patch, nextEdges } = planCanvasMaterialBinding(
+                target, nodesRef.current, edgesRef.current, command.sources, command.promptTemplate,
+              );
+              validateIncomingEdges(nextEdges, target.id);
+              const batch = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+              const attached = nextEdges.map((edge, index) => ({ ...edge, id: `mcp-binding-${batch}-${index}`, target: target.id, type: 'default' }));
+              flushSync(() => {
+                setNodes((previous) => previous.map((node) => node.id === target.id ? { ...node, data: { ...node.data, ...patch } } : node));
+                if (attached.length) setEdges((previous) => [...previous, ...attached]);
+              });
+              results.push({
+                ok: true, action: command.action, message: '已连接指定素材并写入引用',
+                data: { nodeId: target.id, sourceNodeIds: [...new Set(command.sources.map((item) => item.nodeId))],
+                  prompt: patch.prompt, promptMentions: patch.promptMentions, assetReferencePlan: patch.assetReferencePlan,
+                  materialOrder: patch.materialOrder },
+              });
               break;
             }
             case 'update_node_data': {
@@ -7209,7 +7247,8 @@ const altDragCloneRef = useRef<{
         >
           <p>{activeMergeNotice.conflicts.length
             ? '双方修改了同一处。选择冲突处保留哪一版，其余修改会一并合并。'
-            : '画布正在被多处更新，本页修改已保留。'}</p>
+            : activeMergeNotice.saveError ? '画布保存失败，修改已保留在本页。' : '画布正在被多处更新，本页修改已保留。'}</p>
+          {activeMergeNotice.saveError && <p className="mt-1 break-words text-xs">{activeMergeNotice.saveError}</p>}
           {activeMergeNotice.conflicts.length > 0 && (
             <ul className="mt-1 space-y-0.5 text-xs">
               {activeMergeNotice.conflicts.slice(0, 4).map(({ entity, id, field }) => (
@@ -7231,7 +7270,7 @@ const altDragCloneRef = useRef<{
                   });
                 }}
               >
-                {side === 'local' ? '冲突处保留本页' : side === 'remote' ? '冲突处保留已保存版' : '重新合并保存'}
+                {side === 'local' ? '冲突处保留本页' : side === 'remote' ? '冲突处保留已保存版' : activeMergeNotice.saveError ? '重试保存' : '重新合并保存'}
               </button>
             ))}
           </div>

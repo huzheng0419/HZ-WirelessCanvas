@@ -150,6 +150,10 @@ function materialFromMention(mention: MediaMention): Material | null {
   };
 }
 
+export function materialForSavedMention(mention: MediaMention, materials: Material[]): Material | null {
+  return findMaterialForMention(materials, mention) ?? materialFromMention(mention);
+}
+
 export function withMentionFallbackMaterials(materials: Material[], mentions: MediaMention[]): Material[] {
   if (!mentions.length) return materials;
   const next = materials.slice();

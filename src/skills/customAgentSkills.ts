@@ -38,7 +38,9 @@ export function deleteCustomAgentSkill(id: CustomAgentSkillId): Promise<void> {
   return skillRequest(`${API}/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-export async function loadCustomAgentSkillContext(id: CustomAgentSkillId, signal?: AbortSignal): Promise<string> {
+export async function loadCustomAgentSkillContext(
+  id: CustomAgentSkillId, signal?: AbortSignal, { includeAllReferences = false } = {},
+): Promise<string> {
   const skill = await skillRequest<CustomAgentSkillContents>(`${API}/${encodeURIComponent(id)}`, { signal });
   const main = skill.files.find((file) => file.path === 'SKILL.md');
   if (!main) throw new Error('自定义技能缺少 SKILL.md。');
@@ -56,7 +58,7 @@ export async function loadCustomAgentSkillContext(id: CustomAgentSkillId, signal
   for (const file of references) {
     if (!file.content.trim()) continue;
     const section = `\n===== ${file.path} =====\n${file.content.trim()}`;
-    if (section.length + 1 > remaining) {
+    if (!includeAllReferences && section.length + 1 > remaining) {
       omitted += 1;
       continue;
     }

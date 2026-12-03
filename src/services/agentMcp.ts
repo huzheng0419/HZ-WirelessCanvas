@@ -5,23 +5,48 @@ export type AgentToolCall = { name: string; arguments: Record<string, unknown> }
 export type AgentTool = { name: string; description: string; inputSchema: Record<string, unknown> };
 export type AgentModelMessage = { role: 'system' | 'user' | 'assistant'; content: string | AgentContentPart[] };
 
+export function asAgentMaterialReferences(messages: AgentModelMessage[]): AgentModelMessage[] {
+  return messages.map((message) => {
+    if (typeof message.content === 'string') return message;
+    const text = message.content.flatMap((part) => part.type === 'text' ? [part.text] : []);
+    if (text.length < message.content.length) text.push('本轮只提供上述素材的标识及地址，可用于接线和引用。仅凭地址无法描述画面或声音。');
+    return { ...message, content: text.join('\n') };
+  });
+}
+
+export function isAgentMaterialBindingRequest(text: string): boolean {
+  return /连线|接线|接到|连到|连接到|连上|接入|绑定素材|并且引用|正确引用/.test(text)
+    && !/看图|看一下|看看|分析画面|识别|描述画面|对比|比较|试听|看视频/.test(text);
+}
+
 type AgentMediaBinding = { token: string; kind: AgentMediaKind; url: string; sourceNodeId?: string; name?: string };
 
 export function bindAgentPreparationReferences(call: AgentToolCall, media: AgentMediaBinding[]): AgentToolCall {
-  if (call.name !== 'canvas_prepare_video' && call.name !== 'canvas_prepare_image') return call;
+  const bindExisting = call.name === 'canvas_bind_materials';
+  if (!bindExisting && call.name !== 'canvas_prepare_video' && call.name !== 'canvas_prepare_image') return call;
   const { prompt, promptTemplate, images, sourceNodeIds } = call.arguments;
   const references: Record<string, unknown>[] = Array.isArray(call.arguments.references) ? call.arguments.references : [];
   const byToken = new Map(media.map((item) => [item.token, item]));
+  const replaceChatTokens = (input: string) => input.replace(/@(image|video|audio)\d+/g, (token) => (
+    byToken.has(token) ? `{{ref:chat-${token.slice(1)}}}` : token
+  ));
   let template = typeof promptTemplate === 'string' ? promptTemplate : '';
-  if (!template && !images && !sourceNodeIds && !references.length && typeof prompt === 'string') {
-    template = prompt.replace(/@(image|video|audio)\d+/g, (token) => (
-      byToken.has(token) ? `{{ref:chat-${token.slice(1)}}}` : token
-    ));
-    if (template === prompt) return call;
+  if (bindExisting && template) template = replaceChatTokens(template);
+  if (!template && (bindExisting || (!images && !sourceNodeIds && !references.length)) && typeof prompt === 'string') {
+    template = replaceChatTokens(prompt);
+    if (!bindExisting && template === prompt) return call;
   }
   const tokens = new Set(Array.from(template.matchAll(/\{\{ref:chat-((?:image|video|audio)\d+)\}\}/g), (match) => match[1]));
-  if (!tokens.size) return call;
-  if (images || sourceNodeIds) throw new Error('聊天素材引用请使用 promptTemplate 和 references');
+  if (bindExisting) {
+    for (const reference of references) {
+      const key = String(reference?.referenceKey || '');
+      if (/^chat-(image|video|audio)\d+$/.test(key)) tokens.add(key.slice(5));
+    }
+    if (!tokens.size && !template) return call;
+  } else {
+    if (!tokens.size) return call;
+    if (images || sourceNodeIds) throw new Error('聊天素材引用请使用 promptTemplate 和 references');
+  }
 
   const nextReferences = references.map((reference) => {
     const key = typeof reference?.referenceKey === 'string' ? reference.referenceKey : '';
@@ -41,6 +66,9 @@ export function bindAgentPreparationReferences(call: AgentToolCall, media: Agent
     };
     if (index < 0) nextReferences.push(grounded);
     else nextReferences[index] = grounded;
+  }
+  if (bindExisting) {
+    return { ...call, arguments: { ...call.arguments, ...(template && { promptTemplate: template }), references: nextReferences } };
   }
   return { ...call, arguments: {
     ...call.arguments, promptTemplate: template, references: nextReferences, allowNumericPrompt: false, autoRun: false,
@@ -134,6 +162,84 @@ export function parseAgentTurn(content: string): { reply: string; tools: AgentTo
   return { reply: typeof parsed.reply === 'string' ? parsed.reply : '', tools: calls };
 }
 
+type AgentApiChoice = {
+  finish_reason?: string;
+  message?: { content?: unknown; reasoning_content?: unknown };
+  delta?: { content?: unknown; reasoning_content?: unknown };
+};
+
+type AgentApiResponse = { content?: unknown; choices?: AgentApiChoice[] };
+
+export function readAgentApiReply(
+  payload: (AgentApiResponse & { data?: AgentApiResponse }) | null,
+  onReasoning?: (chunk: string) => void,
+): string {
+  const choice = payload?.choices?.[0] ?? payload?.data?.choices?.[0];
+  const reasoning = choice?.message?.reasoning_content;
+  if (typeof reasoning === 'string' && reasoning.trim()) onReasoning?.(reasoning);
+  if (choice?.finish_reason === 'length') {
+    throw new Error('模型回复达到长度上限，未完整返回。请缩短输入或分段继续。');
+  }
+  if (choice?.finish_reason === 'content_filter') {
+    throw new Error('模型服务的内容检查阻止了本轮回复。');
+  }
+  const reply = [payload?.content, payload?.data?.content, choice?.message?.content]
+    .find((value): value is string => typeof value === 'string' && Boolean(value.trim()));
+  if (reply) return reply;
+  if (typeof reasoning === 'string' && reasoning.trim()) {
+    throw new Error('模型本轮只返回了思考内容，未返回正式答复。');
+  }
+  throw new Error('模型没有返回可用的正文。');
+}
+
+export async function readAgentApiResponse(response: Response, onReasoning: (chunk: string) => void): Promise<string> {
+  if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+    return readAgentApiReply(await response.json(), onReasoning);
+  }
+  if (!response.body) throw new Error('模型服务未返回可读取的数据流。');
+
+  let pending = '';
+  let content = '';
+  let reasoning = '';
+  let finishReason: string | undefined;
+  const readEvent = (event: string) => {
+    const data = event.split(/\r?\n/).filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).replace(/^ /, '')).join('\n').trim();
+    if (!data || data === '[DONE]') return data === '[DONE]';
+    const payload: AgentApiResponse & { error?: { message?: string } } = JSON.parse(data);
+    if (payload.error) throw new Error(payload.error.message || '模型服务中断了数据流。');
+    const choice = payload.choices?.[0];
+    const delta = choice?.delta;
+    if (typeof delta?.reasoning_content === 'string' && delta.reasoning_content) {
+      reasoning += delta.reasoning_content;
+      onReasoning(delta.reasoning_content);
+    }
+    if (typeof delta?.content === 'string') content += delta.content;
+    finishReason = choice?.finish_reason || finishReason;
+    return false;
+  };
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let completed = false;
+  try {
+    while (!completed) {
+      const { done, value } = await reader.read();
+      if (done) {
+        completed = readEvent(pending);
+        break;
+      }
+      const events = (pending + value).split(/\r?\n\r?\n/);
+      pending = events.pop() ?? '';
+      completed = events.some(readEvent);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  if (!completed && !finishReason) throw new Error('模型连接中断，未收到完整回复。');
+  return readAgentApiReply({ choices: [{ finish_reason: finishReason, message: { content, reasoning_content: reasoning } }] });
+}
+
 export async function runAgentToolLoop(options: {
   messages: AgentModelMessage[];
   signal: AbortSignal;
@@ -174,7 +280,7 @@ export async function runAgentToolLoop(options: {
 }
 
 const canvasWriteActions = new Set([
-  'add_node', 'delete_selected', 'delete_nodes', 'update_node_data', 'update_node_position',
+  'add_node', 'delete_selected', 'delete_nodes', 'bind_materials', 'update_node_data', 'update_node_position',
   'add_edge', 'delete_edge', 'import_media', 'prepare_video', 'prepare_image', 'apply_template', 'tidy_layout',
 ]);
 

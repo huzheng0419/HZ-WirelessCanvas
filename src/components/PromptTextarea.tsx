@@ -15,7 +15,7 @@ import { Library, Maximize2, Minus, Plus } from 'lucide-react';
 import { useThemeStore } from '../stores/theme';
 import { useShortcutStore } from '../stores/shortcuts';
 import { formatShortcutList, matchesAnyShortcut } from '../utils/keyboardShortcuts';
-import { mapPromptBlankLineOffset, removePromptBlankLines } from '../utils/promptText';
+import { mapPromptBlankLineOffset, mapPromptEditOffset, removePromptBlankLines } from '../utils/promptText';
 import type { PromptTemplateKind } from '../data/promptTemplateLibrary';
 import PromptExpandModal, { type PromptExpandEditorKind } from './PromptExpandModal';
 import PromptTemplateLibraryModal from './PromptTemplateLibraryModal';
@@ -66,6 +66,7 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
   onBeforeInput,
   onCompositionStart,
   onCompositionEnd,
+  onBlur,
   placeholder,
   readOnly,
   ...rest
@@ -94,6 +95,13 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
   useEffect(() => {
     if (composingRef.current) return;
     const next = removePromptBlankLines(value || '');
+    const input = textareaRef.current;
+    if (input && document.activeElement === input) {
+      if (next === committedValueRef.current) return;
+      const previous = removePromptBlankLines(input.value);
+      const map = (position: number) => mapPromptEditOffset(previous, next, mapPromptBlankLineOffset(input.value, position));
+      pendingSelectionRef.current = { start: map(input.selectionStart), end: map(input.selectionEnd) };
+    }
     if (next !== committedValueRef.current) editHistory.clear();
     committedValueRef.current = next;
     setLocalValue(next);
@@ -129,17 +137,17 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
     const input = textareaRef.current;
     return {
       text,
-      start: Math.min(input?.selectionStart ?? text.length, text.length),
-      end: Math.min(input?.selectionEnd ?? text.length, text.length),
+      start: input ? Math.min(mapPromptBlankLineOffset(input.value, input.selectionStart), text.length) : text.length,
+      end: input ? Math.min(mapPromptBlankLineOffset(input.value, input.selectionEnd), text.length) : text.length,
     };
   };
 
-  const commitValue = (nextValue: string, record = true) => {
+  const commitValue = (nextValue: string, record = true, keepDraft = false) => {
     if (readOnly) return;
     const sanitizedValue = removePromptBlankLines(nextValue);
     if (record && sanitizedValue !== committedValueRef.current) editHistory.record(readSnapshot());
     committedValueRef.current = sanitizedValue;
-    setLocalValue(sanitizedValue);
+    setLocalValue(keepDraft ? nextValue : sanitizedValue);
     onValueChange(sanitizedValue);
   };
 
@@ -223,7 +231,7 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
     window.setTimeout(() => {
       const nextValue = textareaRef.current?.value ?? fallbackValue;
       composingRef.current = false;
-      commitValue(nextValue);
+      commitValue(nextValue, true, document.activeElement === textareaRef.current);
     }, 0);
   };
 
@@ -257,12 +265,17 @@ const PromptTextarea = forwardRef<HTMLTextAreaElement, PromptTextareaProps>(func
             setLocalValue(nextValue);
             return;
           }
-          const sanitizedValue = removePromptBlankLines(nextValue);
-          pendingSelectionRef.current = {
-            start: mapPromptBlankLineOffset(nextValue, event.target.selectionStart),
-            end: mapPromptBlankLineOffset(nextValue, event.target.selectionEnd),
-          };
-          commitValue(sanitizedValue);
+          commitValue(nextValue, true, true);
+        }}
+        onBlur={(event) => {
+          pendingSelectionRef.current = null;
+          if (composingRef.current) {
+            composingRef.current = false;
+            commitValue(event.currentTarget.value);
+          } else {
+            setLocalValue(committedValueRef.current);
+          }
+          onBlur?.(event);
         }}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}

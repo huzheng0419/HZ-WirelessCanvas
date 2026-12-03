@@ -82,3 +82,18 @@ export function mapPromptBlankLineOffset(value: string, offset: number): number 
   const mapped = visitLine(text.length);
   return mapped ?? nextOffset;
 }
+
+export function mapPromptEditOffset(previous: string, next: string, offset: number): number {
+  const caret = Math.max(0, Math.min(previous.length, offset));
+  let start = 0;
+  while (start < Math.min(previous.length, next.length) && previous[start] === next[start]) start += 1;
+  if (caret <= start) return caret;
+
+  let previousEnd = previous.length;
+  let nextEnd = next.length;
+  while (previousEnd > start && nextEnd > start && previous[previousEnd - 1] === next[nextEnd - 1]) {
+    previousEnd -= 1;
+    nextEnd -= 1;
+  }
+  return caret >= previousEnd ? nextEnd + caret - previousEnd : Math.min(nextEnd, caret);
+}

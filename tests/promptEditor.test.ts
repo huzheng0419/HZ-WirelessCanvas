@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mapPromptBlankLineOffset } from '../src/utils/promptText.ts';
+import { mapPromptBlankLineOffset, mapPromptEditOffset } from '../src/utils/promptText.ts';
 
 function read(path: string) {
   return readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -62,8 +62,8 @@ test('mention prompt input keeps media mentions in expanded editor', () => {
   assert.match(mention, /isImeCompositionInput/);
   assert.match(mention, /onBeforeInput=\{\(event\) =>/);
   assert.match(mention, /if \(isImeCompositionInput\(event\.nativeEvent\)\) composingRef\.current = true/);
-  assert.match(mention, /willPatchMentionSpans/);
-  assert.match(mention, /focused && \(shouldSyncDom \|\| willPatchMentionSpans\)/);
+  assert.match(mention, /document.activeElement === el && \(shouldSyncDom \|\| pendingCaretRef.current !== null\)/);
+  assert.match(mention, /focused && shouldSyncDom[\s\S]*?mapPromptEditOffset/);
   assert.match(mention, /editorStateRef/);
   assert.match(mention, /openFromCaret = \(text: string, caret: number, currentMentions: MediaMention\[\] = editorStateRef\.current\.mentions\)/);
   assert.match(mention, /readRichEditor\(el, editorStateRef\.current\.mentions\)/);
@@ -85,7 +85,7 @@ test('mention prompt input keeps media mentions in expanded editor', () => {
   assert.match(mention, /setExpandedDraft\(sanitized\)/);
 });
 
-test('prompt editors remove blank lines from pasted or typed text', () => {
+test('prompt editors normalize saved text and keep the active typing draft intact', () => {
   const promptText = read('../src/utils/promptText.ts');
   const modal = read('../src/components/PromptExpandModal.tsx');
   const textarea = read('../src/components/PromptTextarea.tsx');
@@ -99,6 +99,9 @@ test('prompt editors remove blank lines from pasted or typed text', () => {
   assert.match(modal, /removePromptBlankLines\(nextValue\)/);
   assert.match(textarea, /removePromptBlankLines\(nextValue\)/);
   assert.match(textarea, /removePromptBlankLines\(value \|\| ''\)/);
+  assert.match(textarea, /setLocalValue\(keepDraft \? nextValue : sanitizedValue\)/);
+  assert.match(modal, /setEditingText\(keepDraft \? nextValue : null\)/);
+  assert.match(mention, /editorDomMatchesValue\(keepTypedWhitespace \? normalized : current, value/);
   assert.match(mention, /sanitizeMentionPrompt/);
   assert.match(mention, /removePromptBlankLinesWithRanges\(value, mentions\)/);
   assert.match(mention, /mapPromptBlankLineOffset\(nextValue, caret\)/);
@@ -120,6 +123,12 @@ test('prompt caret returns to the previous line when a line becomes empty', () =
   assert.equal(mapPromptBlankLineOffset('first\n\nlast', 6), 5);
   assert.equal(mapPromptBlankLineOffset('first\n', 6), 5);
   assert.equal(mapPromptBlankLineOffset('\nlast', 0), 0);
+});
+
+test('a refreshed prompt maps the caret around inserted and removed text', () => {
+  assert.equal(mapPromptEditOffset('甲\n光线\n尾', '新增\n甲\n光线\n尾', 3), 6);
+  assert.equal(mapPromptEditOffset('甲\n光线\n尾', '甲\n尾', 5), 2);
+  assert.equal(mapPromptEditOffset('甲\n光线\n尾', '甲\n光线\n结尾', 1), 1);
 });
 
 test('canvas paste lets media files create upload nodes even from prompt editors', () => {

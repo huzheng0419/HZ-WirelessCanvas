@@ -23,6 +23,7 @@ const TOOL_NAMES = [
   'canvas_import_media',
   'canvas_prepare_video',
   'canvas_find_nodes',
+  'canvas_bind_materials',
   'canvas_set_mentions',
   'canvas_wait_task',
   'canvas_get_outputs',
@@ -105,17 +106,31 @@ function localAgentCliOnly(req, res, next) {
   return next();
 }
 
-async function replyAgentCli(res, operation) {
+async function replyAgentCli(res, operation, stream = false) {
   const controller = new AbortController();
   const abort = () => { if (!res.writableFinished) controller.abort(); };
   res.once('close', abort);
+  const send = (event) => {
+    if (controller.signal.aborted) return;
+    if (!res.headersSent) res.type('application/x-ndjson');
+    res.write(`${JSON.stringify(event)}\n`);
+  };
   try {
-    const data = await operation(controller.signal);
-    if (!controller.signal.aborted) res.json({ success: true, data });
+    const data = await operation(
+      controller.signal,
+      stream ? (phase) => send({ type: 'progress', phase }) : undefined,
+      stream ? (content) => send({ type: 'reasoning', content }) : undefined,
+    );
+    if (controller.signal.aborted) return;
+    if (stream) send({ type: 'result', content: data.content });
+    else res.json({ success: true, data });
   } catch (error) {
-    if (!controller.signal.aborted) res.status(error.status || 500).json({ success: false, error: error.message });
+    if (controller.signal.aborted) return;
+    if (res.headersSent) send({ type: 'error', message: error.message });
+    else res.status(error.status || 500).json({ success: false, error: error.message });
   } finally {
     res.off('close', abort);
+    if (stream && !controller.signal.aborted && !res.writableEnded) res.end();
   }
 }
 
@@ -124,9 +139,14 @@ router.get('/agent/cli/status', localAgentCliOnly, (req, res) => (
 ));
 
 router.post('/agent/cli/turn', localAgentCliOnly, (req, res) => (
-  replyAgentCli(res, async (signal) => ({
-    content: await requestAgentCli(req.body?.runtime, req.body?.messages, signal, req.body?.doubaoConversationId),
-  }))
+  replyAgentCli(res, async (signal, onProgress, onReasoning) => ({
+    content: await requestAgentCli(req.body?.runtime, req.body?.messages, signal, {
+      doubaoConversationId: req.body?.doubaoConversationId,
+      currentMessageIndex: req.body?.currentMessageIndex,
+      onProgress,
+      onReasoning: req.body?.includeReasoning === true ? onReasoning : undefined,
+    }),
+  }), req.get('accept') === 'application/x-ndjson')
 ));
 
 router.post('/agent/cli/codex/image', localAgentCliOnly, (req, res) => (

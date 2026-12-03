@@ -37,7 +37,8 @@ test('embedded agent MCP bridge uses live editor data and enforces approval', as
 
   await t.test('tool discovery returns only current-canvas tools', async () => {
     const payload = await (await fetch(`${base}/agent/tools`)).json();
-    assert.equal(payload.tools.length, 17);
+    assert.equal(payload.tools.length, 18);
+    assert.ok(payload.tools.some((tool: { name: string }) => tool.name === 'canvas_bind_materials'));
     assert.ok(payload.tools.some((tool: any) => tool.name === 'canvas_tidy_layout'));
     assert.ok(!payload.tools.some((tool: any) => tool.name === 'canvas_delete'));
   });

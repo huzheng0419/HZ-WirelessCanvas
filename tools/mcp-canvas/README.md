@@ -74,6 +74,7 @@ MCP 客户端配置示例见 `mcp-config.example.json`。`command` 使用本机 
 
 * `canvas_find_nodes`：按 ID、类型、标签或内容查找节点。
 
+* `canvas_bind_materials`：将指定素材接到已有图像或视频节点。通过 `targetNodeId` 指定 ID 或 `#编号`，通过 `sourceNodeIds` 选整组素材，或通过 `references` 的来源节点、类型、URL 和引用键精确选中一项。可用 `promptTemplate` 的 `{{ref:引用键}}` 指定语义位置。省略模板时保留原提示词并补齐所选素材引用。工具一并写入连线与引用并验证保存结果。
 * `canvas_set_mentions`：根据上游图片自动写入 `@imageN` 引用。
 
 * `canvas_wait_task`：等待节点任务完成或失败。

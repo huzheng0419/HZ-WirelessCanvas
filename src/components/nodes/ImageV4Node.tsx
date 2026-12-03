@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { IMAGE_MODELS } from '../../providers/models';
 import {
+  codexImageReferenceLimitError,
   generateExternalImage,
   generateLlm,
   queryImageStatus,
@@ -489,6 +490,7 @@ const ImageV4Node = ({ id, data, selected }: NodeProps) => {
   const orderedTexts = useOrderedMaterials(upstream.texts, materialOrder);
   const maxReferences = MAX_REFERENCE_IMAGES;
   const mentionMaterials = orderedImages;
+  const codexReferenceWarning = isCodexImage ? codexImageReferenceLimitError(orderedImages.filter(({ url }) => Boolean(url)).length) : null;
   const resultUrls = imageUrls.length ? imageUrls : imageUrl ? [imageUrl] : [];
   const isGenerating = status === 'generating';
   const hasUpstreamImage = upstreamImages.length > 0;
@@ -731,23 +733,25 @@ const ImageV4Node = ({ id, data, selected }: NodeProps) => {
       setError('请输入提示词，或连接上游文本节点');
       return false;
     }
+    const selectedMentionMaterials = selectMentionedMaterials(mentionMaterials, promptMentions, maxReferences, ['image']);
+    const selectedMentionUrls = selectedMentionMaterials.map((item) => item.url).filter(Boolean);
+    const hasReferenceInputs = orderedImages.some((item) => !!item.url);
+    const submissionMode = options.modeOverride ?? (
+      mode === 'text-image' && hasReferenceInputs ? 'reference-image' : mode
+    );
+    const referenceUrls = submissionMode === 'text-image' ? [] : [
+      ...selectedMentionUrls,
+      ...orderedImages.map((item) => item.url).filter((url) => !!url && !selectedMentionUrls.includes(url)),
+    ];
+    const images = options.imagesOverride ?? (isCodexImage ? referenceUrls : referenceUrls.slice(0, maxReferences));
+    const referenceError = isCodexImage ? codexImageReferenceLimitError(images.length) : null;
+    if (referenceError) {
+      setError(referenceError);
+      return false;
+    }
     setError(null);
     update({ status: 'generating', progress: '0%', error: null, externalImageTask: null, imageV4SubmittedAt: Date.now() });
     try {
-      const selectedMentionMaterials = selectMentionedMaterials(mentionMaterials, promptMentions, maxReferences, ['image']);
-      const selectedMentionUrls = selectedMentionMaterials
-        .map((item) => item.url)
-        .filter(Boolean);
-      const hasReferenceInputs = orderedImages.some((item) => !!item.url);
-      const submissionMode = options.modeOverride ?? (
-        mode === 'text-image' && hasReferenceInputs ? 'reference-image' : mode
-      );
-      const images = options.imagesOverride ?? (submissionMode === 'text-image'
-        ? []
-        : [
-            ...selectedMentionUrls,
-            ...orderedImages.map((item) => item.url).filter((url) => !!url && !selectedMentionUrls.includes(url)),
-          ].slice(0, maxReferences));
       const submissionImageCount = singleImageProvider ? 1 : (options.imageCountOverride ?? imageCount);
       const requestedAspectRatio = options.aspectRatioOverride ?? aspectRatio;
       const submissionAspectRatio = await resolveSubmissionAspectRatio(images, requestedAspectRatio);
@@ -856,8 +860,13 @@ const ImageV4Node = ({ id, data, selected }: NodeProps) => {
 
   const handleCinematicGenerate = async () => {
     if (isGenerating) return;
-    const images = [...new Set([previewImage, ...orderedImages.map((item) => item.url)].filter(Boolean))]
-      .slice(0, maxReferences);
+    const referenceUrls = [...new Set([previewImage, ...orderedImages.map((item) => item.url)].filter(Boolean))];
+    const referenceError = isCodexImage ? codexImageReferenceLimitError(referenceUrls.length) : null;
+    if (referenceError) {
+      setError(referenceError);
+      return;
+    }
+    const images = referenceUrls.slice(0, maxReferences);
     if (!images.length) {
       setError('请先生成、上传或连接一张参考图片，再生成电影感画面');
       return;
@@ -2145,6 +2154,9 @@ const ImageV4Node = ({ id, data, selected }: NodeProps) => {
           onPointerDown={(event) => event.stopPropagation()}
           onWheel={(event) => event.stopPropagation()}
         >
+          {codexReferenceWarning && (
+            <p className="mb-2 text-xs text-amber-500" role="status">{codexReferenceWarning}</p>
+          )}
           <div className="mb-4 flex min-w-0 flex-wrap items-start gap-3 overflow-visible pb-1" data-image-reference-strip>
             {orderedImages.slice(0, maxReferences).map((material, index) => {
               const name = imageMaterialName(material);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { bindAgentPreparationReferences, parseAgentTurn, routeAgentSeedreamImage, runAgentToolLoop } from '../src/services/agentMcp.ts';
+import { bindAgentPreparationReferences, parseAgentTurn, readAgentApiReply, readAgentApiResponse, routeAgentSeedreamImage, runAgentToolLoop } from '../src/services/agentMcp.ts';
 
 const require = createRequire(import.meta.url);
 const { agentTools, prepareAgentToolCall, callToolWithTransport } = require('../tools/mcp-canvas/server.cjs');
@@ -31,7 +31,7 @@ test('stdio MCP initialize and tools/list remain available', () => {
 });
 
 test('agent scope excludes whole-canvas replacement and cross-canvas access', () => {
-  assert.equal(agentTools.length, 17);
+  assert.equal(agentTools.length, 18);
   assert.ok(agentTools.some((tool: any) => tool.name === 'canvas_command_status'));
   assert.ok(agentTools.some((tool: any) => tool.name === 'canvas_tidy_layout'));
   for (const name of ['canvas_create', 'canvas_delete', 'canvas_update', 'image_generate']) {
@@ -49,7 +49,7 @@ test('model arguments cannot grant approval for destructive operations or paid r
     const approved = prepareAgentToolCall('canvas_execute_commands', raw, 'current', true);
     assert.equal(approved.commands[0].confirm, true);
   }
-  for (const name of ['canvas_run_all', 'canvas_run_node', 'canvas_set_mentions', 'canvas_import_media', 'canvas_prepare_video', 'canvas_prepare_image']) {
+  for (const name of ['canvas_run_all', 'canvas_run_node', 'canvas_bind_materials', 'canvas_set_mentions', 'canvas_import_media', 'canvas_prepare_video', 'canvas_prepare_image']) {
     assert.throws(() => prepareAgentToolCall(name, {}, 'current'), { code: 'CONFIRMATION_REQUIRED' });
   }
   assert.throws(() => prepareAgentToolCall('canvas_execute_commands', { commands: [{ action: 'arbitrary_code' }] }, 'current', true));
@@ -245,6 +245,49 @@ test('parser supports tool envelopes and legacy commands but rejects invalid cal
   assert.deepEqual(parseAgentTurn(dsml).tools, [{ name: 'canvas_get', arguments: { canvasId: 'canvas-1' } }]);
   assert.throws(() => parseAgentTurn('{"tools":[{"name":"canvas_get", "arguments":[]}]}'));
   assert.throws(() => parseAgentTurn('{"tools":['));
+});
+
+test('Agent API replies distinguish truncation, filters and reasoning-only output', () => {
+  const answer = '{"reply":"分镜成稿","tools":[]}';
+  assert.equal(readAgentApiReply({ content: ' ', data: { choices: [{ finish_reason: 'stop', message: { content: answer } }] } }), answer);
+  assert.throws(() => readAgentApiReply({ choices: [{ finish_reason: 'length', message: { content: answer } }] }), /达到长度上限/);
+  assert.throws(() => readAgentApiReply({ choices: [{ finish_reason: 'content_filter' }] }), /内容检查/);
+  assert.throws(() => readAgentApiReply({ choices: [{ message: { content: null, reasoning_content: answer } }] }), /只返回了思考内容/);
+  assert.throws(() => readAgentApiReply(null), /没有返回可用的正文/);
+});
+
+test('the Agent displays streamed reasoning while waiting for a complete tool reply', async () => {
+  const encoder = new TextEncoder();
+  const channel = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = channel.writable.getWriter();
+  const reasoning: string[] = [];
+  const read = readAgentApiResponse(new Response(channel.readable, { headers: { 'Content-Type': 'text/event-stream' } }), (chunk) => reasoning.push(chunk));
+  let complete = false;
+  void read.then(() => { complete = true; });
+  const frame = (delta: object, finish_reason?: string) => `data: ${JSON.stringify({ choices: [{ delta, finish_reason }] })}\r\n\r\n`;
+  const first = frame({ reasoning_content: '先读剧本' });
+  const bytes = encoder.encode(first);
+  const boundary = first.indexOf('先') + 1;
+  await writer.write(bytes.subarray(0, boundary));
+  await writer.write(bytes.subarray(boundary));
+  const toolReply = '{"reply":"","tools":[{"name":"canvas_get","arguments":{}}]}';
+  await writer.write(encoder.encode(frame({ reasoning_content: '，再核对素材' }) + frame({ content: toolReply.slice(0, 12) })));
+  assert.deepEqual(reasoning, ['先读剧本', '，再核对素材']);
+  assert.equal(complete, false);
+  await writer.write(encoder.encode(frame({ content: toolReply.slice(12) }, 'stop')));
+  await writer.close();
+  assert.equal(await read, toolReply);
+});
+
+test('the Agent keeps received reasoning when the stream breaks or the reply has no body text', async () => {
+  const reasoning: string[] = [];
+  const options = { headers: { 'Content-Type': 'text/event-stream' } };
+  await assert.rejects(readAgentApiResponse(new Response(
+    'data: {"choices":[{"delta":{"reasoning_content":"读取中"}}]}\n\ndata: {"choices":[{"delta":{"content":"partial"}}]}\n\n', options,
+  ), (chunk) => reasoning.push(chunk)), /连接中断/);
+  await assert.rejects(readAgentApiResponse(Response.json({ choices: [{ message: { reasoning_content: '有思考', content: null } }] }),
+    (chunk) => reasoning.push(chunk)), /只返回了思考内容/);
+  assert.deepEqual(reasoning, ['读取中', '有思考']);
 });
 
 test('tool results drive follow-up steps using newly created IDs', async () => {
