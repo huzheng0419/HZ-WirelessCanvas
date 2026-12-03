@@ -324,12 +324,13 @@ test('material inventory and strict preparation use live canvas identity to upda
   }), /promptMentions存在缺失/);
 });
 
-test('canvas_get_outputs exposes first and last frame URLs', async () => {
+test('canvas_get_outputs exposes first and last frame URLs after a targeted live read', async () => {
   const result = await callToolWithTransport('canvas_get_outputs', {
     canvasId: 'canvas-1',
     nodeId: 'frame-pair-1',
-  }, async (requestPath: string) => {
+  }, async (requestPath: string, _options: unknown, _timeout: number, scope: unknown) => {
     if (requestPath !== '/canvas/canvas-1') throw new Error(`unexpected request ${requestPath}`);
+    assert.deepEqual(scope, { nodeIds: ['frame-pair-1'], includeEdges: false });
     return {
       data: {
         nodes: [{
@@ -349,6 +350,17 @@ test('canvas_get_outputs exposes first and last frame URLs', async () => {
     { kind: 'image', url: '/files/output/first.png', field: 'firstFrameUrl' },
     { kind: 'image', url: '/files/output/last.png', field: 'lastFrameUrl' },
   ]);
+});
+
+test('canvas_wait_task reads only the requested node and omits its edges', async () => {
+  const result = await callToolWithTransport('canvas_wait_task', {
+    canvasId: 'canvas-1', nodeId: 'done-node',
+  }, async (requestPath: string, _options: unknown, _timeout: number, scope: unknown) => {
+    assert.equal(requestPath, '/canvas/canvas-1');
+    assert.deepEqual(scope, { nodeIds: ['done-node'], includeEdges: false });
+    return { data: { nodes: [{ id: 'done-node', data: { status: 'success', taskId: 'task-1' } }] } };
+  });
+  assert.equal(result.taskId, 'task-1');
 });
 
 test('strict mode creates one upload node for a new URL reference', async () => {

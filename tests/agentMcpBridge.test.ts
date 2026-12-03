@@ -72,6 +72,25 @@ test('embedded agent MCP bridge uses live editor data and enforces approval', as
     )), [{ kind: 'audio', url: '/files/input/suman.wav', sourceNodeId: 'suman-voice', nodeLabel: '苏曼音色', assetId: 'voice-suman' }]);
   });
 
+  await t.test('asks the editor for just the target nodes and preserves live canvas counts', async () => {
+    const pending = post('/agent/call', {
+      name: 'canvas_get', arguments: { nodeIds: ['target-b', 'missing', 'target-a'], includeEdges: false }, canvasId: 'live',
+    });
+    const command = await nextCommand('live');
+    assert.deepEqual(command.commands, [{ action: 'read_canvas', nodeIds: ['target-b', 'missing', 'target-a'], includeEdges: false }]);
+    await post(`/commands/${command.id}/result`, { ok: true, result: [{ ok: true, data: {
+      nodes: [{ id: 'target-a', data: { prompt: 'Unsaved change' } }, { id: 'target-b' }],
+      edges: [], totalNodeCount: 80,
+    } }] });
+    const { result } = await (await pending).json();
+    assert.deepEqual(result.data.nodes.map((node: { id: string }) => node.id), ['target-b', 'target-a']);
+    assert.equal(result.data.nodes[1].data.prompt, 'Unsaved change');
+    assert.equal(result.data.totalNodeCount, 80);
+    assert.equal(result.data.returnedNodeCount, 2);
+    assert.deepEqual(result.data.missingNodeIds, ['missing']);
+    assert.deepEqual(result.data.edges, []);
+  });
+
   await t.test('model-supplied confirmation cannot run commands and another canvas is rejected', async () => {
     const response = await post('/agent/call', {
       name: 'canvas_execute_commands', canvasId: 'live',
@@ -85,17 +104,33 @@ test('embedded agent MCP bridge uses live editor data and enforces approval', as
     assert.equal(crossCanvas.status, 400);
   });
 
-  await t.test('confirmed execution returns structured real node IDs', async () => {
+  await t.test('Agent receipts preserve each command result and omit the original write payload', async () => {
     const pending = post('/agent/call', {
       name: 'canvas_execute_commands', canvasId: 'live', approved: true,
-      arguments: { commands: [{ action: 'update_node_data', nodeId: 'unsaved-node', data: { text: 'new' } }] },
+      arguments: { commands: [
+        { action: 'update_node_data', nodeId: 'unsaved-node', data: { text: 'new' } },
+        { action: 'update_node_data', nodeId: 'changed-node', data: { text: 'another edit' } },
+      ] },
     });
     const command = await nextCommand('live');
     assert.equal(command.commands[0].action, 'update_node_data');
-    await post(`/commands/${command.id}/result`, { ok: true, result: [{ ok: true, data: { nodeId: 'unsaved-node' } }] });
+    const result = [
+      { ok: true, data: { nodeId: 'unsaved-node', canvasSave: { status: 'saved', canvasId: 'live', revision: 7 } } },
+      { ok: false, message: '节点已被其他编辑者修改', data: { nodeId: 'changed-node' } },
+    ];
+    await post(`/commands/${command.id}/result`, { ok: false, result });
     const payload = await (await pending).json();
-    assert.equal(payload.result.data.result[0].data.nodeId, 'unsaved-node');
-    assert.equal(payload.result.data.status, 'completed');
+    assert.equal(payload.result.data.id, command.id);
+    assert.equal(payload.result.data.status, 'failed');
+    assert.deepEqual(payload.result.data.result, result);
+    assert.equal(Object.hasOwn(payload.result.data, 'commands'), false);
+
+    const status = (await (await post('/agent/call', {
+      name: 'canvas_command_status', canvasId: 'live', arguments: { commandId: command.id },
+    })).json()).result.data;
+    assert.deepEqual(status, payload.result.data);
+    const publicStatus = (await (await fetch(`${base}/commands/${command.id}`)).json()).data;
+    assert.deepEqual(publicStatus.commands, command.commands);
   });
 
   await t.test('missing canvas ID cannot consume a scoped command', async () => {
@@ -156,11 +191,123 @@ test('embedded agent MCP bridge uses live editor data and enforces approval', as
     const receipt = (await request.json()).result.data;
     assert.equal(receipt.status, 'queued');
     assert.equal(receipt.timedOut, true);
+    assert.equal(receipt.continuationIncomplete, undefined);
     const query = (canvasId: string) => post('/agent/call', {
       name: 'canvas_command_status', canvasId, arguments: { commandId: receipt.id },
     });
     assert.equal((await query('different-editor')).status, 400);
-    assert.equal((await (await query('async-editor')).json()).result.data.status, 'queued');
+    const status = (await (await query('async-editor')).json()).result.data;
+    assert.equal(status.status, 'queued');
+    assert.equal(Object.hasOwn(status, 'continuationIncomplete'), false);
     assert.equal((await nextCommand('async-editor')).id, receipt.id);
+  });
+
+  await t.test('a composite bind timeout returns the original command to check without restarting the bind', async () => {
+    const canvasId = 'delayed-bind';
+    const pending = post('/agent/call', { name: 'canvas_bind_materials', canvasId, approved: true, arguments: {
+      targetNodeId: 'image-target', sourceNodeIds: ['image-source'], timeoutMs: 1000,
+    } });
+    const read = await nextCommand(canvasId);
+    assert.equal(read.commands[0].action, 'read_canvas');
+    await post(`/commands/${read.id}/result`, { ok: true, result: [{ ok: true, data: {
+      nodes: [
+        { id: 'image-target', type: 'image-v4', data: { prompt: 'existing prompt' } },
+        { id: 'image-source', type: 'upload', data: { imageUrl: '/files/input/fixture.png' } },
+      ],
+      edges: [],
+    } }] });
+
+    const response = await pending;
+    assert.equal(response.status, 200);
+    const receipt = (await response.json()).result.data;
+    assert.match(receipt.id, /^mcp-command-/);
+    assert.equal(receipt.status, 'queued');
+    assert.equal(receipt.timedOut, true);
+    assert.equal(receipt.continuationIncomplete, true);
+
+    const bind = await nextCommand(canvasId);
+    assert.equal(bind.id, receipt.id);
+    assert.equal(bind.commands[0].action, 'bind_materials');
+    const result = [{ ok: true, data: { nodeId: 'image-target', canvasSave: { status: 'saved', canvasId, revision: 8 } } }];
+    await post(`/commands/${bind.id}/result`, { ok: true, result });
+    const status = (await (await post('/agent/call', {
+      name: 'canvas_command_status', canvasId, arguments: { commandId: receipt.id },
+    })).json()).result.data;
+    assert.equal(status.status, 'completed');
+    assert.equal(status.continuationIncomplete, true);
+    assert.deepEqual(status.result, result);
+    assert.equal(Object.hasOwn(status, 'commands'), false);
+    const externalStatus = (await (await fetch(`${base}/commands/${bind.id}`)).json()).data;
+    assert.equal(Object.hasOwn(externalStatus, 'continuationIncomplete'), false);
+    const next = (await (await fetch(`${base}/commands/next?canvasId=${canvasId}`)).json()).data;
+    assert.equal(next, null);
+  });
+
+  await t.test('a composite tool cannot report verification while its owned write is still queued', async (t) => {
+    const mcp = require('../tools/mcp-canvas/server.cjs');
+    const canvasId = 'pending-verification';
+    t.mock.method(mcp, 'callToolWithTransport', async (
+      _name: string, _args: unknown, transport: (path: string, options: RequestInit) => Promise<unknown>,
+    ) => {
+      await transport('/mcp/commands', {
+        method: 'POST', body: JSON.stringify({
+          canvasId, commands: [{ action: 'update_node_data', nodeId: 'target', data: { label: 'after' } }],
+        }),
+      });
+      return { targetNodeId: 'target', verified: true };
+    });
+
+    const response = await post('/agent/call', {
+      name: 'canvas_bind_materials', canvasId, approved: true, arguments: {},
+    });
+    assert.equal(response.status, 200);
+    const { result } = await response.json();
+    assert.equal(result.verified, undefined);
+    assert.equal(result.data.continuationIncomplete, true);
+    const command = await nextCommand(canvasId);
+    assert.equal(command.id, result.data.id);
+    await post(`/commands/${command.id}/result`, { ok: true, result: [] });
+  });
+
+  await t.test('a composite tool preserves an unconfirmed save receipt while separately reporting verification errors', async () => {
+    app.get('/api/canvas/bind-saved-with-verification-error', (_req, res) => {
+      res.json({ success: true, data: { nodes: [], edges: [], revision: 8 } });
+    });
+    for (const saved of [false, true]) {
+      const canvasId = saved ? 'bind-saved-with-verification-error' : 'bind-save-unconfirmed';
+      const pending = post('/agent/call', { name: 'canvas_bind_materials', canvasId, approved: true, arguments: {
+        targetNodeId: 'image-target', sourceNodeIds: ['image-source'],
+      } });
+      const read = await nextCommand(canvasId);
+      await post(`/commands/${read.id}/result`, { ok: true, result: [{ ok: true, data: {
+        nodes: [
+          { id: 'image-target', type: 'image-v4', data: { prompt: 'existing prompt' } },
+          { id: 'image-source', type: 'upload', data: { imageUrl: '/files/input/fixture.png' } },
+        ],
+        edges: [],
+      } }] });
+      const write = await nextCommand(canvasId);
+      assert.equal(write.commands[0].action, 'bind_materials');
+      const canvasSave = saved ? { status: 'saved', canvasId, revision: 8 }
+        : { status: 'unconfirmed', canvasId, error: '编辑器连接中断' };
+      const result = [{ ok: saved, message: '素材节点处理失败', data: { nodeId: 'image-target', canvasSave } }];
+      await post(`/commands/${write.id}/result`, { ok: saved, result });
+
+      const response = await pending;
+      const body = await response.json();
+      if (saved) {
+        assert.equal(response.status, 400);
+        assert.equal(body.success, false);
+        assert.match(body.error, /保存后读回的素材连线或引用发生变化/);
+      } else {
+        assert.equal(response.status, 200);
+        const receipt = body.result.data;
+        assert.equal(receipt.id, write.id);
+        assert.equal(receipt.status, 'failed');
+        assert.deepEqual(receipt.result, result);
+        assert.equal(Object.hasOwn(receipt, 'timedOut'), false);
+        assert.equal(Object.hasOwn(receipt, 'commands'), false);
+      }
+    }
   });
 });

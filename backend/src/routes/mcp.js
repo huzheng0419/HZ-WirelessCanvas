@@ -223,9 +223,39 @@ router.use('/agent/cli', (_req, res) => {
   res.status(404).json({ success: false, code: 'cli_route_not_found', error: '画布后端没有这个 CLI 接口，请检查画布版本。' });
 });
 
+function agentCommandReceipt(record) {
+  const { id, canvasId, status, createdAt, updatedAt, result, continuationIncomplete } = record;
+  return { success: true, data: {
+    id, canvasId, status, createdAt, updatedAt, result,
+    ...(continuationIncomplete && { continuationIncomplete }),
+  } };
+}
+
 router.post('/agent/call', async (req, res) => {
   const controller = new AbortController();
   const pending = new Set();
+  let lastObservedWrite;
+  const sendResult = (result) => {
+    const safeResult = JSON.parse(JSON.stringify(result, (key, value) =>
+      /api[-_]?key|access[-_]?token|refresh[-_]?token|secret|password|authorization/i.test(key) ? '[redacted]' : value));
+    return res.json({ success: true, result: safeResult });
+  };
+  const pendingContinuation = (toolResult) => {
+    if (!pending.size) return null;
+    const record = commandRecords.get([...pending].at(-1));
+    if (!record || (toolResult?.data?.id === record.id && toolResult.data.timedOut === true)) return null;
+    record.continuationIncomplete = true;
+    return {
+      success: true,
+      data: {
+        id: record.id,
+        status: record.status,
+        timedOut: true,
+        continuationIncomplete: true,
+        message: '用 canvas_command_status 核对原命令。回执仅对应已入队的步骤，继续前请读取并核对已有改动。',
+      },
+    };
+  };
   const onClose = () => {
     if (res.writableFinished) return;
     controller.abort();
@@ -239,11 +269,11 @@ router.post('/agent/call', async (req, res) => {
     const { name, arguments: rawArgs, canvasId, approved } = req.body || {};
     const mcp = require(resolveMcpServerPath());
     const args = mcp.prepareAgentToolCall(name, rawArgs, canvasId, approved);
-    const transport = async (apiPath, options = {}, timeoutMs = 30000) => {
+    const transport = async (apiPath, options = {}, timeoutMs = 30000, canvasRead) => {
       controller.signal.throwIfAborted();
       if (apiPath === `/canvas/${encodeURIComponent(canvasId)}` && !options.method) {
         // Read the open editor, not its last autosaved copy.
-        const record = queueCommands(canvasId, [{ action: 'read_canvas' }]);
+        const record = queueCommands(canvasId, [{ action: 'read_canvas', ...canvasRead }]);
         pending.add(record.id);
         try {
           const deadline = Date.now() + 15000;
@@ -271,8 +301,10 @@ router.post('/agent/call', async (req, res) => {
       if (apiPath.startsWith('/mcp/commands/') && !options.method) {
         const record = commandRecords.get(decodeURIComponent(apiPath.slice('/mcp/commands/'.length)));
         if (!record || record.canvasId !== canvasId) throw new Error('命令不存在或已过期');
-        const { claimToken: _claimToken, claimExpiresAt: _claimExpiresAt, ...publicRecord } = record;
-        return { success: true, data: publicRecord };
+        if (['completed', 'failed', 'cancelled'].includes(record.status) && pending.delete(record.id)) {
+          lastObservedWrite = record;
+        }
+        return agentCommandReceipt(record);
       }
       const response = await fetch(`http://127.0.0.1:${config.PORT}/api${apiPath}`, {
         ...options,
@@ -283,12 +315,16 @@ router.post('/agent/call', async (req, res) => {
       if (!response.ok || result.success === false) throw new Error(result.error || `HTTP ${response.status}`);
       return result;
     };
-    const result = await mcp.callToolWithTransport(name, args, transport);
-    const safeResult = JSON.parse(JSON.stringify(result, (key, value) =>
-      /api[-_]?key|access[-_]?token|refresh[-_]?token|secret|password|authorization/i.test(key) ? '[redacted]' : value));
-    res.json({ success: true, result: safeResult });
+    const toolResult = await mcp.callToolWithTransport(name, args, transport);
+    sendResult(pendingContinuation(toolResult) || toolResult);
   } catch (error) {
     if (!controller.signal.aborted && !res.headersSent) {
+      const continuation = pendingContinuation();
+      if (continuation) return sendResult(continuation);
+      const items = lastObservedWrite?.result;
+      if (Array.isArray(items) && items.some((item) => item?.data?.canvasSave?.status === 'unconfirmed')) {
+        return sendResult(agentCommandReceipt(lastObservedWrite));
+      }
       res.status(error.code === 'CONFIRMATION_REQUIRED' ? 409 : 400).json({
         success: false, code: error.code, error: error.message,
       });

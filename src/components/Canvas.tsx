@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import AgentPanel, { type AgentCanvasCommand, type AgentCanvasCommandResult, type AgentCanvasMaterialOption, type AgentCanvasSnapshot } from './AgentPanel';
-import { confirmCanvasCommandSave, isCanvasWriteAction } from '../services/agentMcp';
+import { confirmCanvasCommandSave, isCanvasWriteAction, resolveAgentCanvasTargets } from '../services/agentMcp';
 import { planCanvasMaterialBinding } from '../services/canvasMaterialBinding';
 import { DOUBAO_SEEDREAM_55_IMAGE_SOURCE, SEEDREAM_55_IMAGE_SOURCE } from '../utils/advancedProviders';
 import { CanvasHttpError, deliverMcpCommandResult, postMcpCommandState } from '../services/canvasTransport';
@@ -2791,8 +2791,13 @@ const altDragCloneRef = useRef<{
     return items;
   }, [nodes]);
 
-  const agentCanvasSnapshot = useMemo<AgentCanvasSnapshot>(() => {
+  const buildAgentCanvasSnapshot = useCallback((nodes: Node[], edges: Edge[], targetNodeIds?: readonly string[]): AgentCanvasSnapshot => {
     const activeCanvas = canvases.find((canvas) => canvas.id === activeId);
+    const targets = targetNodeIds ? new Set(targetNodeIds) : null;
+    const visibleNodes = targets ? nodes.filter((node) => targets.has(node.id)) : nodes.slice(0, 80);
+    const visibleEdges = targets
+      ? edges.filter((edge) => targets.has(edge.source) && targets.has(edge.target))
+      : edges.slice(0, 120);
     const summarizeNode = (node: Node) => {
       const data = (node.data || {}) as Record<string, any>;
       const raw =
@@ -2811,18 +2816,20 @@ const altDragCloneRef = useRef<{
       viewport: getViewport(),
       nodeCount: nodes.length,
       edgeCount: edges.length,
-      selectedNodeIds: nodes.filter((node) => node.selected).map((node) => node.id),
-      nodes: nodes.slice(0, 80).map((node) => {
+      selectedNodeIds: nodes.filter((node) => node.selected && (!targets || targets.has(node.id))).map((node) => node.id),
+      targetNodeIds,
+      nodes: visibleNodes.map((node) => {
         const meta = NODE_REGISTRY.find((item) => item.type === node.type);
         return {
           id: node.id,
+          nodeSerialId: getNodeSerialId(node) ?? undefined,
           type: node.type || '',
           label: String((node.data as any)?.label || meta?.label || node.type || ''),
           position: { x: Math.round(node.position.x), y: Math.round(node.position.y) },
           summary: summarizeNode(node),
         };
       }),
-      edges: edges.slice(0, 120).map((edge) => ({
+      edges: visibleEdges.map((edge) => ({
         id: edge.id,
         source: edge.source,
         target: edge.target,
@@ -2830,7 +2837,15 @@ const altDragCloneRef = useRef<{
         targetHandle: edge.targetHandle,
       })),
     };
-  }, [activeId, canvases, nodes, edges, getViewport]);
+  }, [activeId, canvases, getViewport]);
+  const agentCanvasSnapshot = useMemo(
+    () => buildAgentCanvasSnapshot(nodes, edges),
+    [buildAgentCanvasSnapshot, nodes, edges],
+  );
+  const getAgentCanvasSnapshot = (target: string | readonly string[]) => {
+    const nodeIds = typeof target === 'string' ? resolveAgentCanvasTargets(target, nodesRef.current) : target;
+    return nodeIds ? buildAgentCanvasSnapshot(nodesRef.current, edgesRef.current, nodeIds) : agentCanvasSnapshot;
+  };
 
   const executeAgentCanvasCommands = useCallback(
     async (commands: AgentCanvasCommand[]): Promise<AgentCanvasCommandResult[]> => {
@@ -2940,8 +2955,15 @@ const altDragCloneRef = useRef<{
         try {
           switch (command.action) {
             case 'read_canvas': {
+              const nodeIds = Array.isArray(command.nodeIds) ? new Set(command.nodeIds) : null;
+              const nodes = nodesRef.current;
+              const edges = edgesRef.current;
               results.push({ ok: true, action: command.action, message: '已读取当前画布', data: {
-                id: targetCanvasId, nodes: nodesRef.current, edges: edgesRef.current,
+                id: targetCanvasId,
+                nodes: nodeIds ? nodes.filter((node) => nodeIds.has(node.id)) : nodes,
+                edges: command.includeEdges === false ? []
+                  : nodeIds ? edges.filter((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target)) : edges,
+                totalNodeCount: nodes.length,
                 viewport: getViewport(), nextNodeSerialId: nextNodeSerialIdRef.current,
               } });
               break;
@@ -3154,7 +3176,7 @@ const altDragCloneRef = useRef<{
                 message: found
                   ? `节点数据已更新${referenceUploadId ? `，参考图已改由上传素材节点提供（${referenceUrls.length} 张）` : ''}`
                   : `未找到节点：${command.nodeId}`,
-                data: referenceUploadId ? { uploadNodeId: referenceUploadId, referenceCount: referenceUrls.length } : undefined,
+                data: { nodeId: command.nodeId, ...(referenceUploadId ? { uploadNodeId: referenceUploadId, referenceCount: referenceUrls.length } : {}) },
               });
               break;
             }
@@ -3187,7 +3209,7 @@ const altDragCloneRef = useRef<{
                 found = true;
                 return { ...node, position: { x, y } };
               }));
-              results.push({ ok: found, action: command.action, message: found ? '节点位置已更新' : `未找到节点：${command.nodeId}` });
+              results.push({ ok: found, action: command.action, message: found ? '节点位置已更新' : `未找到节点：${command.nodeId}`, data: { nodeId: command.nodeId } });
               break;
             }
             case 'add_edge': {
@@ -3560,6 +3582,7 @@ const altDragCloneRef = useRef<{
             ok: false,
             action: (command as any).action || 'unknown',
             message: error?.message || String(error),
+            ...('nodeId' in command ? { data: { nodeId: command.nodeId } } : {}),
           });
         }
       }
@@ -4558,8 +4581,9 @@ const altDragCloneRef = useRef<{
               window.clearTimeout(timer);
               resolve();
             };
-            const unsub = useRunBusStore.subscribe((state) => {
-              if (state.lastDone && state.lastDone.id === id) finish();
+            const unsub = useRunBusStore.subscribe((state, previous) => {
+              const last = state.lastDone;
+              if (last && last !== previous.lastDone && last.id === id) finish();
               if (cancelRunRef.current) finish();
             });
             const timer = window.setTimeout(finish, 60 * 60 * 1000);
@@ -4601,9 +4625,9 @@ const altDragCloneRef = useRef<{
               window.clearTimeout(timer);
               resolve();
             };
-            const unsub = useRunBusStore.subscribe((state) => {
+            const unsub = useRunBusStore.subscribe((state, previous) => {
               const last = state.lastDone;
-              if (last && last.ts >= startedAt && pending.delete(last.id)) {
+              if (last && last !== previous.lastDone && last.ts >= startedAt && pending.delete(last.id)) {
                 doneCount += 1;
                 setBatchProgress(total, doneCount);
               }
@@ -7730,6 +7754,7 @@ const altDragCloneRef = useRef<{
         isOpen={agentPanelOpen}
         onClose={() => setAgentPanelOpen(false)}
         snapshot={agentCanvasSnapshot}
+        getCanvasSnapshot={getAgentCanvasSnapshot}
         canvasMaterials={agentCanvasMaterials}
         canvasImportRequest={agentImportRequest}
         onExecuteCommands={executeAgentCanvasCommands}

@@ -37,6 +37,10 @@ const tools = [
           type: 'boolean',
           description: '可选，默认 true。传 nodeIds 时，是否连带返回两端都在结果集内的连线；传 false 则 edges 返回空数组。',
         },
+        fullCanvas: {
+          type: 'boolean',
+          description: '内置 Agent 可传 true 取消对本轮目标节点的默认筛选。需要指定节点时直接传 nodeIds。',
+        },
       },
       required: ['canvasId'],
       additionalProperties: false,
@@ -1841,9 +1845,9 @@ async function enqueueCanvasCommands(args, commands, defaultTimeoutMs) {
   return { success: true, data: { id: commandId, status: current?.data?.status || 'queued', timedOut: true, message: '用 canvas_command_status 查询原命令。' } };
 }
 
-async function requestApi(path, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
+async function requestApi(path, options = {}, timeoutMs = REQUEST_TIMEOUT_MS, canvasRead) {
   const transport = apiTransport.getStore();
-  if (transport) return transport(path, options, timeoutMs);
+  if (transport) return transport(path, options, timeoutMs, canvasRead);
   const effectiveTimeoutMs = Math.max(1000, Number(timeoutMs) || REQUEST_TIMEOUT_MS);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), effectiveTimeoutMs);
@@ -1886,8 +1890,12 @@ async function callTool(name, rawArgs) {
       return requestApi('/canvas');
     case 'canvas_get': {
       const canvasId = encodeURIComponent(requireString(args, 'canvasId'));
-      const result = await requestApi(`/canvas/${canvasId}`);
       const wanted = Array.isArray(args.nodeIds) ? args.nodeIds.map((id) => String(id)) : null;
+      const includeEdges = args.includeEdges !== false;
+      const canvasRead = wanted || !includeEdges || args.materialsOnly === true
+        ? { nodeIds: wanted ?? undefined, includeEdges: includeEdges && args.materialsOnly !== true }
+        : undefined;
+      const result = await requestApi(`/canvas/${canvasId}`, undefined, undefined, canvasRead);
       if (args.materialsOnly === true) {
         const canvas = canvasData(result);
         const nodes = wanted ? (canvas.nodes || []).filter((node) => wanted.includes(node.id)) : canvas.nodes;
@@ -1897,7 +1905,6 @@ async function callTool(name, rawArgs) {
         ].some((value) => String(value ?? '').toLowerCase().includes(query)));
         return { success: true, data: { canvasId: args.canvasId, materials } };
       }
-      const includeEdges = args.includeEdges !== false;
       if (!wanted && includeEdges) return result;
       const sourceNodes = Array.isArray(result?.data?.nodes) ? result.data.nodes : [];
       const sourceEdges = Array.isArray(result?.data?.edges) ? result.data.edges : [];
@@ -1913,11 +1920,11 @@ async function callTool(name, rawArgs) {
           if (node) nodes.push(node);
         }
       }
+      const keep = new Set(nodes.map((node) => String(node.id)));
       let edges = sourceEdges;
       if (!includeEdges) {
         edges = [];
       } else if (wanted) {
-        const keep = new Set(nodes.map((node) => String(node.id)));
         edges = sourceEdges.filter((edge) => keep.has(String(edge?.source)) && keep.has(String(edge?.target)));
       }
       return {
@@ -1927,9 +1934,9 @@ async function callTool(name, rawArgs) {
           nodes,
           edges,
           truncated: true,
-          totalNodeCount: sourceNodes.length,
+          totalNodeCount: result?.data?.totalNodeCount ?? sourceNodes.length,
           returnedNodeCount: nodes.length,
-          missingNodeIds: wanted ? wanted.filter((id) => !sourceNodes.some((node) => String(node?.id) === id)) : undefined,
+          missingNodeIds: wanted ? wanted.filter((id) => !keep.has(id)) : undefined,
         },
       };
     }
@@ -2029,7 +2036,8 @@ async function callTool(name, rawArgs) {
       return result;
     }
     case 'canvas_find_nodes': {
-      const canvas = canvasData(await requestApi(`/canvas/${encodeURIComponent(requireString(args, 'canvasId'))}`));
+      const canvasId = encodeURIComponent(requireString(args, 'canvasId'));
+      const canvas = canvasData(await requestApi(`/canvas/${canvasId}`, undefined, undefined, { includeEdges: false }));
       const query = String(args.query || '').trim().toLowerCase();
       const serialQuery = query.match(/^(?:g|#|节点)?\s*(\d+)$/)?.[1];
       const type = String(args.type || '').trim().toLowerCase();
@@ -2072,12 +2080,13 @@ async function callTool(name, rawArgs) {
     case 'canvas_wait_task': {
       const canvasId = requireString(args, 'canvasId');
       const nodeId = requireString(args, 'nodeId');
+      const taskScope = { nodeIds: [nodeId], includeEdges: false };
       const timeoutMs = Math.max(1000, Math.min(Number(args.timeoutMs) || 1800000, 2 * 60 * 60 * 1000));
       const intervalMs = Math.max(300, Math.min(Number(args.intervalMs) || 1000, 10000));
       const deadline = Date.now() + timeoutMs;
       let last = null;
       while (Date.now() < deadline) {
-        const canvas = canvasData(await requestApi(`/canvas/${encodeURIComponent(canvasId)}`));
+        const canvas = canvasData(await requestApi(`/canvas/${encodeURIComponent(canvasId)}`, undefined, undefined, taskScope));
         const node = (canvas.nodes || []).find((item) => item.id === nodeId);
         if (!node) throw new Error(`未找到节点：${nodeId}`);
         last = node;
@@ -2090,10 +2099,12 @@ async function callTool(name, rawArgs) {
       return { status: 'timeout', nodeId, taskId: last?.data?.taskId || null, outputs: last ? nodeOutputs(last) : [], error: '等待任务超时' };
     }
     case 'canvas_get_outputs': {
-      const canvas = canvasData(await requestApi(`/canvas/${encodeURIComponent(requireString(args, 'canvasId'))}`));
-      const wanted = args.nodeId ? new Set([String(args.nodeId)]) : null;
+      const canvasId = encodeURIComponent(requireString(args, 'canvasId'));
+      const nodeId = args.nodeId ? String(args.nodeId) : null;
+      const outputScope = { nodeIds: nodeId ? [nodeId] : undefined, includeEdges: false };
+      const canvas = canvasData(await requestApi(`/canvas/${canvasId}`, undefined, undefined, outputScope));
       const nodes = (canvas.nodes || [])
-        .filter((node) => !wanted || wanted.has(node.id))
+        .filter((node) => !nodeId || nodeId === node.id)
         .map((node) => ({
           nodeId: node.id,
           type: node.type,
