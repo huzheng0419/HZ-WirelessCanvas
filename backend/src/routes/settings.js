@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const multer = require("multer");
 const config = require("../config");
+const { getOutputDirectory, setOutputDirectory } = require('../utils/outputStorage');
 const {
   ensureRequiredAdvancedProviders,
   maskAdvancedProviders,
@@ -352,6 +353,34 @@ router.get("/", (_req, res) => {
 router.get("/raw", (_req, res) => {
   const settings = loadSettings();
   res.json({ success: true, data: settings });
+});
+
+function localOutputSettings(req, res, next) {
+  const origin = req.get('Origin');
+  if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+    || (origin && !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(origin))) {
+    return res.status(403).json({ success: false, error: '请在服务器本机打开画布修改生成结果目录。' });
+  }
+  next();
+}
+
+router.get("/output-directory", localOutputSettings, (_req, res) => {
+  try {
+    res.json({ success: true, data: getOutputDirectory() });
+  } catch {
+    res.status(500).json({ success: false, error: '无法读取生成结果目录设置。' });
+  }
+});
+
+router.put("/output-directory", localOutputSettings, (req, res) => {
+  if (!req.is('application/json') || typeof req.body?.selectedFolder !== 'string') {
+    return res.status(400).json({ success: false, error: '请输入生成结果目录。' });
+  }
+  try {
+    res.json({ success: true, data: setOutputDirectory(req.body.selectedFolder) });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.code ? '无法写入该目录，请检查路径、磁盘和权限。' : error.message });
+  }
 });
 
 router.get("/task-completion-sound", (_req, res) => {

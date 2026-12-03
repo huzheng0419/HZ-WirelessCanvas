@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const config = require('../../config');
+const { newOutputFile, outputUrlFromFile, resolveOutputPath } = require('../../utils/outputStorage');
 
 const RESOURCE_DB_FILE = 'resource_library.json';
 const REMOTE_FETCH_TIMEOUT_MS = 30_000;
@@ -172,9 +173,8 @@ function resolveResourceLocalPath(cleanPath) {
 
 function resolveT8LocalPath(value) {
   const clean = toLocalPathnameIfSameApp(value).split(/[?#]/)[0];
+  if (/^\/(?:files\/)?output\//.test(clean)) return resolveOutputPath(clean);
   const rules = [
-    ['/files/output/', config.OUTPUT_DIR],
-    ['/output/', config.OUTPUT_DIR],
     ['/files/input/', config.INPUT_DIR],
     ['/input/', config.INPUT_DIR],
   ];
@@ -266,14 +266,15 @@ function createAiWatermarkOutputPath(sourcePath, label = 'clean', extOverride = 
   const ext = extOverride || sourceExt || '.png';
   const safeLabel = String(label || 'clean').replace(/[^a-z0-9_-]/gi, '_').slice(0, 40) || 'clean';
   const filename = `aiwm_${safeLabel}_${randomSuffix()}${ext}`;
-  fs.mkdirSync(config.OUTPUT_DIR, { recursive: true });
-  return path.join(config.OUTPUT_DIR, filename);
+  const output = newOutputFile(filename);
+  fs.mkdirSync(output.directory, { recursive: true });
+  return output.path;
 }
 
 function outputUrlFromPath(filePath) {
-  const resolved = assertInside(config.OUTPUT_DIR, filePath);
-  if (!resolved) throw new Error('输出文件不在 output 目录内');
-  return `/files/output/${encodeURIComponent(path.basename(resolved))}`;
+  const url = outputUrlFromFile(filePath);
+  if (!url) throw new Error('输出文件不在 output 目录内');
+  return url;
 }
 
 module.exports = {

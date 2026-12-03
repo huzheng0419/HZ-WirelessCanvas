@@ -5,6 +5,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const config = require('../config');
+const { resolveOutputPath } = require('../utils/outputStorage');
 
 const router = express.Router();
 
@@ -61,12 +62,10 @@ function resolveKnownLocalFile(url) {
   if (!clean) return null;
   const decodeTail = (prefix) => decodeURIComponent(clean.slice(prefix.length)).replace(/^[/\\]+/, '');
   if (clean.startsWith('/files/output/')) {
-    const rel = decodeTail('/files/output/');
-    return assertInside(config.OUTPUT_DIR, path.join(config.OUTPUT_DIR, rel));
+    return resolveOutputPath(clean);
   }
   if (clean.startsWith('/output/')) {
-    const rel = decodeTail('/output/');
-    return assertInside(config.OUTPUT_DIR, path.join(config.OUTPUT_DIR, rel));
+    return resolveOutputPath(clean);
   }
   if (clean.startsWith('/files/input/')) {
     const rel = decodeTail('/files/input/');

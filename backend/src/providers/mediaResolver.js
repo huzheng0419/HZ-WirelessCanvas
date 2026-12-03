@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const config = require('../config');
+const { resolveOutputPath } = require('../utils/outputStorage');
 
 const DEFAULT_BASE_URL = `http://127.0.0.1:${config.PORT}`;
 
@@ -149,11 +150,10 @@ function resolveT8LocalMediaPath(value, options = {}) {
   const text = String(value || '').trim().split(/[?#]/)[0];
   const resourcePath = resolveResourceLibraryMediaPath(text, options);
   if (resourcePath?.path) return resourcePath.path;
+  if (/^\/(?:files\/)?output\//.test(text)) return resolveOutputPath(text);
   const rules = [
     ['/files/input/', config.INPUT_DIR],
     ['/input/', config.INPUT_DIR],
-    ['/files/output/', config.OUTPUT_DIR],
-    ['/output/', config.OUTPUT_DIR],
     ['/files/thumbnails/', config.THUMBNAILS_DIR],
   ];
   for (const [prefix, root] of rules) {

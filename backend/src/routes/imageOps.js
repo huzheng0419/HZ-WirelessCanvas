@@ -10,6 +10,7 @@ const fsp = require('fs').promises;
 const path = require('path');
 const sharp = require('sharp');
 const config = require('../config');
+const { newOutputFile, resolveOutputPath } = require('../utils/outputStorage');
 
 const router = express.Router();
 const RESOURCE_DB_FILE = 'resource_library.json';
@@ -64,13 +65,13 @@ function resolveLocalUrl(url) {
   const clean = toLocalPathnameIfSameApp(url).split(/[?#]/)[0];
   const decodeTail = (prefix) => decodeURIComponent(clean.slice(prefix.length)).replace(/^[/\\]+/, '');
   if (clean.startsWith('/files/output/')) {
-    return assertInside(config.OUTPUT_DIR, path.join(config.OUTPUT_DIR, decodeTail('/files/output/')));
+    return resolveOutputPath(clean);
   }
   if (clean.startsWith('/files/input/')) {
     return assertInside(config.INPUT_DIR, path.join(config.INPUT_DIR, decodeTail('/files/input/')));
   }
   if (clean.startsWith('/output/')) {
-    return assertInside(config.OUTPUT_DIR, path.join(config.OUTPUT_DIR, decodeTail('/output/')));
+    return resolveOutputPath(clean);
   }
   if (clean.startsWith('/input/')) {
     return assertInside(config.INPUT_DIR, path.join(config.INPUT_DIR, decodeTail('/input/')));
@@ -120,9 +121,9 @@ async function fetchImageBuffer(url) {
 // 异步保存 (不阻塞 event loop, grid-crop 并发场景必需)
 async function saveBufferAsync(buf, ext = 'png') {
   const filename = `op_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const filePath = path.join(config.OUTPUT_DIR, filename);
-  await fsp.writeFile(filePath, buf);
-  return `/files/output/${filename}`;
+  const output = newOutputFile(filename);
+  await fsp.writeFile(output.path, buf);
+  return output.url;
 }
 
 // 根据 meta.format 选输出格式, 避免全部重编为 PNG (高压缩低速).

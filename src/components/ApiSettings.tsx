@@ -25,6 +25,7 @@ import {
   type ComfyFieldMapping,
 } from '../utils/comfyuiWorkflow';
 import PromptTextarea from './PromptTextarea';
+import OutputDirectorySetting from './OutputDirectorySetting';
 
 interface ApiSettingsModalProps {
   open: boolean;
@@ -3256,6 +3257,8 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
               </div>
             )}
           </div>
+
+          <OutputDirectorySetting inputClass={inputCls} labelClass={labelCls} hintClass={hintCls} />
 
           {/* 任务完成提示音 */}
           {/* v1.2.10.2: 文件自动保存路径 */}

@@ -4,6 +4,7 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const config = require('../config');
+const { activeLocation, newOutputFile, resolveOutputPath } = require('../utils/outputStorage');
 const { streamAssetResponse, withAssetDownload } = require('../utils/assetDownload');
 const settingsRouter = require('./settings');
 const { rememberExternalVideoSubmission, getExternalVideoSubmission } = require('./externalVideoSubmissions');
@@ -105,19 +106,22 @@ function outputExtFromUrl(url, fallback = '.png') {
   return fallback;
 }
 
-async function writeOutputBuffer(buffer, ext) {
-  await fsp.mkdir(config.OUTPUT_DIR, { recursive: true });
+async function writeOutputBuffer(buffer, ext, location) {
   const suffix = crypto.randomBytes(4).toString('hex');
   const filename = `external_${Date.now()}_${suffix}${ext || '.png'}`;
-  await fsp.writeFile(path.join(config.OUTPUT_DIR, filename), buffer);
-  return `/files/output/${filename}`;
+  const output = newOutputFile(filename, location);
+  await fsp.mkdir(output.directory, { recursive: true });
+  await fsp.writeFile(output.path, buffer);
+  return output.url;
 }
 
 async function hashSavedOutput(url) {
   if (!url.startsWith('/files/output/')) return '';
   try {
     const hash = crypto.createHash('sha256');
-    for await (const chunk of fs.createReadStream(path.join(config.OUTPUT_DIR, path.basename(url)))) {
+    const file = resolveOutputPath(url, { existing: true });
+    if (!file) return '';
+    for await (const chunk of fs.createReadStream(file)) {
       hash.update(chunk);
     }
     return hash.digest('hex');
@@ -138,7 +142,7 @@ async function saveOneMediaOutput(url, kind = 'image', options = {}) {
   const dataMatch = text.match(/^data:([^;,]+);base64,(.+)$/i);
   if (dataMatch) {
     const ext = outputExtFromMime(dataMatch[1], defaultExtForKind(kind));
-    return await writeOutputBuffer(Buffer.from(dataMatch[2], 'base64'), ext);
+    return await writeOutputBuffer(Buffer.from(dataMatch[2], 'base64'), ext, options.outputLocation);
   }
   if (/^https?:\/\//i.test(text)) {
     return withAssetDownload(async () => {
@@ -156,9 +160,10 @@ async function saveOneMediaOutput(url, kind = 'image', options = {}) {
       }
       const ext = outputExtFromMime(res.headers?.get('content-type'), outputExtFromUrl(text, defaultExtForKind(kind)));
       const filename = `external_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${ext}`;
-      await fsp.mkdir(config.OUTPUT_DIR, { recursive: true });
-      await streamAssetResponse(res, path.join(config.OUTPUT_DIR, filename));
-      return `/files/output/${filename}`;
+      const output = newOutputFile(filename, options.outputLocation);
+      await fsp.mkdir(output.directory, { recursive: true });
+      await streamAssetResponse(res, output.path);
+      return output.url;
     });
   }
   if (text.startsWith('/files/output/')) return text;
@@ -185,7 +190,8 @@ async function saveImageOutputs(urls, options = {}) {
     if (!saved) continue;
     const contentKey = await hashSavedOutput(saved);
     if (contentKey && seenContent.has(contentKey)) {
-      if (saved !== raw) await fsp.rm(path.join(config.OUTPUT_DIR, path.basename(saved)), { force: true }).catch(() => {});
+      const file = saved !== raw && resolveOutputPath(saved, { existing: true });
+      if (file) await fsp.rm(file, { force: true }).catch(() => {});
       continue;
     }
     if (contentKey) seenContent.add(contentKey);
@@ -204,18 +210,22 @@ async function saveOneVideoOutput(url, options = {}) {
   } catch {
     // Keep data URLs and local paths keyed by their exact value.
   }
+  const outputLocation = activeLocation();
+  remoteKey = JSON.stringify([outputLocation.directory, remoteKey]);
   const cached = savedVideoByRemoteKey.get(remoteKey);
   if (cached) return cached;
   const activeSave = savingVideoByRemoteKey.get(remoteKey);
   if (activeSave) return activeSave;
 
   const savePromise = (async () => {
-    let saved = await saveOneMediaOutput(raw, 'video', options);
+    let saved = await saveOneMediaOutput(raw, 'video', { ...options, outputLocation });
     if (!saved) return '';
-    const contentKey = await hashSavedOutput(saved);
+    const hash = await hashSavedOutput(saved);
+    const contentKey = hash ? JSON.stringify([outputLocation.directory, hash]) : '';
     const duplicate = contentKey ? savedVideoByContentHash.get(contentKey) : '';
     if (duplicate && duplicate !== saved && saved !== raw) {
-      try { await fsp.unlink(path.join(config.OUTPUT_DIR, path.basename(saved))); } catch {}
+      const file = resolveOutputPath(saved, { existing: true });
+      if (file) await fsp.unlink(file).catch(() => {});
       saved = duplicate;
     }
     savedVideoByRemoteKey.set(remoteKey, saved);

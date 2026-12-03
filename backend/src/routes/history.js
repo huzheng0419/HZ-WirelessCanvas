@@ -4,7 +4,7 @@ const express = require('express');
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
-const config = require('../config');
+const { outputLocations, outputUrl } = require('../utils/outputStorage');
 
 const router = express.Router();
 
@@ -53,14 +53,6 @@ function kindFromFile(filePath) {
   return '';
 }
 
-function encodeRelUrl(rel) {
-  return String(rel || '')
-    .split(/[\\/]+/)
-    .filter(Boolean)
-    .map((part) => encodeURIComponent(part))
-    .join('/');
-}
-
 async function walkFiles(root, limit = 2000) {
   const out = [];
   async function walk(dir) {
@@ -92,36 +84,34 @@ router.get('/items', async (req, res) => {
     const kind = KINDS.has(requestedKind) ? requestedKind : '';
     const q = String(req.query.q || '').trim().toLowerCase();
     const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 300));
-    const root = config.OUTPUT_DIR;
-    await fsp.mkdir(root, { recursive: true });
-    const rootResolved = path.resolve(root);
-    const files = await walkFiles(rootResolved, 5000);
     const items = [];
+    for (const location of outputLocations()) {
+      const root = location.directory;
+      const files = await walkFiles(root, 5000);
 
-    for (const filePath of files) {
-      const itemKind = kindFromFile(filePath);
-      if (!itemKind) continue;
-      if (kind && itemKind !== kind) continue;
-      const rel = path.relative(rootResolved, filePath);
-      if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
-      const title = path.basename(filePath);
-      if (q && !title.toLowerCase().includes(q) && !rel.toLowerCase().includes(q)) continue;
-      const stat = await fsp.stat(filePath);
-      const encodedRel = encodeRelUrl(rel);
-      const url = `/files/output/${encodedRel}`;
-      items.push({
-        id: Buffer.from(rel).toString('base64url'),
-        kind: itemKind,
-        title,
-        originalName: title,
-        relPath: rel.replace(/\\/g, '/'),
-        fileUrl: url,
-        thumbUrl: itemKind === 'image' || itemKind === 'panorama' ? url : '',
-        mime: mimeFromExt(normalizeExt(filePath)),
-        size: stat.size,
-        createdAt: stat.birthtimeMs || stat.ctimeMs || stat.mtimeMs,
-        updatedAt: stat.mtimeMs,
-      });
+      for (const filePath of files) {
+        const itemKind = kindFromFile(filePath);
+        if (!itemKind || (kind && itemKind !== kind)) continue;
+        const rel = path.relative(root, filePath);
+        const title = path.basename(filePath);
+        if (title.startsWith('.') || (q && !title.toLowerCase().includes(q) && !rel.toLowerCase().includes(q))) continue;
+        const stat = await fsp.stat(filePath).catch(() => null);
+        if (!stat) continue;
+        const url = outputUrl(location, rel);
+        items.push({
+          id: Buffer.from(location.id ? url : rel).toString('base64url'),
+          kind: itemKind,
+          title,
+          originalName: title,
+          relPath: rel.replace(/\\/g, '/'),
+          fileUrl: url,
+          thumbUrl: itemKind === 'image' || itemKind === 'panorama' ? url : '',
+          mime: mimeFromExt(normalizeExt(filePath)),
+          size: stat.size,
+          createdAt: stat.birthtimeMs || stat.ctimeMs || stat.mtimeMs,
+          updatedAt: stat.mtimeMs,
+        });
+      }
     }
 
     items.sort((a, b) => b.updatedAt - a.updatedAt);

@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const config = require('../config');
+const { resolveOutputPath } = require('../utils/outputStorage');
 
 const RESOURCE_DB_FILE = 'resource_library.json';
 const REMOTE_FETCH_TIMEOUT_MS = 30_000;
@@ -160,9 +161,8 @@ function resolveResourceLocalPath(cleanPath) {
 
 function resolveT8LocalPath(value) {
   const clean = toLocalPathnameIfSameApp(value).split(/[?#]/)[0];
+  if (/^\/(?:files\/)?output\//.test(clean)) return resolveOutputPath(clean);
   const rules = [
-    ['/files/output/', config.OUTPUT_DIR],
-    ['/output/', config.OUTPUT_DIR],
     ['/files/input/', config.INPUT_DIR],
     ['/input/', config.INPUT_DIR],
   ];

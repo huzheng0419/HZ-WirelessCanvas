@@ -9,6 +9,7 @@ const fs = require("fs"); const fsp = fs.promises;
 const path = require("path");
 const multer = require("multer");
 const config = require("../config");
+const { newOutputFile } = require('../utils/outputStorage');
 const { tryDecodeDuckPayload } = require("../utils/duckPayload");
 const { findGptImageSize } = require("../utils/gptImageSize");
 const { normalizeLlmMessageMedia, serializeCinematicLlmRequest } = require("../providers/llmMedia");
@@ -108,11 +109,11 @@ function rememberCompletedVideoUrl(tid, url) {
 }
 
 async function saveRemoteImage(url) {
-  try { const r = await fetch(url); if (!r.ok) throw new Error("DL fail "+r.status); const b = Buffer.from(await r.arrayBuffer()); const ext = (url.match(/\.(png|jpe?g|webp|gif)/i)?.[1]||"png").toLowerCase(); const fn = "img_"+Date.now()+"_"+Math.random().toString(36).slice(2,6)+"."+ext; const fp = path.join(config.OUTPUT_DIR,fn); await fsp.writeFile(fp,b); return "/files/output/"+fn; } catch(e) { console.error("saveRemoteImage:",e.message); return url; }
+  try { const r = await fetch(url); if (!r.ok) throw new Error("DL fail "+r.status); const b = Buffer.from(await r.arrayBuffer()); const ext = (url.match(/\.(png|jpe?g|webp|gif)/i)?.[1]||"png").toLowerCase(); const fn = "img_"+Date.now()+"_"+Math.random().toString(36).slice(2,6)+"."+ext; const output = newOutputFile(fn); await fsp.writeFile(output.path,b); return output.url; } catch(e) { console.error("saveRemoteImage:",e.message); return url; }
 }
 
 async function saveRemoteAudio(url) {
-  try { const r = await fetch(url); if (!r.ok) throw new Error("DL fail "+r.status); const b = Buffer.from(await r.arrayBuffer()); const ext = (url.match(/\.(mp3|wav|m4a|ogg|flac|aac)/i)?.[1]||"mp3").toLowerCase(); const fn = "audio_"+Date.now()+"_"+Math.random().toString(36).slice(2,6)+"."+ext; const fp = path.join(config.OUTPUT_DIR,fn); await fsp.writeFile(fp,b); return "/files/output/"+fn; } catch(e) { console.error("saveRemoteAudio:",e.message); return url; }
+  try { const r = await fetch(url); if (!r.ok) throw new Error("DL fail "+r.status); const b = Buffer.from(await r.arrayBuffer()); const ext = (url.match(/\.(mp3|wav|m4a|ogg|flac|aac)/i)?.[1]||"mp3").toLowerCase(); const fn = "audio_"+Date.now()+"_"+Math.random().toString(36).slice(2,6)+"."+ext; const output = newOutputFile(fn); await fsp.writeFile(output.path,b); return output.url; } catch(e) { console.error("saveRemoteAudio:",e.message); return url; }
 }
 
 
@@ -850,8 +851,9 @@ async function saveRemoteVideo(url) {
       const mime = String(dataMatch[1] || "").toLowerCase();
       const ext = mime.includes("webm") ? "webm" : mime.includes("quicktime") ? "mov" : "mp4";
       const fn = "video_"+Date.now()+"_"+Math.random().toString(36).slice(2,6)+"."+ext;
-      const fp = path.join(config.OUTPUT_DIR,fn); await fsp.writeFile(fp,Buffer.from(dataMatch[2], "base64"));
-      return "/files/output/"+fn;
+      const output = newOutputFile(fn);
+      await fsp.writeFile(output.path, Buffer.from(dataMatch[2], "base64"));
+      return output.url;
     }
     if (String(url || "").startsWith("/files/output/")) return url;
     const r = await fetch(url);
@@ -859,8 +861,9 @@ async function saveRemoteVideo(url) {
     const buf = Buffer.from(await r.arrayBuffer());
     const ext = (url.match(/\.(mp4|webm|mov)/i)?.[1]||"mp4").toLowerCase();
     const fn = "video_"+Date.now()+"_"+Math.random().toString(36).slice(2,6)+"."+ext;
-    const fp = path.join(config.OUTPUT_DIR,fn); await fsp.writeFile(fp,buf);
-    return "/files/output/"+fn;
+    const output = newOutputFile(fn);
+    await fsp.writeFile(output.path, buf);
+    return output.url;
   } catch(e) { console.error("saveRemoteVideo:",e.message); return url; }
 }
 

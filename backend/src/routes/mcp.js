@@ -126,7 +126,7 @@ async function replyAgentCli(res, operation, stream = false) {
     else res.json({ success: true, data });
   } catch (error) {
     if (controller.signal.aborted) return;
-    if (res.headersSent) send({ type: 'error', message: error.message });
+    if (res.headersSent) send({ type: 'error', message: error.message, ...(error.status === 401 && { loginRequired: true }) });
     else res.status(error.status || 500).json({ success: false, error: error.message });
   } finally {
     res.off('close', abort);

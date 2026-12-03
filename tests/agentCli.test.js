@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { requestAgentCliTurn, requestCodexLogin, requestDoubaoLogin, requestWorkbuddyLogin } from '../src/services/agentCli.ts';
+import { AgentCliLoginRequired, requestAgentCliTurn, requestCodexLogin, requestDoubaoLogin, requestWorkbuddyLogin } from '../src/services/agentCli.ts';
 import { runAgentToolLoop } from '../src/services/agentMcp.ts';
 
 const require = createRequire(import.meta.url);
@@ -294,6 +294,17 @@ test('both Agent CLI requests preserve uploaded image and video parts', async (t
   }
 });
 
+test('a streamed CLI authentication failure asks the Agent to reconnect', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(
+    '{"type":"progress","phase":"locating"}\n{"type":"error","message":"请重新连接助手","loginRequired":true}\n',
+    { headers: { 'content-type': 'application/x-ndjson' } },
+  ));
+  await assert.rejects(
+    requestAgentCliTurn('codex-cli', [], new AbortController().signal, undefined, () => {}),
+    AgentCliLoginRequired,
+  );
+});
+
 test('Agent switch requests opt in to reauthorization and keep the existing login transport', async (t) => {
   const status = { available: true, signedIn: true, message: '已登录' };
   const image = 'data:image/png;base64,iVBORw0KGgo=';
@@ -546,7 +557,7 @@ test('WorkBuddy CLI requests disable native tools and return canvas suggestions 
   assert.equal(followup.status, 200, JSON.stringify(await followup.json()));
   const signedOut = await turn([{ ...messages[0] }, { role: 'user', content: `${messages[1].content} 模拟未登录` }]);
   assert.equal(signedOut.status, 401);
-  assert.match((await signedOut.json()).error, /codebuddy/i);
+  assert.match((await signedOut.json()).error, /连接 WorkBuddy/);
   const binary = await turn([messages[0], { role: 'user', content: [{ type: 'video_url', video_url: { url: '/files/input/sample.mp4' } }] }]);
   assert.equal(binary.status, 400);
   process.env.T8PC_WORKBUDDY_CLI_PATH = join(sandbox, 'missing');
@@ -1048,7 +1059,7 @@ test('local Agent CLI routes use stdin and return replies from both CLI protocol
   assert.equal((await missing.json()).code, 'cli_route_not_found');
   const doubaoStatus = await (await fetch(`${base}/status?runtime=doubao-cli`)).json();
   assert.equal(doubaoStatus.data.signedIn, false);
-  assert.match(doubaoStatus.data.message, /豆包扫码登录/);
+  assert.match(doubaoStatus.data.message, /连接豆包.*扫码/);
 
   await mkdir(config.INPUT_DIR);
   await sharp({ create: { width: 4, height: 3, channels: 3, background: '#ee7700' } }).png().toFile(join(config.INPUT_DIR, 'sample.png'));

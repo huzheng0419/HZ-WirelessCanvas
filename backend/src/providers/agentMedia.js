@@ -3,6 +3,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const sharp = require('sharp');
 const config = require('../config');
+const { resolveOutputPath } = require('../utils/outputStorage');
 const { extractVideoFramesToDataUrls, extractVideoFrameSamples, resolveBundledFfmpeg } = require('./llmMedia');
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -19,15 +20,16 @@ const EXTENSIONS = {
 };
 
 async function resolveAgentFile(url, kind) {
-  const match = /^\/files\/(input|output)\/([^/?#]+)$/.exec(String(url || ''));
+  const match = /^\/files\/(input|output)\/([^?#]+)$/.exec(String(url || ''));
   if (!match) throw new Error('智能体附件必须是已上传到本地画布的素材');
-  const name = decodeURIComponent(match[2]);
-  if (name.includes('/') || name.includes('\\') || !EXTENSIONS[kind].has(path.extname(name).toLowerCase())) {
+  const output = match[1] === 'output' ? resolveOutputPath(url, { existing: true }) : null;
+  const name = output ? path.basename(output) : decodeURIComponent(match[2]);
+  if ((match[1] === 'output' && !output) || name.includes('/') || name.includes('\\') || !EXTENSIONS[kind].has(path.extname(name).toLowerCase())) {
     throw new Error('附件格式或路径无效');
   }
-  const root = await fs.realpath(match[1] === 'input' ? config.INPUT_DIR : config.OUTPUT_DIR);
-  const file = await fs.realpath(path.join(root, name));
-  if (!file.startsWith(root + path.sep)) throw new Error('附件超出素材目录');
+  const root = output ? null : await fs.realpath(config.INPUT_DIR);
+  const file = output || await fs.realpath(path.join(root, name));
+  if (root && !file.startsWith(root + path.sep)) throw new Error('附件超出素材目录');
   const stat = await fs.stat(file);
   if (!stat.isFile() || !stat.size || stat.size > MAX_BYTES) throw new Error('附件为空或超过 20MB，请裁剪或压缩后上传');
   return { file, stat };

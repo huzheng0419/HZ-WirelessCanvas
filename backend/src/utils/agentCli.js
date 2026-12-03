@@ -7,6 +7,7 @@ const { StringDecoder } = require('node:string_decoder');
 const { randomUUID } = require('node:crypto');
 const sharp = require('sharp');
 const config = require('../config');
+const { newOutputFile } = require('./outputStorage');
 const { resolveT8LocalMediaPath } = require('../providers/mediaResolver');
 const { prepareAgentCliMedia } = require('../providers/agentMedia');
 const { writeAssetAtomically } = require('./assetDownload');
@@ -470,6 +471,10 @@ async function loginDoubaoCli(signal, onQr, setup) {
   };
   try {
     const executable = await resolveLoginCli('doubao-cli', combined, setup);
+    if (setup?.installIfMissing && !setup.switchAccount) {
+      const prepared = await readCliStatus('doubao-cli', executable, combined);
+      if (prepared.signedIn === true) return;
+    }
     if (setup?.switchAccount) {
       combined.throwIfAborted();
       setup.onSetup?.('正在退出当前豆包账号…');
@@ -508,10 +513,10 @@ async function loginDoubaoCli(signal, onQr, setup) {
 }
 
 function loginMessage(runtime) {
-  if (runtime === 'workbuddy-cli') return '请在 Agent 面板点击「登录 WorkBuddy」，或在终端运行 codebuddy 后按提示登录。';
+  if (runtime === 'workbuddy-cli') return '请在 Agent 面板的「执行方式」连接 WorkBuddy，并完成浏览器授权。';
   return runtime === 'codex-cli'
-    ? '请先在 Agent 面板登录 Codex，或在终端运行 codex login。'
-    : '请在 Agent 面板选择「豆包 CLI」，点击「豆包扫码登录」并用手机豆包确认。';
+    ? '请在 Agent 面板的「执行方式」连接 Codex，并完成浏览器授权。'
+    : '请在 Agent 面板的「执行方式」连接豆包，并用手机豆包扫码确认。';
 }
 
 const LOGIN_REQUIRED = /login_required|not logged in|sign\s*in|未登录|请先登录|未认证|invalid_grant|refresh.token.*expired/i;
@@ -690,6 +695,9 @@ async function loginCodexCli(signal = new AbortController().signal, { switchAcco
       if (current.signedIn === true) return current;
       if (installIfMissing && current.setupSupported) {
         executable = await prepareManagedCli(runtime, signal, onSetup);
+        const prepared = await readCliStatus(runtime, executable, signal);
+        if (prepared.signedIn === true) return prepared;
+        if (prepared.signedIn === null) throw new AgentCliError(prepared.message, 503);
       } else if (current.signedIn === null) {
         throw new AgentCliError(current.message, 503);
       } else {
@@ -1156,10 +1164,11 @@ async function importCodexImageFromDirectory(directory, signal) {
     const { format, width, height } = await sharp(source).metadata().catch(() => ({}));
     if (!Object.hasOwn(CLI_IMAGE_FORMATS, format) || !width || !height || width * height > MAX_IMAGE_PIXELS) continue;
     const filename = `codex_${randomUUID()}.${CLI_IMAGE_FORMATS[format]}`;
-    await fs.promises.mkdir(config.OUTPUT_DIR, { recursive: true });
+    const output = newOutputFile(filename);
+    await fs.promises.mkdir(output.directory, { recursive: true });
     signal?.throwIfAborted();
-    await writeAssetAtomically(path.join(config.OUTPUT_DIR, filename), (temp) => fs.promises.copyFile(source, temp));
-    return `/files/output/${filename}`;
+    await writeAssetAtomically(output.path, (temp) => fs.promises.copyFile(source, temp));
+    return output.url;
   }
   return null;
 }
@@ -1281,10 +1290,11 @@ async function downloadDoubaoImage(url, signal) {
     const { format, width, height } = await sharp(buffer).metadata().catch(() => ({}));
     if (!Object.hasOwn(CLI_IMAGE_FORMATS, format) || !width || !height || width * height > MAX_IMAGE_PIXELS) break;
     const filename = `doubao_${randomUUID()}.${CLI_IMAGE_FORMATS[format]}`;
-    await fs.promises.mkdir(config.OUTPUT_DIR, { recursive: true });
+    const output = newOutputFile(filename);
+    await fs.promises.mkdir(output.directory, { recursive: true });
     combined.throwIfAborted();
-    await writeAssetAtomically(path.join(config.OUTPUT_DIR, filename), (temp) => fs.promises.writeFile(temp, buffer));
-    return `/files/output/${filename}`;
+    await writeAssetAtomically(output.path, (temp) => fs.promises.writeFile(temp, buffer));
+    return output.url;
   }
   throw new AgentCliError('豆包未提供可下载的图片，请重试。', 502);
 }

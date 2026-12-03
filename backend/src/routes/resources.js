@@ -9,6 +9,7 @@ const dns = require('dns').promises;
 const net = require('net');
 const sharp = require('sharp');
 const config = require('../config');
+const { resolveOutputPath } = require('../utils/outputStorage');
 
 const router = express.Router();
 
@@ -548,7 +549,8 @@ function resolveLocalSource(url, root, db) {
   const decodeTail = (prefix) => decodeURIComponent(clean.slice(prefix.length)).replace(/^[/\\]+/, '');
   if (clean.startsWith('/files/output/')) {
     const rel = decodeTail('/files/output/');
-    const fp = assertInside(config.OUTPUT_DIR, path.join(config.OUTPUT_DIR, rel));
+    const fp = resolveOutputPath(clean);
+    if (!fp) return null;
     return { filePath: fp, originalName: path.basename(rel) };
   }
   if (clean.startsWith('/files/input/')) {

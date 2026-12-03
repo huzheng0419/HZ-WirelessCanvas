@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type DragEvent as ReactDragEvent, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import AgentPanel, { type AgentCanvasCommand, type AgentCanvasCommandResult, type AgentCanvasMaterialOption, type AgentCanvasSnapshot } from './AgentPanel';
 import { confirmCanvasCommandSave, isCanvasWriteAction, resolveAgentCanvasTargets } from '../services/agentMcp';
@@ -32,6 +32,7 @@ import {
   type Connection,
   type Edge,
   type Node,
+  type ReactFlowState,
   type NodeChange,
   type EdgeChange,
 } from '@xyflow/react';
@@ -104,7 +105,7 @@ import {
   resolveLibtvNodeSize,
 } from '../config/nodeSize';
 import { getNodeInputHandleIds, getNodeOutputHandleIds } from '../config/nodeHandleIds';
-import { normalizeEdgeHandles } from '../utils/edgeHandleRepair';
+import { createRenderEdgeNormalizer } from '../utils/edgeHandleRepair';
 import { resolveSelectionConnections } from '../utils/selectionConnections';
 import { stripEmbeddedBase64MediaFromNodes } from '../utils/base64MediaCleanup';
 import { formatShortcutList, matchesAnyShortcut } from '../utils/keyboardShortcuts';
@@ -297,21 +298,20 @@ function CanvasNodeLoading({ type, width, height }: any) {
   );
 }
 
+const CompactCanvasModeContext = createContext(false);
+
+function selectCompactCanvasMode({ transform, nodes, edges }: Pick<ReactFlowState, 'transform' | 'nodes' | 'edges'>): boolean {
+  return transform[2] <= COMPACT_NODE_ZOOM_THRESHOLD
+    && (nodes.length >= COMPACT_NODE_COUNT_THRESHOLD || edges.length >= EDGE_MOTION_HEAVY_EDGE_COUNT);
+}
+
 function lazyCanvasNode(load: () => Promise<any>, displayName: string): ComponentType<any> {
 
   const LazyNode = lazy(load);
   const WrappedNode = (props: any) => {
-    const zoom = useStore(useCallback((state: any) => state.transform?.[2] ?? 1, []));
-    const nodeCount = useStore(useCallback((state: any) => state.nodes?.length ?? 0, []));
-    const edgeCount = useStore(useCallback((state: any) => state.edges?.length ?? 0, []));
+    const compactCanvasMode = useContext(CompactCanvasModeContext);
     const manuallyCollapsed = Boolean(props?.data?.collapsed);
-    const compact =
-      manuallyCollapsed ||
-      (
-        !props?.selected &&
-        zoom <= COMPACT_NODE_ZOOM_THRESHOLD &&
-        (nodeCount >= COMPACT_NODE_COUNT_THRESHOLD || edgeCount >= EDGE_MOTION_HEAVY_EDGE_COUNT)
-      );
+    const compact = manuallyCollapsed || (!props?.selected && compactCanvasMode);
     if (compact) return <CompactCanvasNode props={props} displayName={displayName} />;
     return (
       <ErrorBoundary
@@ -1870,6 +1870,7 @@ function canvasTaskIds(nodes: Node[]): Map<string, string> {
 }
 
 function CanvasInner({ onAddNodeRef, onInsertWorkflowRef, readyCanvasIdRef, syncDirectorShotRef }: CanvasInnerProps) {
+  const compactCanvasMode = useStore(selectCompactCanvasMode);
   const activeId = useCanvasStore(s => s.activeId);
   const canvases = useCanvasStore(s => s.canvases);
   const loadCanvases = useCanvasStore(s => s.loadCanvases);
@@ -7196,7 +7197,8 @@ const altDragCloneRef = useRef<{
   const memoEdgeTypes = useMemo(() => edgeTypes, []);
   // 渲染前做一次边句柄自愈：把在当前节点上不存在的 sourceHandle/targetHandle 回退为该方向
   // 第一个句柄（或 null），避免“边因句柄对不上而隐形”。只影响渲染，不改写底层 state。
-  const renderEdges = useMemo(() => normalizeEdgeHandles(edges, nodes), [edges, nodes]);
+  const [normalizeRenderEdges] = useState(createRenderEdgeNormalizer);
+  const renderEdges = normalizeRenderEdges(edges, nodes);
 
   const memoSelectionKeyCode = useMemo(() => ['Control', 'Meta'] as string[], []);
   const memoMultiSelectionKeyCode = useMemo(
@@ -7228,6 +7230,7 @@ const altDragCloneRef = useRef<{
   return (
     <EdgePathModeProvider value={edgePathMode}>
     <EdgeMotionBudgetProvider value={edgeMotionWithinBudget}>
+    <CompactCanvasModeContext.Provider value={compactCanvasMode}>
     <ImageGenerationCanvasContext.Provider value={loaded && loadedCanvasId === activeId ? activeId : null}>
     <div
       className={`t8-canvas-shell flex-1 relative${connectionPanModeActive ? ' connection-pan-mode-active' : ''}${edgesHidden ? ' t8-edges-hidden' : ''}${heavyCanvasSurface ? ' t8-large-canvas' : ''}${viewportMoving ? ' t8-viewport-moving' : ''}${nodeDragging ? ' t8-node-dragging' : ''}${(heavyCanvasSurface || viewportMoving || nodeDragging) ? ' t8-edge-motion-reduced' : ''}`}
@@ -8233,6 +8236,7 @@ const altDragCloneRef = useRef<{
       })()}
     </div>
     </ImageGenerationCanvasContext.Provider>
+    </CompactCanvasModeContext.Provider>
     </EdgeMotionBudgetProvider>
     </EdgePathModeProvider>
   );

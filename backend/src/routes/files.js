@@ -10,6 +10,7 @@ const fsp = fs.promises;
 const crypto = require('crypto');
 const sharp = require('sharp');
 const config = require('../config');
+const { newOutputFile, outputLocations, outputUrl, resolveOutputPath } = require('../utils/outputStorage');
 const { tryDecodeDuckPayload } = require('../utils/duckPayload');
 const { streamAssetResponse, withAssetDownload, writeAssetAtomically } = require('../utils/assetDownload');
 
@@ -88,17 +89,13 @@ router.post('/upload', (req, res) => {
 // GET /api/files/list — 列出 output 目录
 router.get('/list', async (_req, res) => {
   try {
-    const names = await fsp.readdir(config.OUTPUT_DIR);
-    const matched = names.filter((f) => /\.(png|jpe?g|webp|gif|mp4|webm|mp3|wav)$/i.test(f));
     const files = [];
-    for (const f of matched) {
-      const stat = await fsp.stat(path.join(config.OUTPUT_DIR, f));
-      files.push({
-        filename: f,
-        url: `/files/output/${f}`,
-        size: stat.size,
-        mtime: stat.mtimeMs,
-      });
+    for (const location of outputLocations()) {
+      const entries = await fsp.readdir(location.directory, { withFileTypes: true }).catch(() => []);
+      for (const { name } of entries.filter((entry) => entry.isFile() && !entry.name.startsWith('.') && /\.(png|jpe?g|webp|gif|mp4|webm|mp3|wav)$/i.test(entry.name))) {
+        const stat = await fsp.stat(path.join(location.directory, name)).catch(() => null);
+        if (stat) files.push({ filename: name, url: outputUrl(location, name), size: stat.size, mtime: stat.mtimeMs });
+      }
     }
     files.sort((a, b) => b.mtime - a.mtime);
     res.json({ success: true, data: files });
@@ -123,13 +120,13 @@ router.post('/upload-base64', express.json({ limit: '20mb' }), async (req, res) 
     const buf = Buffer.from(m[2], 'base64');
     const tag = (prefix || 'draw').replace(/[^a-z0-9-]/gi, '').slice(0, 16) || 'draw';
     const filename = `${tag}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext === 'jpeg' ? 'png' : ext}`;
-    const fp = path.join(config.OUTPUT_DIR, filename);
-    await fsp.writeFile(fp, buf);
+    const output = newOutputFile(filename);
+    await fsp.writeFile(output.path, buf);
     res.json({
       success: true,
       data: {
         filename,
-        url: `/files/output/${filename}`,
+        url: output.url,
         size: buf.length,
       },
     });
@@ -141,9 +138,9 @@ router.post('/upload-base64', express.json({ limit: '20mb' }), async (req, res) 
 function resolveLocalFileUrl(url) {
   if (typeof url !== 'string' || !url.trim()) return null;
   const clean = url.split('?')[0].split('#')[0];
+  if (clean.startsWith('/files/output/')) return resolveOutputPath(clean) || null;
   const mounts = [
     { prefix: '/files/input/', dir: config.INPUT_DIR },
-    { prefix: '/files/output/', dir: config.OUTPUT_DIR },
   ];
   const mount = mounts.find((item) => clean.startsWith(item.prefix));
   if (!mount) return null;
@@ -286,16 +283,16 @@ router.post('/duck-decode', express.json({ limit: '256kb' }), async (req, res) =
           items.push({ sourceUrl, decoded: false, isDuck: true, reason: 'unsupported_kind' });
           continue;
         }
-        await fsp.mkdir(config.OUTPUT_DIR, { recursive: true });
         const ext = safeDuckExt(decoded.ext);
         const filename = `duck_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
-        const target = path.join(config.OUTPUT_DIR, filename);
-        await fsp.writeFile(target, decoded.buffer);
+        const output = newOutputFile(filename);
+        await fsp.mkdir(output.directory, { recursive: true });
+        await fsp.writeFile(output.path, decoded.buffer);
         items.push({
           sourceUrl,
           decoded: true,
           filename,
-          url: `/files/output/${filename}`,
+          url: output.url,
           size: decoded.buffer.length,
           kind: decoded.kind,
           mime: decoded.mime,
@@ -375,10 +372,8 @@ router.post('/save-to-disk', express.json({ limit: '2mb' }), async (req, res) =>
 
     const save = withAssetDownload(async () => {
       if (local) {
-        const root = local[1] === 'input' ? config.INPUT_DIR : config.OUTPUT_DIR;
-        const source = path.resolve(root, decodeURIComponent(url.slice(local[0].length)));
-        const relative = path.relative(root, source);
-        if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        const source = local[1] === 'output' ? resolveOutputPath(url) : resolveLocalFileUrl(url);
+        if (!source || source === path.resolve(config.INPUT_DIR)) {
           throw Object.assign(new Error('源文件路径无效'), { status: 400 });
         }
         await writeAssetAtomically(target, (temp) => fsp.copyFile(source, temp));

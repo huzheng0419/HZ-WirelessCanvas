@@ -1,5 +1,5 @@
 import type { Edge, Node } from '@xyflow/react';
-import { getNodeInputHandleIds, getNodeOutputHandleIds } from '../config/nodeHandleIds';
+import { getNodeInputHandleIds, getNodeOutputHandleIds } from '../config/nodeHandleIds.ts';
 
 /**
  * 边句柄自愈（渲染前置处理器）。
@@ -48,4 +48,29 @@ export function normalizeEdgeHandles(edges: Edge[], nodes: Node[]): Edge[] {
     }
     return { ...edge, sourceHandle, targetHandle };
   });
+}
+
+function sameNodeHandleLayout(previous: Node[], current: Node[]): boolean {
+  if (previous === current) return true;
+  if (previous.length !== current.length) return false;
+  for (let index = 0; index < current.length; index += 1) {
+    if (previous[index].id !== current[index].id || previous[index].type !== current[index].type) return false;
+  }
+  return true;
+}
+
+export function createRenderEdgeNormalizer() {
+  let previousNodes: Node[] = [];
+  let previousEdges: Edge[] | undefined;
+  let renderedEdges: Edge[] = [];
+
+  return (edges: Edge[], nodes: Node[]): Edge[] => {
+    // Node position, size, selection and data do not change the registered handles.
+    if (edges !== previousEdges || !sameNodeHandleLayout(previousNodes, nodes)) {
+      renderedEdges = normalizeEdgeHandles(edges, nodes);
+      previousEdges = edges;
+    }
+    previousNodes = nodes;
+    return renderedEdges;
+  };
 }

@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const os = require('os');
 const { spawn, spawnSync } = require('child_process');
 const config = require('../config');
+const { activeLocation, newOutputFile, outputDirectoryForWrite, outputUrlFromFile } = require('../utils/outputStorage');
 const { mediaRefToAbsoluteUrl, resolveMediaRef, mimeFromPath } = require('./mediaResolver');
 
 function cleanExecutablePath(provider) {
@@ -468,16 +469,13 @@ function windowsPathFromWsl(value) {
 
 function outputUrlForLocalPath(value) {
   const localPath = path.resolve(windowsPathFromWsl(String(value || '')));
-  const outputRoot = path.resolve(config.OUTPUT_DIR);
-  if (localPath === outputRoot || !localPath.startsWith(`${outputRoot}${path.sep}`)) return '';
-  return `/files/output/${encodeURIComponent(path.basename(localPath))}`;
+  return outputUrlFromFile(localPath);
 }
 
 async function defaultStoreOutput(value, kind, options = {}) {
   const text = String(value || '').trim();
   if (!text) return '';
   if (text.startsWith('/files/output/')) return text;
-  if (!fs.existsSync(config.OUTPUT_DIR)) fs.mkdirSync(config.OUTPUT_DIR, { recursive: true });
   const prefix = kind === 'video' ? 'jimeng_video' : 'jimeng';
   let ext = kind === 'video' ? '.mp4' : '.png';
   let buf = null;
@@ -503,8 +501,10 @@ async function defaultStoreOutput(value, kind, options = {}) {
     return text;
   }
   const filename = `${prefix}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${ext}`;
-  fs.writeFileSync(path.join(config.OUTPUT_DIR, filename), buf);
-  return `/files/output/${filename}`;
+  const output = newOutputFile(filename, options.outputLocation);
+  fs.mkdirSync(output.directory, { recursive: true });
+  fs.writeFileSync(output.path, buf);
+  return output.url;
 }
 
 async function resolveLocalMedia(value, kind, provider, options = {}) {
@@ -529,7 +529,7 @@ async function queryResult(provider, id, kind, options = {}) {
   const args = [
     'query_result',
     `--submit_id=${id}`,
-    `--download_dir=${wslPath(provider, config.OUTPUT_DIR)}`,
+    `--download_dir=${wslPath(provider, outputDirectoryForWrite(options.outputLocation))}`,
   ];
   return runCli(provider, args, options, 60);
 }
@@ -546,15 +546,15 @@ function shortRaw(raw) {
   }
 }
 
-function downloadedOutputsForTask(id, kind, startedAt = 0) {
-  if (!id || !fs.existsSync(config.OUTPUT_DIR)) return [];
+function downloadedOutputsForTask(directory, id, kind, startedAt = 0) {
+  if (!id || !fs.existsSync(directory)) return [];
   const extSet = MEDIA_EXTS_BY_KIND[kind] || MEDIA_EXTS_BY_KIND.image;
   const idText = String(id);
   const since = Number(startedAt) || 0;
-  const files = fs.readdirSync(config.OUTPUT_DIR, { withFileTypes: true })
+  const files = fs.readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => {
-      const filePath = path.join(config.OUTPUT_DIR, entry.name);
+      const filePath = path.join(directory, entry.name);
       let stat = null;
       try {
         stat = fs.statSync(filePath);
@@ -586,6 +586,8 @@ async function materializeOutputs(raw, kind, options = {}) {
 }
 
 async function storeOutputs(raw, kind, provider, options = {}) {
+  options = { ...options, outputLocation: activeLocation() };
+  const directory = outputDirectoryForWrite(options.outputLocation);
   const startedAt = Date.now();
   let urls = await materializeOutputs(raw, kind, options);
   if (urls.length) return urls;
@@ -611,7 +613,7 @@ async function storeOutputs(raw, kind, provider, options = {}) {
     urls = await materializeOutputs(queried, kind, options);
     if (urls.length) return urls;
 
-    const downloaded = downloadedOutputsForTask(id, kind, startedAt);
+    const downloaded = downloadedOutputsForTask(directory, id, kind, startedAt);
     for (const filePath of downloaded) {
       const local = options.storeOutput
         ? await options.storeOutput(filePath, kind)
@@ -633,7 +635,7 @@ async function storeOutputs(raw, kind, provider, options = {}) {
   if (lastFailure) {
     throw new Error(`即梦生成失败：${lastFailure}`);
   }
-  throw new Error(`即梦任务已提交但还没有可下载${kind === 'video' ? '视频' : '图片'}，submit_id=${id}${suffix}。稍后可用 dreamina query_result --submit_id=${id} --download_dir=${config.OUTPUT_DIR} 查询。原始返回：${shortRaw(lastRaw)}`);
+  throw new Error(`即梦任务已提交但还没有可下载${kind === 'video' ? '视频' : '图片'}，submit_id=${id}${suffix}。稍后可用 dreamina query_result --submit_id=${id} --download_dir=${directory} 查询。原始返回：${shortRaw(lastRaw)}`);
 }
 
 async function resolveLocalMediaList(values, kind, provider, options = {}) {

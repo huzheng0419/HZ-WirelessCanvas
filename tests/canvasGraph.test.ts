@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sanitizeCanvasGraph } from '../src/utils/canvasGraph.ts';
+import { createRenderEdgeNormalizer } from '../src/utils/edgeHandleRepair.ts';
 
 test('sanitizeCanvasGraph repairs invalid positions and node data', () => {
   const result = sanitizeCanvasGraph([
@@ -62,4 +63,28 @@ test('sanitizeCanvasGraph repairs placeholder node labels from old imports', () 
   assert.equal((result.nodes[1].data as any).label, '角度控制V2');
   assert.equal((result.nodes[2].data as any).label, 'Custom name');
   assert.equal(result.changed, true);
+});
+
+test('edge rendering reuses its result on movement and rechecks changed ports and endpoints', () => {
+  const normalize = createRenderEdgeNormalizer();
+  const nodes = [
+    { id: 'source', type: 'frame-pair', position: { x: 0, y: 0 }, data: {} },
+    { id: 'target', type: 'image-v4', position: { x: 100, y: 0 }, data: {} },
+  ];
+  const edge = { id: 'edge', source: 'source', target: 'target', sourceHandle: 'last', targetHandle: 'old' };
+  const edges = [edge];
+  const first = normalize(edges, nodes);
+  assert.deepEqual(first.map(({ sourceHandle, targetHandle }) => [sourceHandle, targetHandle]), [['last', 'text']]);
+
+  const moved = [{ ...nodes[0], position: { x: 30, y: 40 }, selected: true, data: { label: 'changed' } }, nodes[1]];
+  assert.equal(normalize(edges, moved), first);
+  assert.equal(edge.targetHandle, 'old');
+
+  const changedType = [{ ...moved[0], type: 'image-v4' }, moved[1]];
+  assert.equal(normalize(edges, changedType)[0].sourceHandle, null);
+  assert.equal(normalize(edges, [changedType[0]])[0].targetHandle, 'old');
+  assert.equal(normalize(edges, changedType)[0].targetHandle, 'text');
+
+  const updatedEdge = { ...edge, targetHandle: 'image', selected: true };
+  assert.equal(normalize([updatedEdge], nodes)[0], updatedEdge);
 });

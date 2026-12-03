@@ -5,6 +5,8 @@ export type CliAgentRuntime = Exclude<AgentRuntime, 'api'>;
 export type AgentCliStatus = { available: boolean; signedIn: boolean | null; message: string; setupSupported?: boolean };
 export type AgentCliPhase = 'locating' | 'preparing' | 'waiting';
 
+export class AgentCliLoginRequired extends Error {}
+
 export const AGENT_RUNTIME_LABELS: Record<AgentRuntime, string> = {
   api: 'API 模型',
   'codex-cli': 'Codex CLI',
@@ -82,12 +84,16 @@ export async function requestAgentCliTurn(
     for await (const event of readCliEvents<AgentCliTurnEvent>(response.body)) {
       if (event.type === 'progress') onProgress?.(event.phase);
       if (event.type === 'reasoning' && typeof event.content === 'string') onReasoning?.(event.content);
-      if (event.type === 'error') throw new Error(event.message || 'CLI 请求失败');
+      if (event.type === 'error') {
+        if (event.loginRequired) throw new AgentCliLoginRequired(event.message || '请重新连接助手');
+        throw new Error(event.message || 'CLI 请求失败');
+      }
       if (event.type === 'result' && typeof event.content === 'string' && event.content.trim()) return readTurn(event.content);
     }
     throw new Error('CLI 没有返回内容');
   }
   const payload = await response.json();
+  if (response.status === 401) throw new AgentCliLoginRequired(payload.error || '请重新连接助手');
   if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
   if (typeof payload.data?.content !== 'string' || !payload.data.content.trim()) throw new Error('CLI 没有返回内容');
   return readTurn(payload.data.content);
@@ -167,7 +173,7 @@ type AgentCliTurnEvent =
   | { type: 'progress'; phase: AgentCliPhase }
   | { type: 'reasoning'; content: string }
   | { type: 'result'; content: string }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string; loginRequired?: boolean };
 
 async function* readCliEvents<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
   const reader = body.getReader();

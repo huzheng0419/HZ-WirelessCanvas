@@ -3,6 +3,7 @@ const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
 const config = require('./config');
+const { sendManagedOutput } = require('./utils/outputStorage');
 const { startFigmaBridgeOnAppStart } = require('./utils/figmaBridge');
 
 const app = express();
@@ -29,11 +30,11 @@ app.use((req, _res, next) => {
 });
 
 // ========== static resources ==========
-app.use('/files/output', express.static(config.OUTPUT_DIR));
+app.use('/files/output', sendManagedOutput, express.static(config.OUTPUT_DIR));
 app.use('/files/input', express.static(config.INPUT_DIR));
 app.use('/files/thumbnails', express.static(config.THUMBNAILS_DIR));
 app.use('/asset-files/director3d-v2/user', express.static(path.join(config.DATA_DIR, 'director3d-v2', 'user')));
-app.use('/output', express.static(config.OUTPUT_DIR));
+app.use('/output', sendManagedOutput, express.static(config.OUTPUT_DIR));
 app.use('/input', express.static(config.INPUT_DIR));
 
 // ========== health check ==========
