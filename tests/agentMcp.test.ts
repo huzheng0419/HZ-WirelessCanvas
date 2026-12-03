@@ -247,6 +247,111 @@ test('parser supports tool envelopes and legacy commands but rejects invalid cal
   assert.throws(() => parseAgentTurn('{"tools":['));
 });
 
+const spacedDsmlLookup = `< ｜ ｜ DSML ｜ ｜ calls>
+< ｜ ｜ DSML ｜ ｜ invoke name="canvas_get">
+< ｜ ｜ DSML ｜ ｜ parameter name="arguments" string="false">{"canvasId":"canvas-1","materialsOnly":true,"materialQuery":"天禧"}</ ｜ ｜ DSML ｜ ｜ parameter>
+</ ｜ ｜ DSML ｜ ｜ invoke>
+< ｜ ｜ DSML ｜ ｜ invoke name="canvas_find_nodes">
+< ｜ ｜ DSML ｜ ｜ parameter name="arguments" string="false">{"canvasId":"canvas-1","query":"16"}</ ｜ ｜ DSML ｜ ｜ parameter>
+</ ｜ ｜ DSML ｜ ｜ invoke>
+</ ｜ ｜ DSML ｜ ｜ calls>`;
+
+const nativeDsmlLookup = `<｜DSML｜tool_calls>
+<｜DSML｜invoke name="canvas_get">
+<｜DSML｜parameter name="canvasId" string="true">canvas-1</｜DSML｜parameter>
+<｜DSML｜parameter name="materialsOnly" string="false">true</｜DSML｜parameter>
+<｜DSML｜parameter name="materialQuery" string="true">天禧</｜DSML｜parameter>
+</｜DSML｜invoke>
+<｜DSML｜invoke name="canvas_find_nodes">
+<｜DSML｜parameter name="canvasId" string="true">canvas-1</｜DSML｜parameter>
+<｜DSML｜parameter name="query" string="true">#16</｜DSML｜parameter>
+</｜DSML｜invoke>
+</｜DSML｜tool_calls><｜end▁of▁sentence｜>`;
+
+test('raw DSML from DeepSeek handles spaced tags, both pipe widths and closing slashes', () => {
+  const calls = [
+    { name: 'canvas_get', arguments: { canvasId: 'canvas-1', materialsOnly: true, materialQuery: '天禧' } },
+    { name: 'canvas_find_nodes', arguments: { canvasId: 'canvas-1', query: '16' } },
+  ];
+  assert.deepEqual(parseAgentTurn(spacedDsmlLookup), { reply: '', tools: calls });
+  assert.deepEqual(parseAgentTurn(spacedDsmlLookup.replaceAll('｜', '|')), { reply: '', tools: calls });
+  assert.throws(() => parseAgentTurn(spacedDsmlLookup.replace('"query":"16"', '"query":')), /无法解析的 DSML/);
+});
+
+test('DeepSeek V4 DSML accepts individually typed parameters', () => {
+  const expected = {
+    reply: '',
+    tools: [
+      { name: 'canvas_get', arguments: { canvasId: 'canvas-1', materialsOnly: true, materialQuery: '天禧' } },
+      { name: 'canvas_find_nodes', arguments: { canvasId: 'canvas-1', query: '#16' } },
+    ],
+  };
+  assert.deepEqual(parseAgentTurn(nativeDsmlLookup), expected);
+  assert.deepEqual(parseAgentTurn(nativeDsmlLookup.replaceAll('tool_calls', 'calls')), expected);
+  const bindingCall = `<｜DSML｜tool_calls>
+<｜DSML｜invoke name="canvas_bind_materials">
+<｜DSML｜parameter name="targetNodeId" string="true">#10</｜DSML｜parameter>
+<｜DSML｜parameter name="sourceNodeIds" string="false">["upload-1","upload-2"]</｜DSML｜parameter>
+<｜DSML｜parameter name="promptTemplate" string="true"> 第一行
+第二行 </｜DSML｜parameter>
+</｜DSML｜invoke>
+</｜DSML｜tool_calls>`;
+  assert.deepEqual(parseAgentTurn(bindingCall).tools, [{
+    name: 'canvas_bind_materials',
+    arguments: { targetNodeId: '#10', sourceNodeIds: ['upload-1', 'upload-2'], promptTemplate: ' 第一行\n第二行 ' },
+  }]);
+});
+
+test('an incomplete or invalid DSML batch cannot execute any tool', async () => {
+  const malformed = nativeDsmlLookup.replace('string="true">#16', 'string="false">#16');
+  let calls = 0;
+  await assert.rejects(runAgentToolLoop({
+    messages: [],
+    signal: new AbortController().signal,
+    request: async () => malformed,
+    execute: async () => { calls += 1; },
+    onReply: () => {},
+    onToolResult: () => {},
+  }), /无法解析的 DSML/);
+  assert.equal(calls, 0);
+  assert.throws(() => parseAgentTurn(nativeDsmlLookup.split('</｜DSML｜tool_calls>')[0]), /无法解析的 DSML/);
+});
+
+test('tool markup quoted inside a structured or prose reply remains text', () => {
+  const reply = `协议示例如下\n${spacedDsmlLookup}`;
+  assert.deepEqual(parseAgentTurn(JSON.stringify({ reply, tools: [] })), { reply, tools: [] });
+  assert.deepEqual(parseAgentTurn(reply), { reply, tools: [] });
+});
+
+test('DeepSeek lookup results feed the next agent round without displaying raw tool markup', async () => {
+  const calls: string[] = [];
+  const replies: string[] = [];
+  await runAgentToolLoop({
+    messages: [{ role: 'user', content: '查找素材和目标节点' }],
+    signal: new AbortController().signal,
+    request: async (messages) => {
+      if (calls.length === 0) {
+        const chunks = [nativeDsmlLookup.slice(0, 50), nativeDsmlLookup.slice(50)];
+        const stream = chunks.map((content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`).join('');
+        return readAgentApiResponse(new Response(`${stream}data: [DONE]\n\n`, {
+          headers: { 'Content-Type': 'text/event-stream' },
+        }), () => {});
+      }
+      assert.match(messages.at(-2)!.content, /asset-15/);
+      assert.match(messages.at(-1)!.content, /target-16/);
+      return JSON.stringify({ reply: '查询完成', tools: [] });
+    },
+    execute: async ({ name }) => {
+      calls.push(name);
+      return { id: name === 'canvas_get' ? 'asset-15' : 'target-16' };
+    },
+    onReply: (reply) => replies.push(reply),
+    onToolResult: () => {},
+  });
+  assert.deepEqual(calls, ['canvas_get', 'canvas_find_nodes']);
+  assert.deepEqual(replies, ['查询完成']);
+});
+
 test('Agent API replies distinguish truncation, filters and reasoning-only output', () => {
   const answer = '{"reply":"分镜成稿","tools":[]}';
   assert.equal(readAgentApiReply({ content: ' ', data: { choices: [{ finish_reason: 'stop', message: { content: answer } }] } }), answer);

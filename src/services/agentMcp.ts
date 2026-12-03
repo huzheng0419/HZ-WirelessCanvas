@@ -102,40 +102,58 @@ export function routeAgentSeedreamImage(
   return { ...call, arguments: { ...call.arguments, commands } };
 }
 
-const DSML_TOKEN = /<\|\s*(?:\|\s*)?DSML\s*\|\s*(?:\|\s*)?(\/?)(calls|function_calls|invoke|parameter)\b([^>]*)>/gi;
+const DSML_TOKEN = /<\s*(\/?)\s*[|｜]\s*(?:[|｜]\s*)?DSML\s*[|｜]\s*(?:[|｜]\s*)?(\/?)\s*(calls|function_calls|tool_calls|invoke|parameter)\b([^>]*)>/gi;
+const DSML_NAME = /(?:^|\s)name\s*=\s*["']([^"']+)["']/i;
+const DSML_STRING = /(?:^|\s)string\s*=\s*["'](true|false)["']/i;
 
 function parseDsmlToolCalls(content: string): AgentToolCall[] | null {
-  if (!/<\|\s*(?:\|\s*)?DSML\s*\|/i.test(content)) return null;
-  const tokens = [...content.matchAll(DSML_TOKEN)];
+  const tokens = [...content.matchAll(DSML_TOKEN)].map((match) => ({
+    tag: match[3].toLowerCase(),
+    closing: Boolean(match[1] || match[2]),
+    attributes: match[4],
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+  // A protocol reply starts with a tag. Markup quoted in prose or JSON is ordinary text.
+  const first = tokens[0];
+  if (first?.start !== 0) return null;
+  if (first.closing || first.tag === 'parameter') return [];
+  // Some gateways omit the slash in closing tags.
+  const isClose = (token: (typeof tokens)[number] | undefined, tag: string) =>
+    token?.tag === tag && !token.attributes.trim();
+  const wrapped = first.tag !== 'invoke';
+  const end = wrapped ? tokens.length - 1 : tokens.length;
+  if (wrapped && (first.attributes.trim() || !isClose(tokens[end], first.tag))) return [];
   const calls: AgentToolCall[] = [];
-  for (let index = 0; index < tokens.length; index += 1) {
-    if (tokens[index][2].toLowerCase() !== 'invoke' || tokens[index][1] === '/') continue;
-    const invokeBodyStart = (tokens[index].index || 0) + tokens[index][0].length;
-    const nextInvoke = tokens.slice(index + 1).find((token) => token[2].toLowerCase() === 'invoke');
-    const invokeBodyEnd = nextInvoke?.index || content.length;
-    const body = content.slice(invokeBodyStart, invokeBodyEnd);
-    const name = (tokens[index][3].match(/\bname\s*=\s*["']([^"']+)["']/i)?.[1]
-      || body.match(/\bname\s*=\s*["']([^"']+)["']/i)?.[1])?.trim();
-    if (!name) continue;
-    const parameter = tokens.slice(index + 1).find((token) => {
-      const tokenIndex = token.index || 0;
-      return token[2].toLowerCase() === 'parameter' && token[1] !== '/' && tokenIndex < invokeBodyEnd;
-    });
-    if (!parameter) continue;
-    const parameterStart = (parameter.index || 0) + parameter[0].length;
-    const nextParameter = tokens.slice(tokens.indexOf(parameter) + 1).find((token) => token[2].toLowerCase() === 'parameter' || token[2].toLowerCase() === 'invoke' || token[2].toLowerCase() === 'calls' || token[2].toLowerCase() === 'function_calls');
-    const parameterEnd = nextParameter?.index || invokeBodyEnd;
-    const parameterBody = content.slice(parameterStart, parameterEnd);
-    if (!/\bname\s*=\s*["']arguments["']/i.test(`${parameter[3]} ${parameterBody}`)) continue;
-    const jsonStart = parameterBody.indexOf('{');
-    const jsonEnd = parameterBody.lastIndexOf('}');
-    if (jsonStart < 0 || jsonEnd <= jsonStart) continue;
-    try {
-      const args = JSON.parse(parameterBody.slice(jsonStart, jsonEnd + 1));
-      if (args && typeof args === 'object' && !Array.isArray(args)) calls.push({ name, arguments: args });
-    } catch {
-      // Let the normal parser error path report malformed model output.
+  let index = wrapped ? 1 : 0;
+  try {
+    while (index < end) {
+      const invoke = tokens[index++];
+      const name = invoke.attributes.match(DSML_NAME)?.[1].trim();
+      if (invoke.tag !== 'invoke' || invoke.closing || !name) return [];
+      const parameters = new Map<string, unknown>();
+      while (tokens[index]?.tag === 'parameter') {
+        const parameter = tokens[index++];
+        const close = tokens[index++];
+        const key = parameter.attributes.match(DSML_NAME)?.[1].trim();
+        if (!key || parameter.closing || !isClose(close, 'parameter') || parameters.has(key)) return [];
+        const string = parameter.attributes.match(DSML_STRING)?.[1].toLowerCase();
+        const value = content.slice(parameter.end, close.start);
+        parameters.set(key, string === 'true' ? value : JSON.parse(value));
+      }
+      if (index >= end || !isClose(tokens[index++], 'invoke')) return [];
+
+      let args = Object.fromEntries(parameters);
+      if (parameters.size === 1 && parameters.has('arguments')) {
+        const wrappedArgs = parameters.get('arguments');
+        const decoded = typeof wrappedArgs === 'string' ? JSON.parse(wrappedArgs) : wrappedArgs;
+        if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) return [];
+        args = decoded;
+      }
+      calls.push({ name, arguments: args });
     }
+  } catch {
+    return [];
   }
   if (calls.length > 10) throw new Error('单轮工具调用必须是数组，且最多 10 个');
   return calls;
