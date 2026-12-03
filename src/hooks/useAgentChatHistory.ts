@@ -48,7 +48,7 @@ export function useAgentChatHistory(
   isOpen: boolean,
 ) {
   const scope = useMemo<AgentChatScope | null>(() => (
-    canvasId && runtime !== 'api' ? { canvasId, conversationId, runtime } : null
+    canvasId ? { canvasId, conversationId, runtime } : null
   ), [canvasId, conversationId, runtime]);
   const key = JSON.stringify([canvasId, conversationId, runtime]);
   const records = useRef(new Map<string, ChatRecord>());

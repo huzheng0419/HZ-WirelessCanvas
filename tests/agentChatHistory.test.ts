@@ -46,6 +46,7 @@ const runInBrowser = String.raw`
     const firstTab = layout.tabs[0];
     const scope = { canvasId, conversationId: firstTab.id, runtime: firstRuntime };
     const otherRuntime = { ...scope, runtime: secondRuntime };
+    const apiScope = { ...scope, runtime: 'api' };
     if (location.search) {
       const remembered = JSON.parse(sessionStorage.getItem('test-layout'));
       equal(layout, remembered, 'layout and tab runtime after reload');
@@ -56,6 +57,9 @@ const runInBrowser = String.raw`
       equal(original.timestamp.getTime(), timestamp.getTime(), 'original message timestamp');
       equal(original.modelContent, modelContent, 'stable attachment kept without temporary binary');
       equal((await module.readAgentChatHistory(otherRuntime)).messages, [], 'clear survives reload');
+      const apiMessages = (await module.readAgentChatHistory(apiScope)).messages;
+      equal(apiMessages.map((message) => message.content), ['API answer'], 'API reply restored on reload');
+      equal(apiMessages[0]?.reasoning, 'API thinking [本地临时素材]', 'API reasoning stored without temporary binary');
       return true;
     }
 
@@ -85,9 +89,16 @@ const runInBrowser = String.raw`
     ]);
     await peer.appendAgentChatMessage(scope, history.generation, firstMessage);
     equal((await module.readAgentChatHistory(scope)).messages.map((message) => message.id).sort(), ['message-first', 'message-second'], 'concurrent distinct messages persisted once each');
-    for (const isolatedScope of [otherRuntime, { ...scope, conversationId: secondTab.id }, { ...scope, canvasId: 'canvas-other' }]) {
+    for (const isolatedScope of [otherRuntime, apiScope, { ...scope, conversationId: secondTab.id }, { ...scope, canvasId: 'canvas-other' }]) {
       equal((await peer.readAgentChatHistory(isolatedScope)).messages, [], 'other runtime, tab or canvas has independent history');
     }
+
+    const apiHistory = await module.readAgentChatHistory(apiScope);
+    await module.appendAgentChatMessage(apiScope, apiHistory.generation, {
+      ...secondMessage, id: 'api-message', content: 'API answer', reasoning: 'API thinking ' + temporaryUrl,
+    });
+    equal((await peer.readAgentChatHistory({ ...apiScope, canvasId: 'canvas-other' })).messages, [], 'another canvas has separate API history');
+    equal((await peer.readAgentChatHistory(apiScope)).messages.length, 1, 'returning to the canvas restores its API history');
 
     const otherHistory = await peer.readAgentChatHistory(otherRuntime);
     await peer.appendAgentChatMessage(otherRuntime, otherHistory.generation, secondMessage);

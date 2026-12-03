@@ -81,13 +81,13 @@ Agent 面板里的 Codex CLI 和豆包 CLI 都可以查看「上传素材」或�
 
 ### 查看模型思考过程
 
-在 Agent 面板选择「API 模型」。直连 DeepSeek 官方接口并使用 `deepseek-flash` 或 `deepseek-v4-pro` 时，模型返回的思考内容会实时显示在对话中的「思考过程」。回复结束后，可点击回复上方的「思考过程」展开查看。其他 API 模型若随回复提供思考内容，完成后也可以展开。是否有内容取决于所选模型和服务端的返回。API 对话及其中的思考过程保留在当前页面。[DeepSeek 思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)
+在 Agent 面板选择「API 模型」。直连 DeepSeek 官方接口并使用 `deepseek-flash` 或 `deepseek-v4-pro` 时，模型返回的思考内容会实时显示在对话中的「思考过程」。回复结束后，可点击回复上方的「思考过程」展开查看。其他 API 模型若随回复提供思考内容，完成后也可以展开。是否有内容取决于所选模型和服务端的返回。API 对话和思考过程随所属画布恢复。[DeepSeek 思考模式](https://api-docs.deepseek.com/guides/thinking_mode/)
 
 选择 Codex CLI、豆包 CLI 或 WorkBuddy Code CLI 时，CLI 返回的思考也显示在回复上方，可在完成后展开。Codex 显示模型提供的思考摘要。豆包和 WorkBuddy 返回思考片段时会边接收边显示。切换或刷新后，思考随各自的 CLI 聊天记录恢复。所选模型未提供思考内容时，对话只显示进度和回复。[Codex CLI 非交互模式](https://learn.chatgpt.com/docs/non-interactive-mode) [WorkBuddy 无头模式](https://www.codebuddy.cn/docs/cli/headless)
 
 ### Agent 聊天记忆
 
-画布应用会在浏览器本地数据库中保存 Agent 对话列表、各对话选择的执行方式，以及三个 CLI 的聊天消息。记录按画布、Agent 对话和执行方式分开。用同一浏览器配置和画布地址刷新页面，或切到其他画布再回来，可在原对话继续。换另一种 CLI 时会显示它自己的记录，切回时恢复原记录。API 模型的对话保留在当前页面。
+画布应用会在浏览器本地数据库中保存 Agent 对话列表、各对话选择的执行方式，以及 API 模型和三个 CLI 的聊天消息。记录按画布、Agent 对话和执行方式分开。用同一浏览器配置和画布地址刷新页面，或切到其他画布再回来，可在原对话继续。切换执行方式时会显示该方式的记录，切回时恢复原记录。
 
 发送时，Agent 将当前对话保存的全部文本记录、本轮输入和工具结果交给所选的 CLI。CLI 和模型按各自的上限处理请求，返回长度错误时画布会提示来源。已上传素材的稳定地址与引用可以随记录恢复。Codex 和 WorkBuddy 继续以临时模式运行，聊天记录保存在画布应用。新建对话会开启独立记录。「清空当前对话」只清空当前执行方式的聊天与输入框里的引用。
 

@@ -1,6 +1,6 @@
 import type { AgentMentionMedia } from '../components/agentMentions';
 import type { AgentAttachment, AgentContentPart } from './agentAttachments';
-import type { AgentRuntime, CliAgentRuntime } from './agentCli';
+import type { AgentRuntime } from './agentCli';
 
 export interface AgentChatMessage {
   id: string;
@@ -14,7 +14,7 @@ export interface AgentChatMessage {
   script?: { label: string; mode: string };
 }
 
-export type AgentChatScope = { canvasId: string; conversationId: string; runtime: CliAgentRuntime };
+export type AgentChatScope = { canvasId: string; conversationId: string; runtime: AgentRuntime };
 export type AgentChatHistory = { generation: string; messages: AgentChatMessage[] };
 type AgentChatTab = { id: string; runtime: AgentRuntime };
 export type AgentChatLayout = { tabs: AgentChatTab[]; activeId: string };
@@ -153,6 +153,7 @@ function removeTemporaryMedia(message: AgentChatMessage): AgentChatMessage {
   return {
     ...message,
     content: omitTemporaryUrls(message.content),
+    reasoning: message.reasoning === undefined ? undefined : omitTemporaryUrls(message.reasoning),
     modelContent: Array.isArray(modelContent) && !modelContent.length ? undefined : modelContent,
     attachments: message.attachments?.filter((item) => !isTemporaryUrl(item.url)).map((item) => ({
       ...item,
