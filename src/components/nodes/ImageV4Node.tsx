@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react';
 import {
@@ -362,11 +362,12 @@ async function transformImageUrl(src: string, action: ImageTransformAction): Pro
   return uploadDataUrl(canvas.toDataURL('image/png'), `portrait-${action}`);
 }
 
-const ImageV4Node = ({ id, data, selected }: NodeProps) => {
+const ImageV4Node = ({ id, data, selected, dragging }: NodeProps) => {
   const d = data as any;
   const update = useUpdateNodeData(id);
   const captureImageGenerationCanvasId = useCaptureImageGenerationCanvasId();
   const rf = useReactFlow();
+  const { getViewport, setViewport } = rf;
   const themeMode = useThemeStore((state) => state.theme);
   const templateId = useThemeStore((state) => state.templateId);
   const customTemplates = useThemeStore((state) => state.customTemplates);
@@ -381,7 +382,7 @@ const ImageV4Node = ({ id, data, selected }: NodeProps) => {
   const [editingInitialMode, setEditingInitialMode] = useState<'brush' | 'crop'>('brush');
   const [resourcePickerOpen, setResourcePickerOpen] = useState(false);
   const [cameraDialogOpen, setCameraDialogOpen] = useState(false);
-  const [editorPosition, setEditorPosition] = useState<{ left: number; top: number } | null>(null);
+  const [editorPosition, setEditorPosition] = useState<{ left: number; top: number; scrollable: boolean } | null>(null);
   const editorPanelRef = useRef<HTMLDivElement | null>(null);
   const [lightingOpen, setLightingOpen] = useState(false);
   const [presetMenuOpen, setPresetMenuOpen] = useState(false);
@@ -1053,38 +1054,50 @@ const ImageV4Node = ({ id, data, selected }: NodeProps) => {
       return undefined;
     }
     let frame = 0;
-    const updatePosition = () => {
+    const trackPosition = () => {
       const rect = rootRef.current?.getBoundingClientRect();
       if (rect) {
         const panelWidth = Math.min(840, window.innerWidth - 16);
         const left = clamp(rect.left + rect.width / 2 - panelWidth / 2, 8, window.innerWidth - panelWidth - 8);
-        const panelHeight = editorPanelRef.current?.offsetHeight ?? 0;
-        const below = rect.bottom + 12;
-        const above = rect.top - panelHeight - 12;
-        const maxTop = Math.max(8, window.innerHeight - panelHeight - 8);
-        const top = below > maxTop && above >= 8 ? above : clamp(below, 8, maxTop);
+        const top = Math.max(8, rect.bottom + 12);
+        const panel = editorPanelRef.current;
+        const scrollable = !!panel && panel.scrollHeight + panel.offsetHeight - panel.clientHeight > window.innerHeight - top - 8;
         setEditorPosition((current) => (
-          current && Math.abs(current.left - left) < 0.5 && Math.abs(current.top - top) < 0.5
+          current && Math.abs(current.left - left) < 0.5 && Math.abs(current.top - top) < 0.5 && current.scrollable === scrollable
             ? current
-            : { left, top }
+            : { left, top, scrollable }
         ));
       }
-    };
-    const trackPosition = () => {
-      updatePosition();
       frame = window.requestAnimationFrame(trackPosition);
     };
-    const panel = editorPanelRef.current;
-    const observer = panel && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updatePosition) : null;
-    if (panel) observer?.observe(panel);
-    window.addEventListener('resize', updatePosition);
     trackPosition();
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', updatePosition);
-      window.cancelAnimationFrame(frame);
+    return () => window.cancelAnimationFrame(frame);
+  }, [id, selected, editorActivationTick, editorDismissed]);
+
+  useLayoutEffect(() => {
+    if (!showPromptEditor || dragging) return;
+    let previousViewportHeight = window.innerHeight;
+    const revealPrompt = () => {
+      const node = rootRef.current?.getBoundingClientRect();
+      const panel = editorPanelRef.current;
+      const viewportHeight = window.innerHeight;
+      const wasInView = node && node.bottom > 0 && node.top < Math.max(previousViewportHeight, viewportHeight);
+      previousViewportHeight = viewportHeight;
+      if (!node || !panel || !wasInView) return;
+
+      // Leave part of the selected node in view, even when the prompt panel is taller than the window.
+      const reservedSpace = Math.min(96, viewportHeight / 3);
+      const panelHeight = Math.min(panel.scrollHeight + panel.offsetHeight - panel.clientHeight, viewportHeight - reservedSpace);
+      const overflow = Math.ceil(node.bottom + 12 + panelHeight + 8 - viewportHeight);
+      if (overflow <= 0) return;
+
+      const viewport = getViewport();
+      void setViewport({ ...viewport, y: viewport.y - overflow }, { duration: 0 });
     };
-  }, [id, selected, editorActivationTick, editorDismissed, showPromptEditor]);
+    revealPrompt();
+    window.addEventListener('resize', revealPrompt);
+    return () => window.removeEventListener('resize', revealPrompt);
+  }, [dragging, getViewport, setViewport, showPromptEditor]);
 
   const markPromptInteraction = useDismissPromptOutside(id, showPromptEditor, () => {
     setEditorDismissed(true);
@@ -2147,7 +2160,12 @@ const ImageV4Node = ({ id, data, selected }: NodeProps) => {
           data-canvas-floating-ui="image-v4-editor"
           data-prompt-owner={id}
           className="t8-image-v4-editor-pop nodrag nopan nowheel fixed z-40 w-[840px] max-w-[calc(100vw-16px)] rounded-2xl border border-[var(--t8-border)] bg-[var(--t8-bg-node)] p-4 text-[var(--t8-text-main)] shadow-[var(--t8-node-shadow)]"
-          style={{ left: editorPosition.left, top: editorPosition.top }}
+          style={{
+            left: editorPosition.left,
+            top: editorPosition.top,
+            maxHeight: `max(0px, calc(100dvh - ${editorPosition.top + 8}px))`,
+            overflowY: editorPosition.scrollable ? 'auto' : undefined,
+          }}
           onPointerDownCapture={markPromptInteraction}
           onContextMenuCapture={markPromptInteraction}
           onMouseDown={(event) => event.stopPropagation()}

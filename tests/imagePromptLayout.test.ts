@@ -9,10 +9,21 @@ test('image prompt panel width and positioning agree and toolbar can wrap on nar
   assert.match(source, /const panelWidth = Math.min\(840, window.innerWidth - 16\)/);
   assert.match(source, /t8-image-v4-editor-pop[^\n]*w-\[840px\] max-w-\[calc\(100vw-16px\)\]/);
   assert.match(source, /flex min-w-0 flex-wrap items-start[^\n]+data-image-reference-strip/);
-  assert.match(source, /const panelHeight = editorPanelRef.current\?\.offsetHeight/);
+  assert.match(source, /maxHeight: `max\(0px, calc\(100dvh - \$\{editorPosition.top \+ 8\}px\)\)`/);
   assert.match(source, /mt-4 flex min-w-0 flex-wrap items-center gap-2 overflow-visible/);
   assert.match(source, /flex min-w-0 max-w-full flex-none flex-wrap items-center gap-1.5/);
   assert.match(source, /onClick=\{runCurrentMode\}[\s\S]*?h-10 w-10 shrink-0/);
+});
+
+test('image prompt stays below its node and pans the viewport only when opening or resizing needs space', () => {
+  const source = readFileSync(new URL('../src/components/nodes/ImageV4Node.tsx', import.meta.url), 'utf8');
+  const tracking = source.slice(source.indexOf('const trackPosition ='), source.indexOf('const revealPrompt ='));
+  assert.match(tracking, /top = Math.max\(8, rect.bottom \+ 12\)/);
+  assert.doesNotMatch(tracking, /rect.top|setViewport\(/);
+  const reveal = source.slice(source.indexOf('const revealPrompt ='), source.indexOf('const markPromptInteraction ='));
+  assert.match(reveal, /if \(overflow <= 0\) return/);
+  assert.match(reveal, /setViewport\(\{ \.\.\.viewport, y: viewport.y - overflow \}/);
+  assert.match(source, /overflowY: editorPosition.scrollable \? 'auto'/);
 });
 
 test('outside left/right presses dismiss the prompt while its portal interactions stay open', () => {
