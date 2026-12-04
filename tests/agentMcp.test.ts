@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { bindAgentPreparationReferences, parseAgentTurn, readAgentApiReply, readAgentApiResponse, routeAgentAntigravityImage, routeAgentSeedreamImage, runAgentToolLoop } from '../src/services/agentMcp.ts';
+import { bindAgentPreparationReferences, buildDirectAgentMaterialBinding, describeDirectAgentMaterialBinding, parseAgentTurn, readAgentApiReply, readAgentApiResponse, routeAgentAntigravityImage, routeAgentSeedreamImage, runAgentToolLoop } from '../src/services/agentMcp.ts';
+import { buildAgentPromptBindingContext, parseAgentPromptBindingTarget } from '../src/services/agentPromptBinding.ts';
 import { compactAgentToolHistory, confirmCanvasCommandSave, resolveAgentCanvasTargets, scopeAgentCanvasRead } from '../src/services/agentMcp.ts';
 
 const require = createRequire(import.meta.url);
@@ -87,6 +88,87 @@ test('agent grounds repeated chat references in the selected assets before assig
   assert.throws(() => bindAgentPreparationReferences({
     name: 'canvas_prepare_video', arguments: { promptTemplate: '{{ref:chat-image6}}' },
   }, media), /找不到聊天素材 @image6/);
+});
+
+test('direct material binding accepts a complete, grounded command and leaves other requests to the model', () => {
+  const media = [
+    { token: '@image10', kind: 'image' as const, url: '/files/input/chen.png', sourceNodeId: 'chen' },
+    { token: '@audio4', kind: 'audio' as const, url: '/files/input/chen.wav', sourceNodeId: 'voice' },
+  ];
+  const direct = buildDirectAgentMaterialBinding('请把 @image10、@audio4 和 @image10 引用到 ＃196 节点。', media);
+  assert.equal(direct?.name, 'canvas_bind_materials');
+  assert.equal(direct.arguments.targetNodeId, '#196');
+  assert.deepEqual(
+    (direct.arguments.references as Record<string, unknown>[]).map(({ referenceKey, kind, url, sourceNodeId }) => ({ referenceKey, kind, url, sourceNodeId })),
+    media.map(({ token, ...item }) => ({ referenceKey: `chat-${token.slice(1)}`, ...item })),
+  );
+  assert.equal(direct.arguments.promptTemplate, undefined);
+  for (const text of [
+    '把 @image1 接到 #196',
+    '把 @image10 接到 #196 并改写提示词',
+    '把 @image10 接到 #196，然后提交生成',
+    '请不要把 @image10 接到 #196',
+    '把 @image10 接到 #0',
+  ]) assert.equal(buildDirectAgentMaterialBinding(text, media), undefined, text);
+});
+
+test('direct material binding reports completion only from a verified save in the current canvas', () => {
+  const result = {
+    verified: true, targetNodeId: 'target', targetNodeSerialId: 196, audit: { bound: 2 },
+    canvasSave: { status: 'saved', canvasId: 'current', revision: 4 },
+  };
+  assert.match(describeDirectAgentMaterialBinding(result, 'current'), /#196.*保存版本 4.*2 处/);
+  assert.match(describeDirectAgentMaterialBinding(result, 'other'), /待核对/);
+  assert.match(describeDirectAgentMaterialBinding({ data: { id: 'binding-1', status: 'claimed' } }, 'current'), /binding-1.*待核对/);
+  assert.match(describeDirectAgentMaterialBinding({ cancelled: true }, 'current'), /已取消/);
+});
+
+test('prompt binding sends the target prompt, saved references and relevant candidates together', () => {
+  const text = '把#196提示词中需要的素材全部连线并且正确引用';
+  assert.equal(parseAgentPromptBindingTarget(text), 196);
+  assert.equal(parseAgentPromptBindingTarget(text + '，然后生成'), null);
+  const prompt = '天禧 @image1 穿红色外套，站在车站角落。'.repeat(15);
+  const nodes = [
+    { id: 'target', type: 'image-v4', data: { nodeSerialId: 196, prompt, promptMentions: [{ token: '@image1', sourceNodeId: 'tianxi' }] } },
+    ...Array.from({ length: 35 }, (_, index) => ({
+      id: `other-${index}`, type: 'upload', data: { imageUrl: `/files/input/other-${index}.png` },
+    })),
+    { id: 'tianxi', type: 'upload', data: { fileName: '天禧.png', imageUrl: '/files/input/tianxi.png', privateNote: 'leave out' } },
+    { id: 'coat', type: 'upload', data: { fileName: '红色外套正面.png', imageUrl: '/files/input/coat.png' } },
+    { id: 'voice', type: 'upload', data: { audioUrl: '/files/input/voice.wav' } },
+  ].map((node) => ({ ...node, position: { x: 0, y: 0 } }));
+  const context = buildAgentPromptBindingContext(nodes, [{ id: 'edge', source: 'tianxi', target: 'target' }], 196);
+  assert.equal(context?.target.prompt, prompt);
+  assert.equal(context.savedReferences[0].sourceNodeId, 'tianxi');
+  assert.deepEqual(context.candidates.slice(0, 2).map(({ sourceNodeId, linked }) => [sourceNodeId, linked]), [
+    ['tianxi', true], ['coat', false],
+  ]);
+  assert.equal(context.moreCandidates, true);
+  assert.ok(context.candidates.every((candidate) => candidate.kind === 'image'));
+  assert.doesNotMatch(JSON.stringify(context), /leave out/);
+});
+
+test('scoped CLI binding finishes with its verified save and falls back for an unverified or different target', async () => {
+  for (const verifiedMatch of [true, false]) {
+    let rounds = 0;
+    const replies: string[] = [];
+    await runAgentToolLoop({
+      messages: [],
+      signal: new AbortController().signal,
+      finishAfterBinding: { canvasId: 'canvas', nodeId: 'target' },
+      request: async () => ++rounds === 1
+        ? '{"tools":[{"name":"canvas_bind_materials","arguments":{"targetNodeId":"target"}}]}'
+        : '{"reply":"follow-up","tools":[]}',
+      execute: async () => ({
+        verified: true, targetNodeId: verifiedMatch ? 'target' : 'different-target', targetNodeSerialId: 196,
+        canvasSave: { status: 'saved', canvasId: 'canvas', revision: 7 },
+      }),
+      onToolResult: () => {},
+      onReply: (text) => replies.push(text),
+    });
+    assert.equal(rounds, verifiedMatch ? 1 : 2);
+    assert.match(replies[0], verifiedMatch ? /素材已绑定到 #196/ : /follow-up/);
+  }
 });
 
 test('tidy layout is available to the agent without a confirmation', () => {

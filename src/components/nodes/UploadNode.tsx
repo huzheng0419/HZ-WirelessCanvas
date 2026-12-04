@@ -506,6 +506,7 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
   const title = customTitle && customTitle !== '上传素材' && customTitle !== defaultTitle
     ? customTitle
     : automaticTitle;
+  const showItemNames = hasMultipleItems || title !== mediaItems[0]?.name;
   const totalSize = mediaItems.reduce((sum, item) => sum + (item.size || 0), 0);
 
   const saveTitle = () => {
@@ -609,45 +610,41 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
                   }}
                 >
                   {mediaItems.map((item, i) => (
-                    <div key={`${item.url}-${i}`} className="group/upload-image relative min-h-0 min-w-0 [container-type:size]">
-                      <SmartImage
-                        src={item.url}
-                        alt={item.name || `图像 ${i + 1}`}
-                        className="h-full w-full cursor-zoom-in object-contain"
-                        thumbSize={720}
-                        draggable={false}
-                        data-drag-source
-                        data-drag-kind="image"
-                        data-drag-url={item.url}
-                        data-drag-preview={item.url}
-                        data-drag-node-id={id}
-                        data-resource-title={item.name}
-                        onMouseDown={(e) => beginMaterialDrag(e, { kind: 'image', url: item.url, sourceNodeId: id, previewUrl: item.url })}
-                        onDoubleClick={(e) => { e.stopPropagation(); setEditingUrl(item.url); }}
-                        title={`${hasMultipleItems && item.name ? `${item.name}\n` : ''}双击编辑（裁剪 / 宫格切分），Ctrl+拖拽可发送到其他节点`}
-                        onLoad={(event) => {
-                          const { naturalWidth, naturalHeight, parentElement } = event.currentTarget;
-                          if (naturalWidth > 0 && naturalHeight > 0) {
-                            parentElement?.style.setProperty('--upload-image-ratio', String(naturalWidth / naturalHeight));
-                          }
-                        }}
-                      />
-                      {hasMultipleItems && (
-                        <span className="t8-upload-image-filename pointer-events-none absolute z-[1] truncate rounded bg-black/75 px-1.5 py-0.5 text-[11px] leading-tight text-white">
-                          {item.name}
+                    <div key={`${item.url}-${i}`} className="flex min-h-0 min-w-0 flex-col">
+                      {showItemNames && (
+                        <span className="shrink-0 truncate px-1 pb-0.5 text-center text-[11px] leading-4 text-[var(--t8-text-main)]" title={item.name}>
+                          {item.name || `图像 ${i + 1}`}
                         </span>
                       )}
-                      <ImageHoverPreview
-                        src={item.url}
-                        alt={item.name || `图像 ${i + 1}`}
-                        buttonClassName="absolute right-1 top-1 z-10 h-6 w-6 p-0 opacity-0 shadow-md transition group-hover/upload-image:opacity-100 focus:opacity-100"
-                      />
-                      <button type="button" onClick={(e) => triggerReplaceImage(i, e)} onMouseDown={(e) => e.stopPropagation()} title="替换这张图像" className="nodrag nopan absolute right-1 top-8 z-10 h-6 w-6 rounded bg-black/65 p-0 text-white opacity-0 transition group-hover/upload-image:opacity-100 focus:opacity-100">
-                        <RotateCcw size={12} className="mx-auto" />
-                      </button>
-                      <button type="button" onClick={(e) => removeImageAtIndex(i, e)} onMouseDown={(e) => e.stopPropagation()} title="删除这张图像" className="nodrag nopan absolute right-1 top-[60px] z-10 h-6 w-6 rounded bg-black/65 p-0 text-white opacity-0 transition group-hover/upload-image:opacity-100 focus:opacity-100">
-                        <Trash2 size={12} className="mx-auto" />
-                      </button>
+                      <div className="group/upload-image relative min-h-0 flex-1">
+                        <SmartImage
+                          src={item.url}
+                          alt={item.name || `图像 ${i + 1}`}
+                          className={`h-full w-full cursor-zoom-in object-contain ${showItemNames ? 'object-top' : ''}`}
+                          thumbSize={720}
+                          draggable={false}
+                          data-drag-source
+                          data-drag-kind="image"
+                          data-drag-url={item.url}
+                          data-drag-preview={item.url}
+                          data-drag-node-id={id}
+                          data-resource-title={item.name}
+                          onMouseDown={(e) => beginMaterialDrag(e, { kind: 'image', url: item.url, sourceNodeId: id, previewUrl: item.url })}
+                          onDoubleClick={(e) => { e.stopPropagation(); setEditingUrl(item.url); }}
+                          title="双击编辑（裁剪 / 宫格切分），Ctrl+拖拽可发送到其他节点"
+                        />
+                        <ImageHoverPreview
+                          src={item.url}
+                          alt={item.name || `图像 ${i + 1}`}
+                          buttonClassName="absolute right-1 top-1 z-10 h-6 w-6 p-0 opacity-0 shadow-md transition group-hover/upload-image:opacity-100 focus:opacity-100"
+                        />
+                        <button type="button" onClick={(e) => triggerReplaceImage(i, e)} onMouseDown={(e) => e.stopPropagation()} title="替换这张图像" className="nodrag nopan absolute right-1 top-8 z-10 h-6 w-6 rounded bg-black/65 p-0 text-white opacity-0 transition group-hover/upload-image:opacity-100 focus:opacity-100">
+                          <RotateCcw size={12} className="mx-auto" />
+                        </button>
+                        <button type="button" onClick={(e) => removeImageAtIndex(i, e)} onMouseDown={(e) => e.stopPropagation()} title="删除这张图像" className="nodrag nopan absolute right-1 top-[60px] z-10 h-6 w-6 rounded bg-black/65 p-0 text-white opacity-0 transition group-hover/upload-image:opacity-100 focus:opacity-100">
+                          <Trash2 size={12} className="mx-auto" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -655,10 +652,10 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
               {uploadType === 'video' && (
                 <div className={hasMultipleItems ? 'nowheel grid h-full grid-cols-2 content-start gap-2 overflow-y-auto p-2 pb-10' : 'h-full'}>
                   {mediaItems.map((item, i) => (
-                    <div key={`${item.url}-${i}`} className={hasMultipleItems ? 'min-w-0 overflow-hidden rounded bg-black/20' : 'h-full'}>
-                      {hasMultipleItems && (
-                        <div className="truncate px-2 py-1 text-[11px] text-[var(--t8-text-main)]" title={item.name}>
-                          {item.name}
+                    <div key={`${item.url}-${i}`} className={hasMultipleItems ? 'min-w-0 overflow-hidden rounded bg-black/20' : 'flex h-full flex-col'}>
+                      {showItemNames && (
+                        <div className="shrink-0 truncate px-2 py-1 text-[11px] leading-4 text-[var(--t8-text-main)]" title={item.name}>
+                          {item.name || `视频 ${i + 1}`}
                         </div>
                       )}
                       <LoopingVideo
@@ -667,7 +664,7 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
                         lazy={hasMultipleItems}
                         crossOrigin="anonymous"
                         controls
-                        className={`${hasMultipleItems ? 'aspect-video [&_.t8-looping-video-label]:hidden' : 'h-full rounded-[inherit]'} w-full object-contain`}
+                        className={`${hasMultipleItems ? 'aspect-video' : 'min-h-0 flex-1 rounded-[inherit]'} w-full object-contain [&_.t8-looping-video-label]:hidden`}
                         data-drag-source
                         data-drag-kind="video"
                         data-drag-url={item.url}
@@ -683,7 +680,7 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
                   {!hasMultipleItems && (
                     <div
                       aria-hidden="true"
-                      className="pointer-events-auto absolute inset-x-0 top-0 bottom-20 z-[3] cursor-grab active:cursor-grabbing"
+                      className={`pointer-events-auto absolute inset-x-0 bottom-20 z-[3] cursor-grab active:cursor-grabbing ${showItemNames ? 'top-6' : 'top-0'}`}
                     />
                   )}
                 </div>
@@ -692,7 +689,7 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
                 <div className="absolute inset-0 flex min-h-0 w-full flex-col gap-2 overflow-y-auto p-3 pb-12" style={{ color: 'var(--t8-text-main, #f7f7f7)' }}>
                   {mediaItems.map((item, i) => (
                     <div key={`${item.url}-${i}`} className="flex min-w-0 flex-col gap-1 rounded-lg bg-black/20 p-2">
-                      <div className="flex items-center gap-1.5 text-[10px] text-white/70">
+                      <div className="flex items-center gap-1.5 text-[10px]">
                         <Music size={13} style={{ color: effectiveHandleColor }} />
                         <span className="min-w-0 flex-1 truncate" title={item.name}>{item.name || `音频 ${i + 1}`}</span>
                       </div>
@@ -900,7 +897,11 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
             {uploadType === 'image' && (
               <div className={mediaItems.length >= 2 ? 'grid grid-cols-2 gap-1.5' : 'space-y-1'}>
                 {mediaItems.map((item, i) => (
-                  <div key={`${item.url}-${i}`} className="group/upload-image space-y-0.5">
+                  <div key={`${item.url}-${i}`} className="group/upload-image min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1 text-[10px] text-[var(--t8-text-main)]">
+                      <span className="min-w-0 flex-1 truncate" title={item.name}>{item.name || `图像 ${i + 1}`}</span>
+                      {item.size ? <span className="shrink-0 opacity-70">{formatMediaSize(item.size)}</span> : null}
+                    </div>
                     <div className="relative">
                       <SmartImage
                         src={item.url}
@@ -955,10 +956,6 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
                         <Trash2 size={14} />
                       </button>
                     </div>
-                    <div className={`flex items-center gap-1 text-[10px] ${isDark ? 'text-white/45' : 'text-zinc-500'}`}>
-                      <span className="truncate flex-1" title={item.name}>{item.name || `图像 ${i + 1}`}</span>
-                      {item.size ? <span className="opacity-70">{formatMediaSize(item.size)}</span> : null}
-                    </div>
                   </div>
                 ))}
               </div>
@@ -968,12 +965,16 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
               <div className="space-y-1.5">
                 {mediaItems.map((item, i) => (
                   <div key={`${item.url}-${i}`} className="space-y-0.5">
+                    <div className="flex items-center gap-1 text-[10px] text-[var(--t8-text-main)]">
+                      <span className="min-w-0 flex-1 truncate" title={item.name}>{item.name || `视频 ${i + 1}`}</span>
+                      {item.size ? <span className="shrink-0 opacity-70">{formatMediaSize(item.size)}</span> : null}
+                    </div>
                     <LoopingVideo
                       ref={(el) => { videoRefs.current[item.url] = el; }}
                       src={item.url}
                       crossOrigin="anonymous"
                       controls
-                      className="w-full h-auto rounded block"
+                      className="w-full h-auto rounded block [&_.t8-looping-video-label]:hidden"
                       style={{ objectFit: 'contain', maxHeight: mediaItems.length >= 2 ? 180 : 480 }}
                       data-drag-source
                       data-drag-kind="video"
@@ -988,10 +989,6 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
                         beginMaterialDrag(e, { kind: 'video', url: item.url, sourceNodeId: id, previewUrl: item.url })
                       }
                     />
-                    <div className={`flex items-center gap-1 text-[10px] ${isDark ? 'text-white/45' : 'text-zinc-500'}`}>
-                      <span className="truncate flex-1" title={item.name}>{item.name || `视频 ${i + 1}`}</span>
-                      {item.size ? <span className="opacity-70">{formatMediaSize(item.size)}</span> : null}
-                    </div>
                   </div>
                 ))}
               </div>
@@ -1001,6 +998,10 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
               <div className="space-y-1.5">
                 {mediaItems.map((item, i) => (
                   <div key={`${item.url}-${i}`} className="space-y-0.5">
+                    <div className="flex items-center gap-1 text-[10px] text-[var(--t8-text-main)]">
+                      <span className="min-w-0 flex-1 truncate" title={item.name}>{item.name || `音频 ${i + 1}`}</span>
+                      {item.size ? <span className="shrink-0 opacity-70">{formatMediaSize(item.size)}</span> : null}
+                    </div>
                     <audio
                       src={item.url}
                       controls
@@ -1014,10 +1015,6 @@ const UploadNode = ({ id, data, selected }: NodeProps) => {
                         beginMaterialDrag(e, { kind: 'audio', url: item.url, sourceNodeId: id })
                       }
                     />
-                    <div className={`flex items-center gap-1 text-[10px] ${isDark ? 'text-white/45' : 'text-zinc-500'}`}>
-                      <span className="truncate flex-1" title={item.name}>{item.name || `音频 ${i + 1}`}</span>
-                      {item.size ? <span className="opacity-70">{formatMediaSize(item.size)}</span> : null}
-                    </div>
                   </div>
                 ))}
               </div>

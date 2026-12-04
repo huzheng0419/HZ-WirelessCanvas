@@ -290,6 +290,28 @@ test('embedded agent MCP bridge uses live editor data and enforces approval', as
     assert.equal((await nextCommand('async-editor')).id, receipt.id);
   });
 
+  await t.test('material binding stops before writing when the prompt changed after planning', async () => {
+    const canvasId = 'changed-binding-prompt';
+    const pending = post('/agent/call', { name: 'canvas_bind_materials', canvasId, approved: true, arguments: {
+      targetNodeId: 'image-target', sourceNodeIds: ['image-source'], expectedPrompt: 'earlier prompt',
+    } });
+    const read = await nextCommand(canvasId);
+    assert.equal(read.commands[0].action, 'read_canvas');
+    await post(`/commands/${read.id}/result`, { ok: true, result: [{ ok: true, data: {
+      nodes: [
+        { id: 'image-target', type: 'image-v4', data: { prompt: 'newly edited prompt' } },
+        { id: 'image-source', type: 'upload', data: { imageUrl: '/files/input/fixture.png' } },
+      ],
+      edges: [],
+    } }] });
+
+    const response = await pending;
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /提示词已变化/);
+    const next = await (await fetch(`${base}/commands/next?canvasId=${canvasId}`)).json();
+    assert.equal(next.data, null);
+  });
+
   await t.test('a composite bind timeout returns the original command to check without restarting the bind', async () => {
     const canvasId = 'delayed-bind';
     const pending = post('/agent/call', { name: 'canvas_bind_materials', canvasId, approved: true, arguments: {

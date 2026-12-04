@@ -77,7 +77,24 @@ export function isAgentMaterialBindingRequest(text: string): boolean {
 
 type AgentMediaBinding = { token: string; kind: AgentMediaKind; url: string; sourceNodeId?: string; name?: string };
 
-export function bindAgentPreparationReferences(call: AgentToolCall, media: AgentMediaBinding[]): AgentToolCall {
+export function buildDirectAgentMaterialBinding(text: string, media: readonly AgentMediaBinding[]): AgentToolCall | undefined {
+  const command = /^(?:请\s*)?(?:(?:把|将)\s*)?(@(?:image|video|audio)\d+(?:\s*[、，,和与及]\s*@(?:image|video|audio)\d+)*)\s*(?:连接到|连到|接到|接入|绑定到|引用到)\s*[#＃]\s*(\d+)\s*(?:节点)?\s*[。.!！]?$/u;
+  const match = command.exec(text.trim());
+  if (!match) return;
+  const serial = parseNodeSerialInput(match[2]);
+  const tokens = [...new Set(match[1].match(/@(?:image|video|audio)\d+/g) ?? [])];
+  if (!serial || tokens.length > 50 || tokens.some((token) => !media.some((item) => item.token === token))) return;
+
+  return bindAgentPreparationReferences({
+    name: 'canvas_bind_materials',
+    arguments: {
+      targetNodeId: `#${serial}`,
+      references: tokens.map((token) => ({ referenceKey: `chat-${token.slice(1)}` })),
+    },
+  }, media);
+}
+
+export function bindAgentPreparationReferences(call: AgentToolCall, media: readonly AgentMediaBinding[]): AgentToolCall {
   const bindExisting = call.name === 'canvas_bind_materials';
   if (!bindExisting && call.name !== 'canvas_prepare_video' && call.name !== 'canvas_prepare_image') return call;
   const { prompt, promptTemplate, images, sourceNodeIds } = call.arguments;
@@ -501,6 +518,32 @@ function hasCanvasSaveStatus(data: Record<string, unknown> | undefined, status: 
     && (status === 'unconfirmed' || Number.isSafeInteger(data.canvasSave.revision));
 }
 
+export function describeDirectAgentMaterialBinding(result: unknown, canvasId: string): string {
+  if (!isJsonObject(result)) return '素材绑定未返回可核对的结果，请检查目标节点。';
+  if (result.cancelled === true) return '已取消素材绑定。';
+  if (isVerifiedAgentBinding(result, canvasId)) {
+    const target = Number.isSafeInteger(result.targetNodeSerialId) ? `#${result.targetNodeSerialId}` : result.targetNodeId;
+    const audit = isJsonObject(result.audit) && Number.isSafeInteger(result.audit.bound)
+      ? `，已核对 ${result.audit.bound} 处素材引用`
+      : '';
+    return `素材已绑定到 ${target}（保存版本 ${result.canvasSave.revision}）${audit}。`;
+  }
+
+  const receipt = canvasOutcomeData(result);
+  if (typeof receipt?.id === 'string') return `素材绑定命令 ${receipt.id} 的保存结果待核对。请先查看目标节点和原命令状态。`;
+  const detail = typeof result.error === 'string' ? result.error : result.message;
+  return typeof detail === 'string' ? detail : '素材绑定的保存结果待核对，请查看目标节点。';
+}
+
+function isVerifiedAgentBinding(result: unknown, canvasId: string, nodeId?: string): result is Record<string, unknown> & {
+  targetNodeId: string;
+  canvasSave: Record<string, unknown>;
+} {
+  return isJsonObject(result) && result.verified === true && typeof result.targetNodeId === 'string'
+    && (nodeId === undefined || result.targetNodeId === nodeId) && hasCanvasSaveStatus(result, 'saved')
+    && isJsonObject(result.canvasSave) && result.canvasSave.canvasId === canvasId;
+}
+
 function newlyCreatedCanvasNodes(call: AgentToolCall, result: unknown): string[] {
   if (['canvas_prepare_image', 'canvas_prepare_video'].includes(call.name) && !call.arguments.targetNodeId
     && isJsonObject(result) && result.success === true
@@ -530,6 +573,7 @@ export async function runAgentToolLoop(options: {
   messages: AgentModelMessage[];
   signal: AbortSignal;
   targetNodeIds?: readonly string[];
+  finishAfterBinding?: { canvasId: string; nodeId: string };
   request: (messages: AgentModelMessage[], targetNodeIds?: readonly string[]) => Promise<string>;
   execute: (call: AgentToolCall) => Promise<unknown>;
   onReply: (text: string) => void;
@@ -545,7 +589,8 @@ export async function runAgentToolLoop(options: {
     messages.push({ role: 'assistant', content });
     if (turn.reply) options.onReply(turn.reply);
     if (!turn.tools.length) return;
-    for (const requestedCall of batchAgentCanvasEdits(turn.tools)) {
+    const calls = batchAgentCanvasEdits(turn.tools);
+    for (const requestedCall of calls) {
       options.signal.throwIfAborted();
       const call = scopeAgentCanvasRead(requestedCall, targetNodeIds);
       let result: unknown;
@@ -609,6 +654,12 @@ export async function runAgentToolLoop(options: {
         || canvasItemResults(data).some((item) => hasCanvasSaveStatus(canvasOutcomeData(item), 'unconfirmed'))) {
         const command = typeof data?.id === 'string' ? '（命令 ' + data.id + '）' : '';
         options.onReply('画布保存未确认' + command + '，已暂停后续操作。请先核对原修改。');
+        return;
+      }
+      const binding = options.finishAfterBinding;
+      if (binding && calls.length === 1 && call.name === 'canvas_bind_materials'
+        && isVerifiedAgentBinding(result, binding.canvasId, binding.nodeId)) {
+        options.onReply(describeDirectAgentMaterialBinding(result, binding.canvasId));
         return;
       }
       const createdNodeIds = newlyCreatedCanvasNodes(call, result);

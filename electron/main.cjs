@@ -975,7 +975,9 @@ async function startBackend() {
 
 // ---------- 创建主窗口 ----------
 function getLocalAppUrl() {
-  return `http://127.0.0.1:${backendPort}/`;
+  const url = new URL(`http://127.0.0.1:${backendPort}/`);
+  if (isPackaged()) url.searchParams.set('__hz_app', APP_VERSION);
+  return url.href;
 }
 
 function shouldOpenCanvasInBrowser() {

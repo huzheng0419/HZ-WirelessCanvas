@@ -110,6 +110,7 @@ if (config.FRONTEND_DIST && fs.existsSync(config.FRONTEND_DIST)) {
       }
     },
   }));
+  app.use('/assets', (_req, res) => res.set('Cache-Control', 'no-store').status(404).end());
   app.get(/^\/(?!api\/|files\/|input\/|output\/|assets\/).*/, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.sendFile(path.join(config.FRONTEND_DIST, 'index.html'));

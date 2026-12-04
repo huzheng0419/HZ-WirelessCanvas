@@ -43,8 +43,9 @@ export default function AgentExecutionPicker({ runtime, connection, disabled, co
   const switching = progress?.phase === 'switching';
   const authorizationLinkText = target === 'codex-cli' ? '打开 ChatGPT 授权页' : '打开 WorkBuddy 授权页';
   const showAction = !targetIsActive || target !== 'api' && !authorized;
-  const actionLabel = target === 'api' ? '使用 API 模型'
-    : target === 'antigravity-cli' ? authorized ? '连接' : '检测并连接'
+  const actionLabel = authorized && !targetIsActive ? '重试切换'
+    : target === 'api' ? '使用 API 模型'
+    : target === 'antigravity-cli' ? '重新检测'
     : status?.setupSupported ? '准备并连接'
       : notice?.error || status?.signedIn === null ? '重试'
         : targetIsActive ? '重新连接'
@@ -121,6 +122,9 @@ export default function AgentExecutionPicker({ runtime, connection, disabled, co
                 {actionLabel}
               </button>
               {status?.setupSupported && <span className="t8-agent-panel__muted text-zinc-400">需要下载并校验官方组件</span>}
+              {target === 'antigravity-cli' && status?.available && status.signedIn === false && (
+                <span className="t8-agent-panel__muted text-zinc-400">请先在本机终端运行 agy 并完成 Google 登录</span>
+              )}
               {status && !status.setupSupported && !status.available && status.signedIn === false && (
                 target === 'antigravity-cli'
                   ? <a className="underline" href="https://antigravity.google/download" target="_blank" rel="noopener noreferrer">打开官方安装说明</a>

@@ -21,6 +21,8 @@ type ConnectionOptions = {
   onSwitch: (runtime: AgentRuntime) => Promise<boolean>;
 };
 
+type ConnectionMode = 'reuse' | 'connect' | 'switch-account';
+
 function problemStatus(message: string): AgentCliStatus {
   return { available: false, signedIn: null, message };
 }
@@ -79,21 +81,16 @@ export function useAgentCliConnection({ isOpen, runtime, canSwitch, onSwitch }: 
 
   const target = selection ?? runtime;
   const status = target === 'api' ? undefined : statuses[target];
-  const choose = (next: AgentRuntime) => {
-    if (action.current) return;
-    setSelection(next === runtime ? null : next);
-    setNotice(null);
-    if (next !== 'api' && !statuses[next]) void probe(next);
-  };
   const inspectChoices = () => {
     for (const provider of CLI_RUNTIMES) {
       if (!statuses[provider]) void probe(provider);
     }
   };
 
-  const connect = async (switchAccount = false) => {
+  const activate = async (provider: AgentRuntime, mode: ConnectionMode) => {
     if (action.current || !callbacks.current.canSwitch()) return;
-    const provider = target;
+    const switchAccount = mode === 'switch-account';
+    const allowSetup = mode === 'connect' && provider !== 'api' && statuses[provider]?.setupSupported === true;
     const controller = new AbortController();
     const operation = { runtime: provider, controller, switching: false };
     action.current = operation;
@@ -110,21 +107,21 @@ export function useAgentCliConnection({ isOpen, runtime, canSwitch, onSwitch }: 
         let checked = await readAgentCliStatus(provider, signal);
         signal.throwIfAborted();
         updateStatus(provider, checked);
+        if (mode === 'reuse' && checked.signedIn !== true) return;
         if (switchAccount && checked.signedIn !== true) return;
 
-        const allowSetup = status?.setupSupported === true;
-        if (!switchAccount && checked.setupSupported && !allowSetup) return;
-        if (!switchAccount && provider === 'codex-cli' && checked.available && checked.signedIn === null && checked.setupSupported) {
+        if (mode === 'connect' && checked.setupSupported && !allowSetup) return;
+        if (allowSetup && provider === 'codex-cli' && checked.available && checked.signedIn === null && checked.setupSupported) {
           report({ message: '正在准备官方 Codex 连接组件…' });
           checked = await detectAndConnectCodex(signal);
           signal.throwIfAborted();
           updateStatus(provider, checked);
         }
-        if (provider !== 'antigravity-cli' && (switchAccount || checked.signedIn === false && (checked.available || checked.setupSupported && allowSetup))) {
+        if (provider !== 'antigravity-cli' && (switchAccount || mode === 'connect' && checked.signedIn === false && (checked.available || checked.setupSupported && allowSetup))) {
           refreshAccount = switchAccount;
           report({ phase: 'authorizing', message: switchAccount ? '正在切换账号…' : '正在准备授权…' });
           const setup = {
-            installIfMissing: !switchAccount && allowSetup && checked.setupSupported === true,
+            installIfMissing: allowSetup && checked.setupSupported === true,
             switchAccount,
             onSetup: (message: string) => report({ message }),
           };
@@ -145,7 +142,7 @@ export function useAgentCliConnection({ isOpen, runtime, canSwitch, onSwitch }: 
       }
 
       if (!callbacks.current.canSwitch()) {
-        setNotice({ runtime: provider, message: '请等当前消息或上传完成后再连接。' });
+        setNotice({ runtime: provider, message: '请等当前消息或上传完成后再切换。' });
         return;
       }
       operation.switching = true;
@@ -169,12 +166,22 @@ export function useAgentCliConnection({ isOpen, runtime, canSwitch, onSwitch }: 
     }
   };
 
+  const choose = (next: AgentRuntime) => {
+    if (action.current || !callbacks.current.canSwitch()) return;
+    setSelection(next === runtime ? null : next);
+    setNotice(null);
+    if (next !== runtime) void activate(next, 'reuse');
+    else if (next !== 'api' && !statuses[next]) void probe(next);
+  };
+
+  const connect = (switchAccount = false) => activate(target, switchAccount ? 'switch-account' : 'connect');
+
   const invalidate = (provider: CliAgentRuntime) => {
     stopProbe(provider);
     updateStatus(provider, { available: true, signedIn: false, message: '本机登录已失效，请重新连接。' });
   };
 
-  const blockSend = () => action.current?.runtime === runtime || action.current?.switching === true
+  const blockSend = () => action.current !== null
     || runtime !== 'api' && statuses[runtime]?.signedIn !== true;
 
   return {

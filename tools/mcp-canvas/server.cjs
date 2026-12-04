@@ -271,6 +271,7 @@ const tools = [
       properties: {
         canvasId: { type: 'string' },
         targetNodeId: { type: 'string', description: '目标节点 ID 或画布编号，例如 #196。' },
+        expectedPrompt: { type: 'string', description: '计划绑定时读取的原提示词。若目标提示词已变化，暂停绑定。' },
         sourceNodeIds: { type: 'array', items: { type: 'string' }, description: '素材节点 ID 或编号。每个节点的兼容素材都会被引用。' },
         references: {
           type: 'array', description: '精确选择单个素材或聊天引用。',
@@ -1484,6 +1485,10 @@ async function bindCanvasMaterials(args) {
   const canvas = canvasData(await requestApi(endpoint));
   const nodes = canvas.nodes || [];
   const target = resolveBindingNode(nodes, requireString(args, 'targetNodeId'));
+  const currentPrompt = String(target.data?.prompt ?? '');
+  if (args.expectedPrompt !== undefined && args.expectedPrompt !== currentPrompt) {
+    throw new Error('目标节点提示词已变化。请核对最新提示词后重新绑定。');
+  }
   const image = STRICT_IMAGE_TYPES.includes(target.type);
   if (!image && !STRICT_VIDEO_TYPES.includes(target.type)) throw new Error('目标节点必须是支持素材引用的图像或视频节点');
   if (['submitting', 'polling', 'running', 'loading', 'generating'].includes(target.data?.status)) {
@@ -1548,7 +1553,7 @@ async function bindCanvasMaterials(args) {
   }
   const response = await enqueueCanvasCommands({ ...args, wait: true }, [{
     action: 'bind_materials', nodeId: target.id, sources: refs, promptTemplate: args.promptTemplate,
-    ...(args.promptTemplate !== undefined && { expectedPrompt: String(target.data?.prompt ?? '') }),
+    ...((args.promptTemplate !== undefined || args.expectedPrompt !== undefined) && { expectedPrompt: currentPrompt }),
   }], 300000);
   const result = commandResultArray(response)[0];
   if (!result?.ok) throw new Error(result?.message || '素材绑定未确认，请查询原命令。');

@@ -789,15 +789,6 @@ html[data-theme-visual] .t8-canvas-shell::after,
 }
 
 /* Single-media output cards are edge-to-edge: no theme padding or image max-size can reintroduce a border. */
-.t8-upload-image-filename {
-  /* Match the centered, object-contained image inside each grid cell. */
-  --upload-fit-width: min(100cqw, calc(100cqh * var(--upload-image-ratio, 1.778)));
-  --upload-fit-height: min(100cqh, calc(100cqw / var(--upload-image-ratio, 1.778)));
-  top: calc((100cqh - var(--upload-fit-height)) / 2 + 4px);
-  left: calc((100cqw - var(--upload-fit-width)) / 2 + 4px);
-  max-width: min(calc(var(--upload-fit-width) - 8px), calc((100cqw + var(--upload-fit-width)) / 2 - 32px));
-}
-
 .t8-output-media-card {
   overflow: hidden !important;
 }
