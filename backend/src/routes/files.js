@@ -12,7 +12,6 @@ const sharp = require('sharp');
 const config = require('../config');
 const { newOutputFile, outputLocations, outputUrl, resolveOutputPath } = require('../utils/outputStorage');
 const { tryDecodeDuckPayload } = require('../utils/duckPayload');
-const { streamAssetResponse, withAssetDownload, writeAssetAtomically } = require('../utils/assetDownload');
 
 const router = express.Router();
 const THUMBNAIL_IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp|avif|tiff?)(?:$|\?)/i;
@@ -20,7 +19,6 @@ const MAX_THUMBNAIL_JOBS = Math.max(1, Math.min(4, Number.parseInt(process.env.T
 const thumbnailInflight = new Map();
 const thumbnailQueue = [];
 let activeThumbnailJobs = 0;
-const activeAssetSaves = new Map();
 
 // 配置 multer
 const storage = multer.diskStorage({
@@ -317,89 +315,9 @@ router.post('/duck-decode', express.json({ limit: '256kb' }), async (req, res) =
 });
 
 // v1.2.10.2: 全局生成素材自动保存到本地路径
-// POST /api/files/save-to-disk
-//   body: { url: string, filename?: string, kind?: 'image'|'video'|'audio' }
-//   url 支持:
-//     - /files/output/xxx       → 从 OUTPUT_DIR 复制
-//     - /files/input/xxx        → 从 INPUT_DIR 复制
-//     - http(s)://...           → fetch 拉取后写入
-//   读取当前 settings.fileSavePath, 不存在则 mkdir -p。
-//   冲突防护: 同名文件已存在 → 跳过并返回 exist:true(不覆盖)。
-router.post('/save-to-disk', express.json({ limit: '2mb' }), async (req, res) => {
-  try {
-    const { url, filename } = req.body || {};
-    if (!url || typeof url !== 'string') {
-      return res.status(400).json({ success: false, error: '缺少 url' });
-    }
-    // 读取 settings
-    let savePath = config.DEFAULT_LOCAL_SAVE_DIR;
-    try {
-      if (fs.existsSync(config.SETTINGS_FILE)) {
-        const raw = await fsp.readFile(config.SETTINGS_FILE, 'utf-8');
-        const s = JSON.parse(raw);
-        if (typeof s?.fileSavePath === 'string' && s.fileSavePath.trim()) {
-          savePath = s.fileSavePath.trim();
-        }
-      }
-    } catch { /* ignore */ }
-    if (!savePath) {
-      return res.status(400).json({ success: false, error: '未配置 fileSavePath' });
-    }
-    await fsp.mkdir(savePath, { recursive: true });
-
-    // 推断目标文件名
-    const inferName = () => {
-      if (filename && typeof filename === 'string') return filename.replace(/[\\\/:*?"<>|]/g, '_');
-      try {
-        const u = url.startsWith('http') ? new URL(url) : new URL(url, 'http://x');
-        const base = path.basename(u.pathname || '') || `out_${Date.now()}`;
-        return base.replace(/[\\\/:*?"<>|]/g, '_');
-      } catch {
-        return `out_${Date.now()}`;
-      }
-    };
-    const name = inferName();
-    if (name === '.' || name === '..') return res.status(400).json({ success: false, error: '文件名无效' });
-    const target = path.join(savePath, name);
-
-    const local = url.match(/^\/files\/(input|output)\//);
-    const remote = /^https?:\/\//i.test(url);
-    if (!local && !remote) return res.status(400).json({ success: false, error: '不支持的 url 协议' });
-
-    const activeSave = activeAssetSaves.get(target);
-    if (activeSave) await activeSave;
-    if (fs.existsSync(target)) return res.json({ success: true, data: { path: target, exist: true } });
-
-    const save = withAssetDownload(async () => {
-      if (local) {
-        const source = local[1] === 'output' ? resolveOutputPath(url) : resolveLocalFileUrl(url);
-        if (!source || source === path.resolve(config.INPUT_DIR)) {
-          throw Object.assign(new Error('源文件路径无效'), { status: 400 });
-        }
-        await writeAssetAtomically(target, (temp) => fsp.copyFile(source, temp));
-      } else {
-        try {
-          const resp = await fetch(url, { signal: AbortSignal.timeout(5 * 60 * 1000) });
-          if (!resp.ok) {
-            await resp.body?.cancel().catch(() => {});
-            throw new Error(`HTTP ${resp.status}`);
-          }
-          await streamAssetResponse(resp, target);
-        } catch (error) {
-          throw Object.assign(new Error(`拉取远端资源失败: ${error.message}`), { status: 502 });
-        }
-      }
-    });
-    activeAssetSaves.set(target, save);
-    try {
-      await save;
-      return res.json({ success: true, data: { path: target, exist: false, source: local ? 'copy' : 'fetch' } });
-    } finally {
-      activeAssetSaves.delete(target);
-    }
-  } catch (e) {
-    return res.status(e.status || (e.code === 'ENOENT' ? 404 : 500)).json({ success: false, error: e?.message || String(e) });
-  }
+// Older canvas pages may still request an automatic copy after the backend updates.
+router.post('/save-to-disk', (_req, res) => {
+  res.json({ success: true, data: { skipped: true } });
 });
 
 module.exports = router;

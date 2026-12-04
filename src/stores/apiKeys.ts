@@ -38,7 +38,6 @@ const DEFAULT: ApiSettings = {
   seedanceApiKey: '',
   sunoApiKey: '',
   // 路径默认值由后端按平台计算并通过 /api/settings 返回，前端不硬编码 D 盘。
-  fileSavePath: '',
   canvasAutoSavePath: '',
   resourceLibraryPath: '',
   themeTemplatePath: '',

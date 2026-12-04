@@ -35,7 +35,6 @@ test('video/query blocks with wait=true until the upstream task finishes', async
   const oldConfig = {
     SETTINGS_FILE: config.SETTINGS_FILE,
     OUTPUT_DIR: config.OUTPUT_DIR,
-    DEFAULT_LOCAL_SAVE_DIR: config.DEFAULT_LOCAL_SAVE_DIR,
     DEFAULT_CANVAS_AUTO_SAVE_DIR: config.DEFAULT_CANVAS_AUTO_SAVE_DIR,
     DEFAULT_RESOURCE_LIBRARY_DIR: config.DEFAULT_RESOURCE_LIBRARY_DIR,
     DEFAULT_THEME_TEMPLATE_DIR: config.DEFAULT_THEME_TEMPLATE_DIR,
@@ -43,7 +42,6 @@ test('video/query blocks with wait=true until the upstream task finishes', async
   t.after(() => Object.assign(config, oldConfig));
   config.SETTINGS_FILE = path.join(tmpDir, 'settings.json');
   config.OUTPUT_DIR = path.join(tmpDir, 'output');
-  config.DEFAULT_LOCAL_SAVE_DIR = path.join(tmpDir, 'save');
   config.DEFAULT_CANVAS_AUTO_SAVE_DIR = path.join(tmpDir, 'canvas');
   config.DEFAULT_RESOURCE_LIBRARY_DIR = path.join(tmpDir, 'resources');
   config.DEFAULT_THEME_TEMPLATE_DIR = path.join(tmpDir, 'themes');

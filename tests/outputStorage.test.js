@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -104,16 +104,17 @@ test('generated outputs keep their original URLs and bytes across directory chan
   assert.equal(storage.newOutputFile('return.png').path, path.join(config.OUTPUT_DIR, 'return.png'));
   assert.equal(await textAt(same.url), 'new image with same filename');
   assert.equal(await textAt(other.url), 'newer image');
-  for (const [url, filename, expected] of [
-    [originalUrl, 'old.png', 'legacy image'],
-    [same.url, 'custom.png', 'new image with same filename'],
+  for (const [url, filename] of [
+    [originalUrl, 'old.png'],
+    [same.url, 'custom.png'],
   ]) {
     const exported = await fetch(base + '/api/files/save-to-disk', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url, filename }),
     });
     assert.equal(exported.status, 200);
-    assert.equal(await readFile(path.join(exportDirectory, filename), 'utf8'), expected);
+    assert.equal((await exported.json()).data.skipped, true);
+    await assert.rejects(readFile(path.join(exportDirectory, filename)), { code: 'ENOENT' });
   }
   const selectedAgain = await (await setDirectory(input)).json();
   assert.equal(selectedAgain.data.effectiveDirectory, first.data.effectiveDirectory);
@@ -150,4 +151,14 @@ test('generated outputs keep their original URLs and bytes across directory chan
   assert.deepEqual(fallback.data, { selectedFolder: '', effectiveDirectory: config.OUTPUT_DIR });
   assert.equal(storage.newOutputFile('fallback.png').path, path.join(config.OUTPUT_DIR, 'fallback.png'));
   assert.equal(await textAt(originalUrl), 'legacy image');
+
+  config.PREFERRED_OUTPUT_DIR = preferredDirectory;
+  await writeFile(path.join(preferredDirectory, 'archive.png'), 'saved old result');
+  await rename(config.OUTPUT_DIR, path.join(fixture, 'before-archive'));
+  await symlink(preferredDirectory, config.OUTPUT_DIR, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(await textAt('/files/output/archive.png'), 'saved old result');
+  assert.equal(await textAt('/files/output/~storage-default/archive.png'), 'saved old result');
+  assert.equal(storage.outputUrlFromFile(path.join(preferredDirectory, 'archive.png')), '/files/output/~storage-default/archive.png');
+  const archived = await (await fetch(base + '/api/history/items?q=archive.png')).json();
+  assert.deepEqual(archived.data.map(({ fileUrl }) => fileUrl), ['/files/output/archive.png']);
 });

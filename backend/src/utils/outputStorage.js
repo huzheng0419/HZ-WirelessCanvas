@@ -105,13 +105,24 @@ function setOutputDirectory(selectedFolder) {
   return getOutputDirectory();
 }
 
-function outputLocations() {
+function registeredOutputLocations() {
   const available = [preferredLocation(), ...readStorage().locations].filter((location) => {
     if (!location) return false;
     const { directory } = location;
     try { return samePath(fs.realpathSync(directory), directory); } catch { return false; }
   });
   return [legacyLocation(), ...available];
+}
+
+function outputLocations() {
+  const seen = new Set();
+  return registeredOutputLocations().filter(({ directory }) => {
+    let actual = directory;
+    try { actual = fs.realpathSync(directory); } catch { /* The reader handles unavailable directories. */ }
+    if (seen.has(actual)) return false;
+    seen.add(actual);
+    return true;
+  });
 }
 
 function safeParts(relative) {
@@ -140,7 +151,7 @@ function newOutputFile(relative, location = activeLocation()) {
 }
 
 function outputUrlFromFile(file) {
-  for (const location of outputLocations()) {
+  for (const location of registeredOutputLocations()) {
     const relative = path.relative(location.directory, file);
     if (containsPath(location.directory, file) && safeParts(relative)) return outputUrl(location, relative);
   }

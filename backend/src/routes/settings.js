@@ -60,7 +60,6 @@ const DEFAULT_SETTINGS = {
   grokApiKey: "",
   seedanceApiKey: "",
   sunoApiKey: "",
-  fileSavePath: config.DEFAULT_LOCAL_SAVE_DIR,
   canvasAutoSavePath: config.DEFAULT_CANVAS_AUTO_SAVE_DIR,
   resourceLibraryPath: config.DEFAULT_RESOURCE_LIBRARY_DIR,
   themeTemplatePath: config.DEFAULT_THEME_TEMPLATE_DIR,
@@ -72,14 +71,12 @@ const DEFAULT_SETTINGS = {
 };
 
 const CURRENT_DEFAULT_PATHS = {
-  fileSavePath: config.DEFAULT_LOCAL_SAVE_DIR,
   canvasAutoSavePath: config.DEFAULT_CANVAS_AUTO_SAVE_DIR,
   resourceLibraryPath: config.DEFAULT_RESOURCE_LIBRARY_DIR,
   themeTemplatePath: config.DEFAULT_THEME_TEMPLATE_DIR,
 };
 
 const LEGACY_DEFAULT_PATHS = {
-  fileSavePath: config.LEGACY_WINDOWS_DEFAULT_ROOT,
   canvasAutoSavePath: config.LEGACY_WINDOWS_DEFAULT_ROOT,
   resourceLibraryPath: config.LEGACY_WINDOWS_DEFAULT_ROOT + "\\resources",
   themeTemplatePath: config.LEGACY_WINDOWS_DEFAULT_ROOT + "\\theme-templates",
@@ -239,6 +236,7 @@ function loadSettings({ persistMigrations = true } = {}) {
       agentModels: normalizeModelList(data.agentModels || data.agent_models),
       rhBaseUrl: data.rhBaseUrl || "",
     };
+    delete merged.fileSavePath;
     if (typeof data.agentApiKey === "undefined" && typeof data.agentKey === "string") merged.agentApiKey = data.agentKey;
     if (data.advancedProviders) merged.advancedProviders = ensureRequiredAdvancedProviders(normalizeAdvancedProviders(data.advancedProviders, merged.advancedProviders));
     if (data.cloudUploadTargets) merged.cloudUploadTargets = normalizeCloudUploadTargets(data.cloudUploadTargets, merged.cloudUploadTargets);
@@ -471,7 +469,7 @@ router.post("/", (req, res) => {
     const current = loadSettings();
     const incoming = req.body || {};
     const merged = { ...current };
-    const stringFields = ["zhenzhenApiKey", "rhApiKey", "llmApiKey", "agentApiKey", "fileSavePath", "canvasAutoSavePath", "resourceLibraryPath", "themeTemplatePath", "eagleApiBase"];
+    const stringFields = ["zhenzhenApiKey", "rhApiKey", "llmApiKey", "agentApiKey", "canvasAutoSavePath", "resourceLibraryPath", "themeTemplatePath", "eagleApiBase"];
     for (const f of stringFields) {
       if (typeof incoming[f] === "string" && !isMaskedKey(incoming[f])) merged[f] = incoming[f].trim();
     }

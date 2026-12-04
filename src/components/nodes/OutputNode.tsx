@@ -26,8 +26,6 @@ import SmartImage from '../SmartImage';
 import VideoFrameCaptureButton, { type CapturedVideoFrame } from '../VideoFrameCaptureButton';
 import { useMaterialDropTarget } from '../../hooks/useMaterialDropTarget';
 import { useDragMaterialStore, type MaterialPayload } from '../../stores/dragMaterial';
-import { saveAssetToDisk } from '../../services/api';
-import { logBus } from '../../stores/logs';
 import {
   createUploadDataFromItem,
   createOutputDataFromItem,
@@ -873,31 +871,6 @@ const OutputNode = ({ id, data, selected }: NodeProps) => {
     if (changed) update(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayText, collected, connections.length]);
-
-  // 分开记录保存中的素材和收到成功回执的素材，让临时失败可以重试。
-  const savedUrlsRef = useRef<Set<string>>(new Set());
-  const savingUrlsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    const urls = new Set([
-      ...collected.images,
-      ...collected.videos,
-      ...collected.audios,
-    ]);
-    for (const url of urls) {
-      if (savedUrlsRef.current.has(url) || savingUrlsRef.current.has(url)) continue;
-      savingUrlsRef.current.add(url);
-      void (async () => {
-        let result = await saveAssetToDisk(url);
-        for (const delay of [500, 2000]) {
-          if (result.ok || !result.retryable) break;
-          await new Promise((resolve) => window.setTimeout(resolve, delay));
-          result = await saveAssetToDisk(url);
-        }
-        if (result.ok) savedUrlsRef.current.add(url);
-        else logBus.warn(`素材自动保存失败（${fileNameFromUrl(url)}）：${result.error || '未知错误'}`, '输出素材');
-      })().finally(() => savingUrlsRef.current.delete(url));
-    }
-  }, [collected]);
 
   // === 选中节点上方浮动「Edit」按钮 ===
   // 仅当节点被选中且至少存在一张图像时出现，等价于双击图像触发

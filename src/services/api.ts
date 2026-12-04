@@ -487,30 +487,6 @@ export function uploadAndCreateVolcengineAsset(payload: {
   });
 }
 
-// ========== 文件自动保存到本地路径 (v1.2.10.2) ==========
-// 静默失败(后端不可用/路径不存在/写入床夫败等) —— 仅返回布尔, 不抛
-// 以免阐业务外主生成链路(OutputNode 只负责 "心愿尝试保存")。
-export async function saveAssetToDisk(
-  url: string,
-  filename?: string,
-): Promise<{ ok: boolean; path?: string; exist?: boolean; error?: string; retryable?: boolean }> {
-  try {
-    if (!url) return { ok: false, error: 'empty url' };
-    const res = await fetch(`${BASE}/files/save-to-disk`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, filename }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.success) {
-      return { ok: false, error: json?.error || `HTTP ${res.status}`, retryable: res.status >= 500 || res.status === 429 };
-    }
-    return { ok: true, path: json?.data?.path, exist: !!json?.data?.exist };
-  } catch (e: any) {
-    return { ok: false, error: e?.message || String(e), retryable: true };
-  }
-}
-
 export interface DuckDecodeFileItem {
   sourceUrl: string;
   decoded: boolean;

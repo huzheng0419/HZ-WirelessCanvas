@@ -26,7 +26,7 @@ const config = {
   // 服务器
 HOST: process.env.HOST || '0.0.0.0',
   PORT: process.env.PORT || 18766, // 注意:与主项目 18765 错开
-  APP_VERSION: '2.1.49',
+  APP_VERSION: '2.1.56',
   NODE_ENV: process.env.NODE_ENV || (IS_PACKAGED ? 'production' : 'development'),
   IS_PACKAGED,
 
@@ -67,12 +67,7 @@ HOST: process.env.HOST || '0.0.0.0',
   ZHENZHEN_BASE_URL: '',
   RH_BASE_URL: '',
 
-  // v1.2.10.2: 全局生成素材自动保存到本地的默认路径
-  //   用户可在「API 设置 → 文件自动保存路径」覆盖。
-  //   不存在时启动会自动创建; 写入失败仅 console.warn, 不阻断业务。
-  DEFAULT_LOCAL_SAVE_DIR: DEFAULT_ZHENZHEN_ROOT,
-  // v1.3.1: 画布自动保存导出路径默认同本地素材保存路径。
-  //   实际文件会写入 <path>/T8-penguin-canvas/canvases/*.json。
+  // 画布备份写入 <path>/T8-penguin-canvas/canvases/*.json。
   DEFAULT_CANVAS_AUTO_SAVE_DIR: DEFAULT_ZHENZHEN_ROOT,
   // v1.3.4: 资源库默认路径。资源文件与 resource_library.json 元数据均保存在此路径,
   //   用户更换版本后只要设置同一路径即可继续读取资源库。

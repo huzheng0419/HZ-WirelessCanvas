@@ -16,14 +16,12 @@ test('external provider test endpoint resolves saved providers without leaking s
   const config = require('../backend/src/config.js');
   const oldConfig = {
     SETTINGS_FILE: config.SETTINGS_FILE,
-    DEFAULT_LOCAL_SAVE_DIR: config.DEFAULT_LOCAL_SAVE_DIR,
     DEFAULT_CANVAS_AUTO_SAVE_DIR: config.DEFAULT_CANVAS_AUTO_SAVE_DIR,
     DEFAULT_RESOURCE_LIBRARY_DIR: config.DEFAULT_RESOURCE_LIBRARY_DIR,
     DEFAULT_THEME_TEMPLATE_DIR: config.DEFAULT_THEME_TEMPLATE_DIR,
   };
   t.after(() => Object.assign(config, oldConfig));
   config.SETTINGS_FILE = path.join(tmpDir, 'settings.json');
-  config.DEFAULT_LOCAL_SAVE_DIR = path.join(tmpDir, 'save');
   config.DEFAULT_CANVAS_AUTO_SAVE_DIR = path.join(tmpDir, 'canvas');
   config.DEFAULT_RESOURCE_LIBRARY_DIR = path.join(tmpDir, 'resources');
   config.DEFAULT_THEME_TEMPLATE_DIR = path.join(tmpDir, 'themes');
@@ -101,14 +99,12 @@ test('external provider test endpoint uses saved remote ComfyUI url when provide
   const config = require('../backend/src/config.js');
   const oldConfig = {
     SETTINGS_FILE: config.SETTINGS_FILE,
-    DEFAULT_LOCAL_SAVE_DIR: config.DEFAULT_LOCAL_SAVE_DIR,
     DEFAULT_CANVAS_AUTO_SAVE_DIR: config.DEFAULT_CANVAS_AUTO_SAVE_DIR,
     DEFAULT_RESOURCE_LIBRARY_DIR: config.DEFAULT_RESOURCE_LIBRARY_DIR,
     DEFAULT_THEME_TEMPLATE_DIR: config.DEFAULT_THEME_TEMPLATE_DIR,
   };
   t.after(() => Object.assign(config, oldConfig));
   config.SETTINGS_FILE = path.join(tmpDir, 'settings.json');
-  config.DEFAULT_LOCAL_SAVE_DIR = path.join(tmpDir, 'save');
   config.DEFAULT_CANVAS_AUTO_SAVE_DIR = path.join(tmpDir, 'canvas');
   config.DEFAULT_RESOURCE_LIBRARY_DIR = path.join(tmpDir, 'resources');
   config.DEFAULT_THEME_TEMPLATE_DIR = path.join(tmpDir, 'themes');

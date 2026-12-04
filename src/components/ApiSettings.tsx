@@ -76,7 +76,6 @@ const ALL_FIELDS: KeyField[] = [
 ];
 
 const PATH_FIELDS = [
-  'fileSavePath',
   'canvasAutoSavePath',
   'resourceLibraryPath',
   'themeTemplatePath',
@@ -358,8 +357,6 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
   const [shows, setShows] = useState<Record<KeyField, boolean>>(emptyShow());
   const [clearedFields, setClearedFields] = useState<Partial<Record<KeyField, boolean>>>({});
   const [saved, setSaved] = useState(false);
-  // v1.2.10.2: 文件自动保存路径输入
-  const [fileSavePathInput, setFileSavePathInput] = useState<string>('');
   // v1.3.1: 画布自动保存路径输入
   const [canvasAutoSavePathInput, setCanvasAutoSavePathInput] = useState<string>('');
   // v1.3.4: 资源库路径输入
@@ -431,8 +428,6 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
       setActiveCloudTargetId(cloudTargets[0]?.id || '');
       setCloudUploadDirty(false);
       setCloudTestStatus({});
-      // 回填文件自动保存路径(明文字段，不脱敏)
-      setFileSavePathInput((settings as any)?.fileSavePath || '');
       setCanvasAutoSavePathInput((settings as any)?.canvasAutoSavePath || '');
       setResourceLibraryPathInput((settings as any)?.resourceLibraryPath || '');
       setThemeTemplatePathInput((settings as any)?.themeTemplatePath || '');
@@ -492,7 +487,6 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
     grokApiKey: inputs.grokApiKey.trim(),
     seedanceApiKey: inputs.seedanceApiKey.trim(),
     sunoApiKey: inputs.sunoApiKey.trim(),
-    fileSavePath: fileSavePathInput.trim(),
     canvasAutoSavePath: canvasAutoSavePathInput.trim(),
     resourceLibraryPath: resourceLibraryPathInput.trim(),
     themeTemplatePath: themeTemplatePathInput.trim(),
@@ -638,7 +632,6 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
     setShows(emptyShow());
     setClearedFields({});
     revealedRef.current = {};
-    if (typeof patch.fileSavePath === 'string') setFileSavePathInput(patch.fileSavePath);
     if (typeof patch.canvasAutoSavePath === 'string') setCanvasAutoSavePathInput(patch.canvasAutoSavePath);
     if (typeof patch.resourceLibraryPath === 'string') setResourceLibraryPathInput(patch.resourceLibraryPath);
     if (typeof patch.themeTemplatePath === 'string') setThemeTemplatePathInput(patch.themeTemplatePath);
@@ -812,12 +805,6 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
       const revealed = (revealedRef.current as any)?.[f];
       if (revealed && v === String(revealed)) continue;
       (patch as any)[f] = v;
-    }
-    // v1.2.10.2: 文件自动保存路径变动才上行
-    const newPath = (fileSavePathInput || '').trim();
-    const oldPath = (settings as any)?.fileSavePath || '';
-    if (newPath && newPath !== oldPath) {
-      (patch as any).fileSavePath = newPath;
     }
     const newCanvasPath = (canvasAutoSavePathInput || '').trim();
     const oldCanvasPath = (settings as any)?.canvasAutoSavePath || '';
@@ -3259,32 +3246,6 @@ export default function ApiSettingsModal({ open, onClose }: ApiSettingsModalProp
           </div>
 
           <OutputDirectorySetting inputClass={inputCls} labelClass={labelCls} hintClass={hintCls} />
-
-          {/* 任务完成提示音 */}
-          {/* v1.2.10.2: 文件自动保存路径 */}
-          <div className="t8-api-settings-divider pt-3 border-t">
-            <label className={`text-sm font-medium flex items-center gap-2 flex-wrap ${labelCls}`}>
-              <FolderOpen size={14} className="t8-api-settings-icon" />
-              文件自动保存路径
-              <span className={`text-[11px] font-normal ${hintCls}`}>· 所有可执行节点生成的图像/视频/音频均会自动复制一份到此路径</span>
-            </label>
-            <div className="flex items-center gap-2 mt-2">
-              <input
-                type="text"
-                value={fileSavePathInput}
-                onChange={(e) => setFileSavePathInput(e.target.value)}
-                placeholder="例：D:\\zhenzhen 或 ~/zhenzhen · 路径不存在时会自动创建"
-                className={inputCls}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </div>
-            <div className={`flex items-center gap-2 flex-wrap text-[11px] mt-1.5 ${hintCls}`}>
-              <span className="flex items-center gap-1.5">
-                <Lock size={11} /> 仅保存在本地机, 不上传上游。同名文件不覆盖。
-              </span>
-            </div>
-          </div>
 
           {/* v1.3.1: 画布自动保存路径 */}
           <div className="t8-api-settings-divider pt-3 border-t">
