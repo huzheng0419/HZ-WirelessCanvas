@@ -1572,6 +1572,7 @@ function AgentConversation({
   const directorRole = DIRECTOR_ROLES.find((r) => r.key === directorRoleKey) ?? DIRECTOR_ROLES[0];
   const executionLocked = busy || uploading || layoutSaving || !historyReady;
   const conversationLocked = executionLocked || !!connection.progress;
+  const composerMaxHeight = Math.min(200, Math.max(80, Math.round(panelWindow.rect.height * 0.3)));
   const chatMemoryError = historyError || layoutError;
 
   return (
@@ -1783,280 +1784,281 @@ function AgentConversation({
         )}
       </div>
 
-      <div className="t8-agent-panel__section max-h-[56%] shrink-0 overflow-y-auto border-t border-white/10 p-3 pr-6">
-        {confirmation && (
-          <div role="alertdialog" aria-label="确认画布操作" className="mb-3 rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-sm">
-            <div className="font-semibold">需要确认：{confirmation.reason}</div>
-            {confirmation.localAssets ? (
-              <div className="mt-2 space-y-2 text-xs">
-                <p className="break-all">{confirmation.localAssets.directory}</p>
-                {confirmation.localAssets.fileNames && (
-                  <>
-                    <p>选中 {confirmation.localAssets.fileNames.length} 张图片</p>
-                    <ul className="max-h-36 list-disc space-y-1 overflow-y-auto pl-5">
-                      {confirmation.localAssets.fileNames.map((name) => <li key={name} className="break-all">{name}</li>)}
-                    </ul>
-                  </>
-                )}
+      <div className="t8-agent-panel__section flex max-h-[56%] shrink-0 flex-col border-t border-white/10 p-3 pr-6">
+        <div className="min-h-0 overflow-y-auto">
+          {confirmation && (
+            <div role="alertdialog" aria-label="确认画布操作" className="mb-3 rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-sm">
+              <div className="font-semibold">需要确认：{confirmation.reason}</div>
+              {confirmation.localAssets ? (
+                <div className="mt-2 space-y-2 text-xs">
+                  <p className="break-all">{confirmation.localAssets.directory}</p>
+                  {confirmation.localAssets.fileNames && (
+                    <>
+                      <p>选中 {confirmation.localAssets.fileNames.length} 张图片</p>
+                      <ul className="max-h-36 list-disc space-y-1 overflow-y-auto pl-5">
+                        {confirmation.localAssets.fileNames.map((name) => <li key={name} className="break-all">{name}</li>)}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="mt-1 text-xs">{confirmation.call.name}</div>
+                  <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(confirmation.call.arguments, null, 2)}</pre>
+                </>
+              )}
+              <div className="mt-3 flex justify-end gap-2">
+                <button className="rounded-lg border border-white/20 px-3 py-1.5" onClick={() => resolveConfirmation(false)}>取消</button>
+                <button className="rounded-lg bg-amber-300 px-3 py-1.5 text-zinc-950" onClick={() => resolveConfirmation(true)}>
+                  {confirmation.localAssets ? confirmation.localAssets.fileNames ? '确认导入' : '允许读取文件名' : '确认执行'}
+                </button>
               </div>
-            ) : (
-              <>
-                <div className="mt-1 text-xs">{confirmation.call.name}</div>
-                <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(confirmation.call.arguments, null, 2)}</pre>
-              </>
-            )}
-            <div className="mt-3 flex justify-end gap-2">
-              <button className="rounded-lg border border-white/20 px-3 py-1.5" onClick={() => resolveConfirmation(false)}>取消</button>
-              <button className="rounded-lg bg-amber-300 px-3 py-1.5 text-zinc-950" onClick={() => resolveConfirmation(true)}>
-                {confirmation.localAssets ? confirmation.localAssets.fileNames ? '确认导入' : '允许读取文件名' : '确认执行'}
-              </button>
             </div>
-          </div>
-        )}
-        {/* 技能选择器在改编/执导模式下藏起来：这两个模式已经把任务钉死在剧本链路上，
-            再摆一个技能下拉既误导又占地方（面板高度只有 808px，欢迎区要放 4 条指令行）。 */}
-        {!(adaptMode || directorMode) && (
-          <AgentSkillPicker selected={activeSkillId} description={selectedSkill?.description} disabled={busy} library={skillLibrary} onSelect={setSkillId} />
-        )}
-        <AgentExecutionPicker runtime={runtime} connection={connection} disabled={executionLocked} copyText={copyAgentText} />
-        {runtime === 'api' && <div className="mb-2 flex items-center justify-between gap-2">
-          <label className="t8-agent-panel__muted flex items-center gap-1 text-xs text-zinc-400">
-            <Brain size={13} />
-            模型
-          </label>
-          <div className="relative">
-            <select
-              value={model}
-              onChange={(event) => setModel(event.target.value)}
-              className="t8-agent-panel__select appearance-none rounded-lg border border-white/10 bg-white/10 py-1 pl-2 pr-7 text-xs text-zinc-100 outline-none"
-            >
-              {modelOptions.length === 0 && <option value="">请先在 API 设置中填写智能体模型</option>}
-              {modelOptions.map((item) => (
-                <option key={item.id} value={item.id} className="t8-agent-panel__select-option bg-zinc-900">
-                  {item.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={13} className="t8-agent-panel__muted pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400" />
-          </div>
-        </div>}
-        <div className="mb-2 flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setPresetOpen(true)}
-            className="flex shrink-0 items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-2 py-1 text-xs text-cyan-200 transition-colors hover:border-cyan-300/70 hover:bg-cyan-400/15"
-            title="剧本设定器"
-          >
-            <Wand2 size={12} />
-            剧本设定器
-          </button>
-          <button
-            type="button"
-            onClick={toggleAdaptMode}
-            className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs transition-colors ${
-              adaptMode
-                ? 'border-cyan-400/60 bg-cyan-400/15 text-cyan-100'
-                : 'border-white/10 bg-white/[0.06] text-zinc-300 hover:border-white/25 hover:text-white'
-            }`}
-            title="剧本改编"
-            data-active={adaptMode || undefined}
-          >
-            <Wand2 size={12} />
-            剧本改编
-          </button>
-          <button
-            type="button"
-            onClick={toggleDirectorMode}
-            className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs transition-colors ${
-              directorMode
-                ? 'border-cyan-400/60 bg-cyan-400/15 text-cyan-100'
-                : 'border-white/10 bg-white/[0.06] text-zinc-300 hover:border-white/25 hover:text-white'
-            }`}
-            title="导演执导"
-            data-active={directorMode || undefined}
-          >
-            <Clapperboard size={12} />
-            导演执导
-          </button>
-        </div>
-
-        {presetResult && (
-          <div className="mb-2 flex items-center gap-1.5">
-            <span
-              className="flex min-w-0 items-center gap-1 rounded-md border border-cyan-400/40 bg-cyan-400/10 px-2 py-1 text-[11px] text-cyan-100"
-              // 站点 chip 带 title，截断后能看全文；这里保持一致
-              title={presetResult.summaryLabel}
-            >
-              <Wand2 size={11} className="shrink-0" />
-              <span className="truncate">{presetResult.summaryLabel}</span>
-              <button
-                type="button"
-                onClick={() => setPresetResult(null)}
-                className="ml-0.5 shrink-0 text-cyan-300/70 hover:text-cyan-100"
-                title="清除设定"
+          )}
+          {/* 技能选择器在改编/执导模式下藏起来：这两个模式已经把任务钉死在剧本链路上，
+              再摆一个技能下拉既误导又占地方（面板高度只有 808px，欢迎区要放 4 条指令行）。 */}
+          {!(adaptMode || directorMode) && (
+            <AgentSkillPicker selected={activeSkillId} description={selectedSkill?.description} disabled={busy} library={skillLibrary} onSelect={setSkillId} />
+          )}
+          <AgentExecutionPicker runtime={runtime} connection={connection} disabled={executionLocked} copyText={copyAgentText} />
+          {runtime === 'api' && <div className="mb-2 flex items-center justify-between gap-2">
+            <label className="t8-agent-panel__muted flex items-center gap-1 text-xs text-zinc-400">
+              <Brain size={13} />
+              模型
+            </label>
+            <div className="relative">
+              <select
+                value={model}
+                onChange={(event) => setModel(event.target.value)}
+                className="t8-agent-panel__select appearance-none rounded-lg border border-white/10 bg-white/10 py-1 pl-2 pr-7 text-xs text-zinc-100 outline-none"
               >
-                <X size={11} />
-              </button>
-            </span>
-            {presetResult.settingList.length > 0 && (
-              <span className="truncate text-[10px] text-zinc-500">已设定 {presetResult.settingList.length} 项</span>
-            )}
-          </div>
-        )}
-        {composeError && (
-          <div className="mb-2 flex items-start gap-1.5 rounded-md border border-rose-400/30 bg-rose-400/[0.08] px-2 py-1 text-[10px] leading-relaxed text-rose-200/90">
-            <X size={11} className="mt-px shrink-0" />
-            <span className="min-w-0 flex-1">{composeError}</span>
-            <button type="button" onClick={() => setComposeError(null)} className="shrink-0 text-rose-300/70 hover:text-rose-100">
-              忽略
+                {modelOptions.length === 0 && <option value="">请先在 API 设置中填写智能体模型</option>}
+                {modelOptions.map((item) => (
+                  <option key={item.id} value={item.id} className="t8-agent-panel__select-option bg-zinc-900">
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={13} className="t8-agent-panel__muted pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400" />
+            </div>
+          </div>}
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPresetOpen(true)}
+              className="flex shrink-0 items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-2 py-1 text-xs text-cyan-200 transition-colors hover:border-cyan-300/70 hover:bg-cyan-400/15"
+              title="剧本设定器"
+            >
+              <Wand2 size={12} />
+              剧本设定器
+            </button>
+            <button
+              type="button"
+              onClick={toggleAdaptMode}
+              className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs transition-colors ${
+                adaptMode
+                  ? 'border-cyan-400/60 bg-cyan-400/15 text-cyan-100'
+                  : 'border-white/10 bg-white/[0.06] text-zinc-300 hover:border-white/25 hover:text-white'
+              }`}
+              title="剧本改编"
+              data-active={adaptMode || undefined}
+            >
+              <Wand2 size={12} />
+              剧本改编
+            </button>
+            <button
+              type="button"
+              onClick={toggleDirectorMode}
+              className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs transition-colors ${
+                directorMode
+                  ? 'border-cyan-400/60 bg-cyan-400/15 text-cyan-100'
+                  : 'border-white/10 bg-white/[0.06] text-zinc-300 hover:border-white/25 hover:text-white'
+              }`}
+              title="导演执导"
+              data-active={directorMode || undefined}
+            >
+              <Clapperboard size={12} />
+              导演执导
             </button>
           </div>
-        )}
-        <input ref={attachmentInputRef} type="file" multiple accept={AGENT_FILE_ACCEPT} className="hidden" aria-label="选择智能体素材" onChange={(event) => {
-          const files = Array.from(event.currentTarget.files || []);
-          event.currentTarget.value = '';
-          void addAttachments(files);
-        }} />
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <button type="button" disabled={!historyReady || busy || uploading} onClick={() => attachmentInputRef.current?.click()}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/20 px-2 py-1 text-xs disabled:opacity-40">
-            <Paperclip size={13} />{uploading ? '正在上传...' : '上传素材'}
-          </button>
-          <span className="t8-agent-panel__muted text-[10px] text-zinc-400">{cliTextOnly
-            ? '支持上传和 @ 引用，用于接线与绑定'
-            : `${runtime === 'api' ? '图片 / 视频 / 音频' : '图片 / 视频'} · 单个 20MB · 每条最多 ${AGENT_ATTACHMENT_LIMIT} 个`}</span>
+
+          {presetResult && (
+            <div className="mb-2 flex items-center gap-1.5">
+              <span
+                className="flex min-w-0 items-center gap-1 rounded-md border border-cyan-400/40 bg-cyan-400/10 px-2 py-1 text-[11px] text-cyan-100"
+                // 站点 chip 带 title，截断后能看全文；这里保持一致
+                title={presetResult.summaryLabel}
+              >
+                <Wand2 size={11} className="shrink-0" />
+                <span className="truncate">{presetResult.summaryLabel}</span>
+                <button
+                  type="button"
+                  onClick={() => setPresetResult(null)}
+                  className="ml-0.5 shrink-0 text-cyan-300/70 hover:text-cyan-100"
+                  title="清除设定"
+                >
+                  <X size={11} />
+                </button>
+              </span>
+              {presetResult.settingList.length > 0 && (
+                <span className="truncate text-[10px] text-zinc-500">已设定 {presetResult.settingList.length} 项</span>
+              )}
+            </div>
+          )}
+          {composeError && (
+            <div className="mb-2 flex items-start gap-1.5 rounded-md border border-rose-400/30 bg-rose-400/[0.08] px-2 py-1 text-[10px] leading-relaxed text-rose-200/90">
+              <X size={11} className="mt-px shrink-0" />
+              <span className="min-w-0 flex-1">{composeError}</span>
+              <button type="button" onClick={() => setComposeError(null)} className="shrink-0 text-rose-300/70 hover:text-rose-100">
+                忽略
+              </button>
+            </div>
+          )}
+          <input ref={attachmentInputRef} type="file" multiple accept={AGENT_FILE_ACCEPT} className="hidden" aria-label="选择智能体素材" onChange={(event) => {
+            const files = Array.from(event.currentTarget.files || []);
+            event.currentTarget.value = '';
+            void addAttachments(files);
+          }} />
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <button type="button" disabled={!historyReady || busy || uploading} onClick={() => attachmentInputRef.current?.click()}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/20 px-2 py-1 text-xs disabled:opacity-40">
+              <Paperclip size={13} />{uploading ? '正在上传...' : '上传素材'}
+            </button>
+            <span className="t8-agent-panel__muted text-[10px] text-zinc-400">{cliTextOnly
+              ? '支持上传和 @ 引用，用于接线与绑定'
+              : `${runtime === 'api' ? '图片 / 视频 / 音频' : '图片 / 视频'} · 单个 20MB · 每条最多 ${AGENT_ATTACHMENT_LIMIT} 个`}</span>
+          </div>
+          {draggingFiles && <div role="status" className="mb-2 rounded-lg border border-dashed border-cyan-400 p-2 text-center text-xs">{busy || uploading
+            ? '请等待当前任务完成' : '松开文件，添加到智能体附件'}</div>}
+          {pendingAttachments.length > 0 && (
+            <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
+              {pendingAttachments.map((item) => (
+                <div key={item.id} className={item.kind === 'image' ? 'group relative w-[48px] shrink-0' : 'group relative w-52 shrink-0 rounded-lg border border-white/15 p-2'} title={`${item.name}${item.sourceNodeId ? ` · 来源节点 ${item.sourceNodeId}` : ''}`}>
+                  <AgentAttachmentPreview attachment={item} />
+                  <button type="button" className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-white" title={`移除本次附件 ${item.name}`} aria-label={`移除本次附件 ${item.name}`} onClick={() => removeAttachmentReference(item)}><X size={13} /></button>
+                  <button type="button" className="mt-1 block max-w-full truncate text-[10px] text-cyan-300" title="插入素材引用" onMouseDown={(event) => event.preventDefault()} onClick={() => insertMentionToken(item.token, item)}>{item.token}</button>
+                  <div className="mt-1 truncate text-[10px]" title={item.name}>{item.name}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {attachmentError && <div role="alert" className="mb-2 whitespace-pre-wrap text-xs text-red-300">{attachmentError}</div>}
+          {/* 这条成本提示是为素材识别写的；改编/执导模式下进来的是剧本原文，
+              留着只会挤掉欢迎区（三行文字约 57px）。 */}
+          {!(adaptMode || directorMode || cliTextOnly) && (
+            <div className="t8-agent-panel__muted mb-2 text-[10px] text-zinc-400">
+              {runtime === 'api'
+                ? '发送后由所选模型识别，可能产生 API 费用。图片需视觉模型，音频需音频模型；视频仅识别关键帧、不含声音。画布素材只提供地址、不重复上传；需要助手直接识别画布素材时请用「上传素材」或节点的「添加到 Agent」。'
+                : `${AGENT_RUNTIME_LABELS[runtime]} 可查看图片和带时间标记的视频抽帧。听声音请选择支持音频输入的 API 模型。`}
+            </div>
+          )}
         </div>
-        {draggingFiles && <div role="status" className="mb-2 rounded-lg border border-dashed border-cyan-400 p-2 text-center text-xs">{busy || uploading
-          ? '请等待当前任务完成' : '松开文件，添加到智能体附件'}</div>}
-        {pendingAttachments.length > 0 && (
-          <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
-            {pendingAttachments.map((item) => (
-              <div key={item.id} className={item.kind === 'image' ? 'group relative w-[48px] shrink-0' : 'group relative w-52 shrink-0 rounded-lg border border-white/15 p-2'} title={`${item.name}${item.sourceNodeId ? ` · 来源节点 ${item.sourceNodeId}` : ''}`}>
-                <AgentAttachmentPreview attachment={item} />
-                <button type="button" className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-white" title={`移除本次附件 ${item.name}`} aria-label={`移除本次附件 ${item.name}`} onClick={() => removeAttachmentReference(item)}><X size={13} /></button>
-                <button type="button" className="mt-1 block max-w-full truncate text-[10px] text-cyan-300" title="插入素材引用" onMouseDown={(event) => event.preventDefault()} onClick={() => insertMentionToken(item.token, item)}>{item.token}</button>
-                <div className="mt-1 truncate text-[10px]" title={item.name}>{item.name}</div>
-              </div>
-            ))}
-          </div>
-        )}
-        {attachmentError && <div role="alert" className="mb-2 whitespace-pre-wrap text-xs text-red-300">{attachmentError}</div>}
-        {/* 这条成本提示是为素材识别写的；改编/执导模式下进来的是剧本原文，
-            留着只会挤掉欢迎区（三行文字约 57px）。 */}
-        {!(adaptMode || directorMode || cliTextOnly) && (
-          <div className="t8-agent-panel__muted mb-2 text-[10px] text-zinc-400">
-            {runtime === 'api'
-              ? '发送后由所选模型识别，可能产生 API 费用。图片需视觉模型，音频需音频模型；视频仅识别关键帧、不含声音。画布素材只提供地址、不重复上传；需要助手直接识别画布素材时请用「上传素材」或节点的「添加到 Agent」。'
-              : `${AGENT_RUNTIME_LABELS[runtime]} 可查看图片和带时间标记的视频抽帧。听声音请选择支持音频输入的 API 模型。`}
-          </div>
-        )}
-        <div className="flex items-end gap-2 pl-2">
-          {/* 纵向排列：@ 菜单 → 模式 chip → 编辑框。
-              编辑框单独包一层 relative，占位文案才不会被 chip 顶偏。 */}
-          <div className="flex flex-1 flex-col">
-            {mentionOptions.length > 0 && (
-              <div className="t8-agent-panel__mention-menu mb-2 max-h-56 w-full overflow-y-auto rounded-xl border border-white/10 bg-zinc-900 p-1.5 shadow-2xl">
-                {attachmentCandidates.length > 0 && (
-                  <div className={mentionCandidates.length > 0 || canvasMaterialCandidates.length > 0 ? 'mb-1.5' : ''}>
-                    <div className="t8-agent-panel__muted flex items-center justify-between gap-2 px-1 pb-1 text-[10px] text-zinc-500">
-                      <span className="inline-flex items-center gap-1"><ImageIcon size={11} />素材 · 点击缩略图引用</span>
-                      <span>↑↓ 选择 · Enter 插入 · Esc 关闭</span>
-                    </div>
-                    <div className="grid grid-cols-6 gap-1.5">
-                      {attachmentCandidates.map((item) => {
-                        const option = mentionOptions.find((candidate) => candidate.kind === 'attachment' && candidate.attachment.id === item.id);
-                        return (
-                          <AgentMentionMediaTile
-                            key={item.id}
-                            media={item}
-                            label={`${item.token} · ${item.name}`}
-                            active={!!option && activeMentionOption?.key === option.key}
-                            onHover={() => { if (option) setMentionActiveIndex(mentionOptions.indexOf(option)); }}
-                            onPick={() => insertMentionToken(item.token, item)}
-                          />
-                        );
-                      })}
-                    </div>
+        <div className="ml-2 mr-12 flex min-h-0 flex-col">
+          {mentionOptions.length > 0 && (
+            <div className="t8-agent-panel__mention-menu mb-2 max-h-56 w-full overflow-y-auto rounded-xl border border-white/10 bg-zinc-900 p-1.5 shadow-2xl">
+              {attachmentCandidates.length > 0 && (
+                <div className={mentionCandidates.length > 0 || canvasMaterialCandidates.length > 0 ? 'mb-1.5' : ''}>
+                  <div className="t8-agent-panel__muted flex items-center justify-between gap-2 px-1 pb-1 text-[10px] text-zinc-500">
+                    <span className="inline-flex items-center gap-1"><ImageIcon size={11} />素材 · 点击缩略图引用</span>
+                    <span>↑↓ 选择 · Enter 插入 · Esc 关闭</span>
                   </div>
-                )}
-                {canvasMaterialCandidates.length > 0 && (
-                  <div className={mentionCandidates.length > 0 ? 'mb-1.5' : ''}>
-                    <div className="t8-agent-panel__muted flex items-center justify-between gap-2 px-1 pb-1 text-[10px] text-zinc-500">
-                      <span className="inline-flex items-center gap-1"><ImageIcon size={11} />画布素材 · 来自画布节点的图片 / 视频 / 音频，只引用地址</span>
-                    </div>
-                    <div className="grid grid-cols-6 gap-1.5">
-                      {canvasMaterialCandidates.map((item) => {
-                        const option = mentionOptions.find((candidate) => candidate.kind === 'canvas-material' && candidate.material.key === item.key);
-                        return (
-                          <AgentMentionMediaTile
-                            key={item.key}
-                            media={item}
-                            label={`${item.nodeLabel} · ${item.name || item.url}`}
-                            active={!!option && activeMentionOption?.key === option.key}
-                            onHover={() => { if (option) setMentionActiveIndex(mentionOptions.indexOf(option)); }}
-                            onPick={() => insertCanvasMaterialMention(item)}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-                {mentionCandidates.length > 0 && (
-                  <div>
-                    <div className="t8-agent-panel__muted px-1 pb-1 text-[10px] text-zinc-500">节点引用</div>
-                    {mentionCandidates.map((node) => {
-                      const option = mentionOptions.find((candidate) => candidate.kind === 'node' && candidate.node.id === node.id);
-                      const active = !!option && activeMentionOption?.key === option.key;
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {attachmentCandidates.map((item) => {
+                      const option = mentionOptions.find((candidate) => candidate.kind === 'attachment' && candidate.attachment.id === item.id);
                       return (
-                        <button
-                          key={node.id}
-                          type="button"
-                          className={`t8-agent-panel__mention-item flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs ${active ? 'bg-white/15' : 'hover:bg-white/10'}`}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onMouseEnter={() => { if (option) setMentionActiveIndex(mentionOptions.indexOf(option)); }}
-                          onClick={() => insertMentionToken(nodeMentionToken(node))}
-                        >
-                          <span className="t8-agent-panel__badge shrink-0 rounded-md bg-cyan-500/15 px-1.5 py-0.5 text-[10px] text-cyan-200">{node.type}</span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-zinc-100">{node.label || node.id}</span>
-                            <span className="t8-agent-panel__muted block truncate text-zinc-500">{node.id}</span>
-                          </span>
-                        </button>
+                        <AgentMentionMediaTile
+                          key={item.id}
+                          media={item}
+                          label={`${item.token} · ${item.name}`}
+                          active={!!option && activeMentionOption?.key === option.key}
+                          onHover={() => { if (option) setMentionActiveIndex(mentionOptions.indexOf(option)); }}
+                          onPick={() => insertMentionToken(item.token, item)}
+                        />
                       );
                     })}
                   </div>
-                )}
-              </div>
-            )}
-            {/* 模式 chip 放在编辑器正上方而不是框内：
-                主题样式对 .t8-agent-panel__textarea 的 border/background 用了 !important，
-                若把 chip 塞进框内就必须覆盖那两条规则，会和主题系统打架。 */}
-            {(adaptMode || directorMode) && (
-              <div className="mb-1.5 flex w-full shrink-0 flex-wrap items-center gap-1.5">
-                {adaptMode ? (
-                  <>
-                    <AdaptModeChip onClose={exitAdaptMode} />
-                    {/* 站点把「上传剧本」放在输入区里、紧挨着模式 chip，这里同位复刻 */}
-                    <AdaptScriptUpload
-                      script={adaptScript ? { name: adaptScript.name, chars: adaptScript.chars } : null}
-                      onUpload={(file) => void readAdaptScript(file)}
-                      onClear={() => { setAdaptScript(null); setScriptError(''); }}
-                      error={scriptError}
-                    />
-                  </>
-                ) : (
-                  <ModeChip
-                    label="导演执导"
-                    onClose={exitDirectorMode}
-                    icon={<Clapperboard size={12} className="shrink-0" />}
+                </div>
+              )}
+              {canvasMaterialCandidates.length > 0 && (
+                <div className={mentionCandidates.length > 0 ? 'mb-1.5' : ''}>
+                  <div className="t8-agent-panel__muted flex items-center justify-between gap-2 px-1 pb-1 text-[10px] text-zinc-500">
+                    <span className="inline-flex items-center gap-1"><ImageIcon size={11} />画布素材 · 来自画布节点的图片 / 视频 / 音频，只引用地址</span>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {canvasMaterialCandidates.map((item) => {
+                      const option = mentionOptions.find((candidate) => candidate.kind === 'canvas-material' && candidate.material.key === item.key);
+                      return (
+                        <AgentMentionMediaTile
+                          key={item.key}
+                          media={item}
+                          label={`${item.nodeLabel} · ${item.name || item.url}`}
+                          active={!!option && activeMentionOption?.key === option.key}
+                          onHover={() => { if (option) setMentionActiveIndex(mentionOptions.indexOf(option)); }}
+                          onPick={() => insertCanvasMaterialMention(item)}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {mentionCandidates.length > 0 && (
+                <div>
+                  <div className="t8-agent-panel__muted px-1 pb-1 text-[10px] text-zinc-500">节点引用</div>
+                  {mentionCandidates.map((node) => {
+                    const option = mentionOptions.find((candidate) => candidate.kind === 'node' && candidate.node.id === node.id);
+                    const active = !!option && activeMentionOption?.key === option.key;
+                    return (
+                      <button
+                        key={node.id}
+                        type="button"
+                        className={`t8-agent-panel__mention-item flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs ${active ? 'bg-white/15' : 'hover:bg-white/10'}`}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onMouseEnter={() => { if (option) setMentionActiveIndex(mentionOptions.indexOf(option)); }}
+                        onClick={() => insertMentionToken(nodeMentionToken(node))}
+                      >
+                        <span className="t8-agent-panel__badge shrink-0 rounded-md bg-cyan-500/15 px-1.5 py-0.5 text-[10px] text-cyan-200">{node.type}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-zinc-100">{node.label || node.id}</span>
+                          <span className="t8-agent-panel__muted block truncate text-zinc-500">{node.id}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+          {/* 模式 chip 放在编辑器正上方而不是框内：
+              主题样式对 .t8-agent-panel__textarea 的 border/background 用了 !important，
+              若把 chip 塞进框内就必须覆盖那两条规则，会和主题系统打架。 */}
+          {(adaptMode || directorMode) && (
+            <div className="mb-1.5 flex w-full shrink-0 flex-wrap items-center gap-1.5">
+              {adaptMode ? (
+                <>
+                  <AdaptModeChip onClose={exitAdaptMode} />
+                  {/* 站点把「上传剧本」放在输入区里、紧挨着模式 chip，这里同位复刻 */}
+                  <AdaptScriptUpload
+                    script={adaptScript ? { name: adaptScript.name, chars: adaptScript.chars } : null}
+                    onUpload={(file) => void readAdaptScript(file)}
+                    onClear={() => { setAdaptScript(null); setScriptError(''); }}
+                    error={scriptError}
                   />
-                )}
-              </div>
-            )}
-            <div className="relative">
-              <div
-                ref={editorRef}
-                contentEditable
+                </>
+              ) : (
+                <ModeChip
+                  label="导演执导"
+                  onClose={exitDirectorMode}
+                  icon={<Clapperboard size={12} className="shrink-0" />}
+                />
+              )}
+            </div>
+          )}
+        </div>
+        <div className="flex shrink-0 items-end gap-2 pl-2">
+          <div className="relative min-w-0 flex-1">
+            <div
+              ref={editorRef}
+              contentEditable
               suppressContentEditableWarning
               role="textbox"
               aria-multiline="true"
@@ -2087,7 +2089,8 @@ function AgentConversation({
               onKeyDown={handleEditorKeyDown}
               onCopy={handleEditorCopy}
               onPaste={handleEditorPaste}
-              className="t8-agent-panel__textarea h-20 w-full overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2 text-sm leading-relaxed text-white outline-none focus:border-cyan-400/60"
+              style={{ maxHeight: composerMaxHeight }}
+              className="t8-agent-panel__textarea min-h-20 w-full overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2 text-sm leading-relaxed text-white outline-none focus:border-cyan-400/60"
             />
             {!input.trim() && !editorFocused && (
               <div className="t8-agent-panel__muted pointer-events-none absolute left-3 top-2 text-sm text-zinc-500">
@@ -2099,7 +2102,6 @@ function AgentConversation({
                     : '输入指令，输入 @ 引用上传素材、画布素材或节点...'}
               </div>
             )}
-            </div>
           </div>
           <button
             className="t8-agent-panel__send flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400 text-zinc-950 disabled:cursor-not-allowed disabled:opacity-50"
