@@ -18,6 +18,37 @@ const seedanceTypes = new Set(['seedance', 'seedance-2-5', 'cd-video', 'video-ge
 const singleOutputFields = new Set(['imageUrl', 'firstFrameUrl', 'lastFrameUrl', 'videoUrl', 'audioUrl', 'audioUrl_1']);
 const matchesUrl = (a: string, b: string) => normalizeCanvasMediaUrl(a) === normalizeCanvasMediaUrl(b);
 const slot = (material: Media) => `${material.kind}:${materialSourceKey(material) || material.id}`;
+const seedanceLocalFields = { image: 'localRefImages', video: 'localRefVideos', audio: 'localRefAudios' } as const;
+type SeedanceLocalReference = Media & { sourceField: typeof seedanceLocalFields[keyof typeof seedanceLocalFields]; sourceIndex: number };
+type VideoReferenceGroups = Pick<ReturnType<typeof collectUpstreamMaterials>, 'images' | 'videos' | 'audios'>;
+
+export function seedanceLocalReferenceMaterials(nodeId: string, data: Record<string, unknown>): SeedanceLocalReference[] {
+  return (['image', 'video', 'audio'] as const).flatMap((kind) => {
+    const sourceField = seedanceLocalFields[kind];
+    const values = data[sourceField];
+    if (!Array.isArray(values)) return [];
+    const label = kind === 'image' ? '图片' : kind === 'video' ? '视频' : '音频';
+    return values.flatMap((url, sourceIndex): SeedanceLocalReference[] => typeof url === 'string' && url.trim() ? [{
+      id: `local::seedance-${kind}:${url}`, kind, url, label: `本地${label}${sourceIndex + 1}`,
+      sourceNodeId: nodeId, sourceField, sourceIndex, origin: 'local',
+    }] : []);
+  });
+}
+
+export function seedanceReferenceOrderKey(material: Material): string {
+  return material.origin === 'local' ? material.id : materialOrderKey(material);
+}
+
+export function orderSeedanceReferenceGroups(
+  upstream: VideoReferenceGroups, local: readonly Material[],
+  order: readonly string[], mentions: readonly MediaMention[],
+) {
+  return {
+    images: orderMaterials([...upstream.images, ...local.filter((item) => item.kind === 'image')], order, mentions),
+    videos: orderMaterials([...upstream.videos, ...local.filter((item) => item.kind === 'video')], order, mentions),
+    audios: orderMaterials([...upstream.audios, ...local.filter((item) => item.kind === 'audio')], order, mentions),
+  };
+}
 
 function canvasMention(material: Media, token: string, start: number, id = `canvas-binding:${start}`): MediaMention {
   return {
@@ -58,7 +89,7 @@ export function syncSeedanceMaterialBindings(
     if (!entry) continue;
     const material = findLiveMaterial(entry, materials);
     const isFrame = entry.providerRole === 'first_frame' || entry.providerRole === 'last_frame';
-    if (isFrame && (!material || (entry.materialOrderKey && entry.materialOrderKey !== materialOrderKey(material)))) {
+    if (isFrame && !material) {
       missingFrames.push(entry);
     } else if (material) {
       planned.set(material, entry);
@@ -194,8 +225,8 @@ export function planCanvasMaterialBinding(
   }
   const savedOrder = Array.isArray(data.materialOrder) ? data.materialOrder.filter((key): key is string => typeof key === 'string') : [];
   const savedMentions = Array.isArray(data.promptMentions) ? data.promptMentions as MediaMention[] : [];
-  const local: Media[] = [];
-  for (const [kind, field] of image
+  const local: Media[] = seedance ? seedanceLocalReferenceMaterials(target.id, data) : [];
+  for (const [kind, field] of seedance ? [] : image
     ? [['image', 'referenceImages']] as const
     : [['image', 'localRefImages'], ['video', 'localRefVideos'], ['audio', 'localRefAudios']] as const) {
     const urls = data[field];
@@ -208,6 +239,14 @@ export function planCanvasMaterialBinding(
   const ordered = (materials: Media[], excludedIds: Set<string>, order: readonly string[]) => {
     const visible = materials.filter((item) => !excludedIds.has(item.id));
     if (image) return orderMaterials(mergeImageReferences(local, visible).filter(isMentionableMaterial), order);
+    if (seedance) {
+      const { images, videos, audios } = orderSeedanceReferenceGroups({
+        images: visible.filter((item) => item.kind === 'image'),
+        videos: visible.filter((item) => item.kind === 'video'),
+        audios: visible.filter((item) => item.kind === 'audio'),
+      }, local, order, savedMentions);
+      return [...images, ...videos, ...audios].filter(isMentionableMaterial);
+    }
     return [
       ...(['image', 'video', 'audio'] as const).flatMap((kind) => orderMaterials(visible.filter((item) => item.kind === kind), order, savedMentions)),
       ...local,
@@ -278,7 +317,7 @@ export function planCanvasMaterialBinding(
     return [{ providerRole: 'reference', ...prior, kind: item.kind, sourceNodeId: item.sourceNodeId, url: item.url,
       token: tokenForMaterial(item, plannedMaterials), materialOrderKey: materialOrderKey(item) }];
   });
-  const allOrder = new Set([...plannedMaterials.map(materialOrderKey), ...savedOrder]);
+  const allOrder = new Set([...plannedMaterials.map(seedance ? seedanceReferenceOrderKey : materialOrderKey), ...savedOrder]);
   const patch = {
     prompt, promptMentions: mentions, materialOrder: [...allOrder], assetReferencePlan,
     excludedMaterialIds: [...excluded],

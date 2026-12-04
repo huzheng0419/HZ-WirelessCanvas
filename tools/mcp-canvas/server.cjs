@@ -1763,6 +1763,11 @@ function workflowValidation(canvas) {
       const mentioned = new Set(mentions.map((item) => `${item.kind}\u0000${item.url}`));
       const actual = new Set(upstreamMedia.map((item) => `${item.kind}\u0000${item.url}`));
       const unmentioned = [...actual].filter((item) => !mentioned.has(item));
+      for (const [kind, field] of [['image', 'localRefImages'], ['video', 'localRefVideos'], ['audio', 'localRefAudios']]) {
+        for (const url of Array.isArray(data[field]) ? data[field] : []) {
+          if (typeof url === 'string' && url.trim()) actual.add(`${kind}\u0000${url}`);
+        }
+      }
       const dangling = [...mentioned].filter((item) => !actual.has(item));
       if (unmentioned.length) {
         const message = `视频节点 ${node.id} 有未被promptMentions引用的上游素材：${unmentioned.join(', ')}`;
@@ -1770,7 +1775,7 @@ function workflowValidation(canvas) {
         else warnings.push(message);
       }
       if (dangling.length) {
-        const message = `视频节点 ${node.id} 的promptMentions引用了不存在的上游素材：${dangling.join(', ')}`;
+        const message = `视频节点 ${node.id} 的promptMentions引用了不存在的素材：${dangling.join(', ')}`;
         if (data.strictReferences) errors.push(message);
         else warnings.push(message);
       }

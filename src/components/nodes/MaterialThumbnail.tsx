@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import SmartImage from '../SmartImage';
 import ImageHoverPreview from '../ImageHoverPreview';
+import LoopingVideo from '../LoopingVideo';
 import type { Material } from './useUpstreamMaterials';
 
 /**
@@ -55,6 +56,8 @@ interface Props {
   compactReference?: boolean;
   /** 在素材缩略图上显示音频播放按钮 */
   audioPlayable?: boolean;
+  videoPlayable?: boolean;
+  onMaterialMouseDown?: (event: MouseEvent<HTMLDivElement>) => void;
 }
 
 const MaterialThumbnail = ({
@@ -75,6 +78,8 @@ const MaterialThumbnail = ({
   onSortPointerDown,
   compactReference = false,
   audioPlayable = false,
+  videoPlayable = false,
+  onMaterialMouseDown,
 }: Props) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [audioPlaying, setAudioPlaying] = useState(false);
@@ -86,6 +91,7 @@ const MaterialThumbnail = ({
     event.stopPropagation();
   };
   const stopFlowMouse = (event: MouseEvent<HTMLDivElement>) => {
+    onMaterialMouseDown?.(event);
     event.stopPropagation();
   };
   const preventNativeImageDrag = (event: DragEvent<HTMLDivElement>) => {
@@ -187,9 +193,11 @@ const MaterialThumbnail = ({
         />
         </>
       ) : material.kind === 'video' ? (
-        <div style={{ width: '100%', height: '100%', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <VideoIcon size={20} color="#cbd5e1" />
-        </div>
+        videoPlayable ? <LoopingVideo src={material.url} className="h-full w-full object-cover" /> : (
+          <div style={{ width: '100%', height: '100%', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <VideoIcon size={20} color="#cbd5e1" />
+          </div>
+        )
       ) : material.kind === 'audio' ? (
         <>
           {audioPlayable && (

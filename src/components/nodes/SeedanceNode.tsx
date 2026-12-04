@@ -26,17 +26,14 @@ import { useDismissPromptOutside } from '../../hooks/useDismissPromptOutside';
 import { computeNodeSizeFromRatio } from '../../config/nodeSize';
 import { useUpstreamMaterials, type Material } from './useUpstreamMaterials';
 import { useExcludeUpstreamMaterial } from './useExcludeUpstreamMaterial';
-import { materialOrderKey, orderMaterials, useOrderedMaterials } from './useOrderedMaterials';
+import { materialOrderKey, useOrderedMaterials } from './useOrderedMaterials';
 import { selectedCanvasNodeIds } from '../../utils/canvasSelection';
 import MaterialPreviewSection from './MaterialPreviewSection';
 import { VideoImageResourcePicker } from './ImageResourcePickerModal';
 import VideoReferenceUploadButton from './VideoReferenceUploadButton';
 import MentionPromptInput from './MentionPromptInput';
-import LoopingVideo from '../LoopingVideo';
-import SmartImage from '../SmartImage';
-import ImageHoverPreview from '../ImageHoverPreview';
 import { materialMentionKey, orderSelectionByMaterials, selectMentionedMaterials, type MediaMention } from './mediaMentions';
-import { syncSeedanceMaterialBindings, type AssetReference } from '../../services/canvasMaterialBinding';
+import { orderSeedanceReferenceGroups, seedanceLocalReferenceMaterials, seedanceReferenceOrderKey, syncSeedanceMaterialBindings, type AssetReference } from '../../services/canvasMaterialBinding';
 import { useDragMaterialStore, type MaterialPayload } from '../../stores/dragMaterial';
 import { useMaterialDropTarget } from '../../hooks/useMaterialDropTarget';
 import { taskCompletionSound } from '../../stores/taskCompletionSound';
@@ -636,24 +633,6 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
   );
   const materialOrder: string[] = Array.isArray(d?.materialOrder) ? d.materialOrder : [];
   const orderedTexts = useOrderedMaterials(visibleUpstreamTexts, materialOrder);
-  const orderedImages = useOrderedMaterials(visibleUpstreamImages, materialOrder, promptMentions);
-  const orderedVideos = useOrderedMaterials(visibleUpstreamVideos, materialOrder, promptMentions);
-  const orderedAudios = useOrderedMaterials(visibleUpstreamAudios, materialOrder, promptMentions);
-  const setMaterialOrder = (newOrder: string[]) => {
-    const slots = new Map(
-      [...orderedTexts, ...orderedImages, ...orderedVideos, ...orderedAudios]
-        .map((material) => [material.id, materialOrderKey(material)]),
-    );
-    const order = newOrder.map((materialId) => slots.get(materialId) || materialId);
-    const materials = [
-      ...orderMaterials(visibleUpstreamImages, order, promptMentions),
-      ...orderMaterials(visibleUpstreamVideos, order, promptMentions),
-      ...orderMaterials(visibleUpstreamAudios, order, promptMentions),
-      ...localRefMaterials,
-    ];
-    const referenceSync = syncSeedanceMaterialBindings(localPrompt, promptMentions, assetReferencePlan, materials);
-    update({ materialOrder: order, ...referenceSync.patch });
-  };
   const handleExcludeUpstreamMaterial = (m: Material) => {
     if (m.origin !== 'upstream') return;
     const nextPrompt = removeMaterialFromPromptMentions(localPrompt, promptMentions, m);
@@ -668,8 +647,6 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
 
   // === 本地拖入参考素材 (跨节点 Ctrl 拖拽) ===
   const localRefImages: string[] = Array.isArray(d?.localRefImages) ? d.localRefImages : [];
-  const localRefVideos: string[] = Array.isArray(d?.localRefVideos) ? d.localRefVideos : [];
-  const localRefAudios: string[] = Array.isArray(d?.localRefAudios) ? d.localRefAudios : [];
   const localXixiBindings = d?.xixiReferenceBindings && typeof d.xixiReferenceBindings === 'object'
     ? d.xixiReferenceBindings as Record<string, Partial<XixiReferenceBinding>>
     : {};
@@ -690,42 +667,40 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       xixiReferenceProvider: binding.xixiReferenceProvider,
     };
   };
-  const localRefMaterials: Material[] = useMemo(
-    () => [
-      ...localRefImages.map((url, i) => ({
-        id: `local::seedance-image:${url}`,
-        kind: 'image' as const,
-        url,
-        sourceNodeId: id,
-        origin: 'local' as const,
-        label: `本地图片${i + 1}`,
-        ...localBindingFor('image', url, 'localRefImages', i),
-      })),
-      ...localRefVideos.map((url, i) => ({
-        id: `local::seedance-video:${url}`,
-        kind: 'video' as const,
-        url,
-        sourceNodeId: id,
-        origin: 'local' as const,
-        label: `本地视频${i + 1}`,
-        ...localBindingFor('video', url, 'localRefVideos', i),
-      })),
-      ...localRefAudios.map((url, i) => ({
-        id: `local::seedance-audio:${url}`,
-        kind: 'audio' as const,
-        url,
-        sourceNodeId: id,
-        origin: 'local' as const,
-        label: `本地音频${i + 1}`,
-        ...localBindingFor('audio', url, 'localRefAudios', i),
-      })),
-    ],
-    [localRefImages, localRefVideos, localRefAudios, id, d?.xixiReferenceBindings],
+  const localRefMaterials = useMemo(
+    () => seedanceLocalReferenceMaterials(id, d).map((material) => ({
+      ...material,
+      ...localBindingFor(material.kind, material.url, material.sourceField, material.sourceIndex),
+    })),
+    [d?.localRefImages, d?.localRefVideos, d?.localRefAudios, id, d?.xixiReferenceBindings],
+  );
+  const visibleUpstream = useMemo(() => ({
+    images: visibleUpstreamImages, videos: visibleUpstreamVideos, audios: visibleUpstreamAudios,
+  }), [visibleUpstreamImages, visibleUpstreamVideos, visibleUpstreamAudios]);
+  const { images: orderedImages, videos: orderedVideos, audios: orderedAudios } = useMemo(
+    () => orderSeedanceReferenceGroups(visibleUpstream, localRefMaterials, materialOrder, promptMentions),
+    [visibleUpstream, localRefMaterials, d?.materialOrder, promptMentions],
   );
   const mentionMaterials = useMemo(
-    () => [...orderedImages, ...orderedVideos, ...orderedAudios, ...localRefMaterials],
-    [orderedImages, orderedVideos, orderedAudios, localRefMaterials],
+    () => [...orderedImages, ...orderedVideos, ...orderedAudios],
+    [orderedImages, orderedVideos, orderedAudios],
   );
+  const setMaterialOrder = (newOrder: string[]) => {
+    const slots = new Map([...orderedTexts, ...mentionMaterials].map((material) => [material.id, seedanceReferenceOrderKey(material)]));
+    const order = newOrder.map((materialId) => slots.get(materialId) || materialId);
+    const { images, videos, audios } = orderSeedanceReferenceGroups(visibleUpstream, localRefMaterials, order, promptMentions);
+    const referenceSync = syncSeedanceMaterialBindings(localPrompt, promptMentions, assetReferencePlan, [...images, ...videos, ...audios]);
+    update({ materialOrder: order, ...referenceSync.patch });
+  };
+  const handleRemoveLocalMaterial = (material: Material) => {
+    const field = material.sourceField;
+    if (field !== 'localRefImages' && field !== 'localRefVideos' && field !== 'localRefAudios') return;
+    const previousSlots = new Map(localRefMaterials.map((item) => [materialOrderKey(item), item.id]));
+    update({
+      [field]: (Array.isArray(d[field]) ? d[field] : []).filter((url: string) => url !== material.url),
+      materialOrder: materialOrder.map((key) => previousSlots.get(key) || key).filter((key) => key !== material.id),
+    });
+  };
   const referenceSync = useMemo(
     () => syncSeedanceMaterialBindings(localPrompt, promptMentions, assetReferencePlan, mentionMaterials),
     [localPrompt, promptMentions, assetReferencePlan, mentionMaterials],
@@ -853,22 +828,12 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     const useXixiBinding = isXixiapiSelected;
     const providerId = useXixiBinding ? xixiProviderId : '';
     const toSubmitUrl = (m: Material) => submitUrlForMaterialWithBindings(m, useXixiBinding, providerId, uploadedBindings);
-    const upImg = orderedImages.map((m) => toSubmitUrl(m)).filter((s) => !!s);
-    const upVid = orderedVideos.map((m) => toSubmitUrl(m)).filter((s) => !!s);
-    const upAud = orderedAudios.map((m) => toSubmitUrl(m)).filter((s) => !!s);
-    const localImg = localRefMaterials.filter((m) => m.kind === 'image').map((m) => toSubmitUrl(m)).filter(Boolean);
-    const localVid = localRefMaterials.filter((m) => m.kind === 'video').map((m) => toSubmitUrl(m)).filter(Boolean);
-    const localAud = localRefMaterials.filter((m) => m.kind === 'audio').map((m) => toSubmitUrl(m)).filter(Boolean);
-    const dedupe = (arr: string[]) => {
-      const out: string[] = [];
-      for (const v of arr) if (v && out.indexOf(v) === -1) out.push(v);
-      return out;
-    };
+    const urlsFor = (materials: Material[]) => [...new Set(materials.map(toSubmitUrl).filter(Boolean))];
     return {
       prompt: prompts.join('\n').trim(),
-      imageUrls: dedupe([...upImg, ...localImg]),
-      videoUrls: dedupe([...upVid, ...localVid]),
-      audioUrls: dedupe([...upAud, ...localAud]),
+      imageUrls: urlsFor(orderedImages),
+      videoUrls: urlsFor(orderedVideos),
+      audioUrls: urlsFor(orderedAudios),
     };
   };
 
@@ -1135,7 +1100,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       ? ['first_frame', 'last_frame']
       : activeFrameMode === 'first' ? ['first_frame'] : [];
     const wrongFrame = frameRoles.find((role, index) => {
-      const expected = assetReferencePlan.find((item) => item?.providerRole === role);
+      const expected = (referenceSync.patch?.assetReferencePlan ?? assetReferencePlan).find((item) => item?.providerRole === role);
       const actual = orderedImages[index];
       if (!expected) return false;
       if (!actual) return true;
@@ -1521,6 +1486,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
 
   // === 跨节点拖拽: target (接收 image/video/audio/text) ===
   const handleDrop = (payload: MaterialPayload) => {
+    if (payload.url && mentionMaterials.some((material) => material.kind === payload.kind && material.url === payload.url)) return;
     if (payload.kind === 'image' && payload.url) {
       const cur = Array.isArray(d?.localRefImages) ? d.localRefImages : [];
       if (cur.indexOf(payload.url) !== -1) return;
@@ -1546,9 +1512,9 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
   const nodeSize = computeNodeSizeFromRatio(/^\d+:\d+$/.test(ratio) ? ratio : '16:9');
   const maxReferenceImages = isSeedance25 && !isJimengCliSelected ? 30 : 9;
   const maxReferenceMedia = isSeedance25 && !isJimengCliSelected ? 10 : 3;
-  const refsCount = orderedImages.length + localRefImages.length;
-  const videoRefsCount = orderedVideos.length + localRefVideos.length;
-  const audioRefsCount = orderedAudios.length + localRefAudios.length;
+  const refsCount = orderedImages.length;
+  const videoRefsCount = orderedVideos.length;
+  const audioRefsCount = orderedAudios.length;
   const videoAccent = themeTokens.portVideo || themeTokens.accent;
   const nodeCardStyle: CSSProperties = {
     width: nodeSize.width,
@@ -1982,6 +1948,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
           audios={orderedAudios}
           order={materialOrder}
           onReorder={setMaterialOrder}
+          onRemoveLocal={handleRemoveLocalMaterial}
           onExcludeUpstream={handleExcludeUpstreamMaterial}
           excludedCount={excludedUpstreamCount}
           onRestoreExcluded={handleRestoreExcludedMaterials}
@@ -1991,122 +1958,33 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
           compactReferenceGrid
           imageRowEnd={(
             <>
-              {localRefImages.map((url, index) => {
-                const name = `本地图片${index + 1}`;
-                return (
-                  <div key={url} className="w-[48px] shrink-0">
-                    <div className="group/local-seedance-image relative h-[48px]">
-                      <SmartImage
-                        src={url}
-                        alt={name}
-                        data-drag-source
-                        data-drag-kind="image"
-                        data-drag-url={url}
-                        data-drag-preview={url}
-                        data-drag-node-id={id}
-                        onMouseDown={(event) => beginMaterialDrag(event, { kind: 'image', url, sourceNodeId: id, previewUrl: url })}
-                        className="h-full w-full cursor-grab rounded-md border border-white/10 object-cover"
-                        thumbSize={160}
-                      />
-                      <ImageHoverPreview
-                        src={url}
-                        alt={name}
-                        iconSize={10}
-                        buttonClassName="absolute bottom-0.5 left-0.5 z-10 h-4 w-4 min-w-4 rounded-sm p-0 opacity-0 transition group-hover/local-seedance-image:opacity-100 focus:opacity-100"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => update({ localRefImages: localRefImages.filter((image) => image !== url) })}
-                        className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-white"
-                        title="移除参考图"
-                        aria-label="移除参考图"
-                      >
-                        <X size={9} />
-                      </button>
-                    </div>
-                    <div className="mt-0.5 truncate text-center text-[10px] leading-[14px]" title={name}>{name}</div>
-                  </div>
-                );
-              })}
               <VideoReferenceUploadButton
                 nodeId={id}
                 limits={{ image: maxReferenceImages, video: xixiapiSeedanceNoVideo ? 0 : maxReferenceMedia, audio: maxReferenceMedia }}
                 upstreamUrls={{
-                  image: orderedImages.map(({ url }) => url),
-                  video: orderedVideos.map(({ url }) => url),
-                  audio: orderedAudios.map(({ url }) => url),
+                  image: visibleUpstreamImages.map(({ url }) => url),
+                  video: visibleUpstreamVideos.map(({ url }) => url),
+                  audio: visibleUpstreamAudios.map(({ url }) => url),
                 }}
                 onError={setError}
               />
               <VideoImageResourcePicker
                 nodeId={id}
-                existingUrls={[...orderedImages.map(({ url }) => url), ...localRefImages]}
+                existingUrls={orderedImages.map(({ url }) => url)}
                 maxImages={maxReferenceImages}
                 addImages={(urls) => update({ localRefImages: [...localRefImages, ...urls] })}
               />
             </>
           )}
           audioPlayable
-          title={`上游素材 · 图 ${refsCount} / 视 ${videoRefsCount} / 音 ${audioRefsCount}`}
+          localVideoPlayable
+          onLocalMaterialMouseDown={(event, material) => {
+            if (material.kind !== 'text') beginMaterialDrag(event, {
+              kind: material.kind, url: material.url, sourceNodeId: id, previewUrl: material.url,
+            });
+          }}
+          title={`参考素材 · 图 ${refsCount} / 视 ${videoRefsCount} / 音 ${audioRefsCount}`}
         />
-
-        {/* 本地拖入参考素材 */}
-        {(localRefVideos.length + localRefAudios.length) > 0 && (
-          <div className="order-[20] rounded border border-emerald-400/30 bg-emerald-500/5 p-1.5 space-y-1">
-            <div className="text-[10px] text-emerald-200/80">
-              节点参考素材 · 视{localRefVideos.length} 音{localRefAudios.length}
-            </div>
-            {localRefVideos.length > 0 && (
-              <div className="space-y-1">
-                {localRefVideos.map((u, i) => (
-                  <div key={`v${i}`} className="flex items-center gap-1">
-                    <LoopingVideo
-                      src={u}
-                      data-drag-source
-                      data-drag-kind="video"
-                      data-drag-url={u}
-                      data-drag-preview={u}
-                      data-drag-node-id={id}
-                      onMouseDown={(e) => beginMaterialDrag(e, { kind: 'video', url: u, sourceNodeId: id, previewUrl: u })}
-                      className="w-12 h-8 object-cover rounded border border-white/10 cursor-grab"
-                    />
-                    <span className="flex-1 truncate text-[10px] text-white/50">{u.split('/').pop()}</span>
-                    <button
-                      onClick={() => update({ localRefVideos: localRefVideos.filter((x) => x !== u) })}
-                      className="text-rose-300/60 hover:text-rose-200"
-                    >
-                      <X size={11} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            {localRefAudios.length > 0 && (
-              <div className="space-y-1">
-                {localRefAudios.map((u, i) => (
-                  <div key={`a${i}`} className="flex items-center gap-1">
-                    <span
-                      data-drag-source
-                      data-drag-kind="audio"
-                      data-drag-url={u}
-                      data-drag-node-id={id}
-                      onMouseDown={(e) => beginMaterialDrag(e, { kind: 'audio', url: u, sourceNodeId: id, previewUrl: u })}
-                      className="text-[14px] cursor-grab"
-                      title="按住 Ctrl 拖拽"
-                    >♪</span>
-                    <span className="flex-1 truncate text-[10px] text-white/50">{u.split('/').pop()}</span>
-                    <button
-                      onClick={() => update({ localRefAudios: localRefAudios.filter((x) => x !== u) })}
-                      className="text-rose-300/60 hover:text-rose-200"
-                    >
-                      <X size={11} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Prompt */}
         <div className="order-[40]">

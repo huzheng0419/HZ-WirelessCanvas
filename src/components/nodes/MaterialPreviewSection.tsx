@@ -75,6 +75,8 @@ interface Props {
   showImageNames?: boolean;
   /** 允许上游音频在缩略图中直接播放。 */
   audioPlayable?: boolean;
+  localVideoPlayable?: boolean;
+  onLocalMaterialMouseDown?: (event: React.MouseEvent<HTMLDivElement>, material: Material) => void;
 }
 
 const ICON_MAP = {
@@ -116,6 +118,8 @@ const MaterialPreviewSection = ({
   compactReferenceGrid = false,
   showImageNames = compactReferenceGrid,
   audioPlayable = false,
+  localVideoPlayable = false,
+  onLocalMaterialMouseDown,
 }: Props) => {
   const total = texts.length + images.length + videos.length + audios.length;
   const compactPreview = !selected && total > COMPACT_PREVIEW_THRESHOLD;
@@ -285,6 +289,9 @@ const MaterialPreviewSection = ({
                         size={thumbnailSize}
                         compactReference={compactReferenceGrid}
                         audioPlayable={audioPlayable && m.kind === 'audio'}
+                        videoPlayable={localVideoPlayable && m.origin === 'local' && m.kind === 'video'}
+                        onMaterialMouseDown={m.origin === 'local' && onLocalMaterialMouseDown
+                          ? (event) => onLocalMaterialMouseDown(event, m) : undefined}
                       />
                     );
                     if (!name) return thumbnail;

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import type { Edge, Node } from '@xyflow/react';
 import { asAgentMaterialReferences, bindAgentPreparationReferences, isAgentMaterialBindingRequest } from '../src/services/agentMcp.ts';
-import { planCanvasMaterialBinding, syncSeedanceMaterialBindings } from '../src/services/canvasMaterialBinding.ts';
+import { orderSeedanceReferenceGroups, planCanvasMaterialBinding, seedanceLocalReferenceMaterials, syncSeedanceMaterialBindings } from '../src/services/canvasMaterialBinding.ts';
 import { collectUpstreamMaterials, type Material } from '../src/components/nodes/useUpstreamMaterials.ts';
 import { filterExcludedMaterials } from '../src/utils/materialExclusion.ts';
 
@@ -176,6 +176,47 @@ test('Seedance saves shifted voice references when an image is connected outside
   assert.equal(result.patch.assetReferencePlan.find((entry) => entry.sourceNodeId === voice.id)?.token, '@audio3');
   const saved = result.patch;
   assert.equal(syncSeedanceMaterialBindings(saved.prompt, saved.promptMentions, saved.assetReferencePlan, [...images, ...audios]).changed, false);
+});
+
+test('Seedance uses the same numbering after a manual image is added to an Agent-bound draft', async () => {
+  const target = node('video', 'video-gen', { strictReferences: true });
+  const face = node('face', 'upload', { imageUrl: file('face.png') });
+  const clip = node('clip', 'upload', { videoUrl: file('motivation.mp4') });
+  const voice = node('voice', 'upload', { audioUrl: file('voice.mp3') });
+  const sources = [face, clip, voice];
+  const { patch, nextEdges } = planCanvasMaterialBinding(target, [target, ...sources], [],
+    sources.map((source) => ({ nodeId: source.id, referenceKey: source.id })),
+    '{{ref:face}}出场，动作参考{{ref:clip}}，用{{ref:voice}}说第一句，再用{{ref:voice}}继续。');
+  assert.equal(patch.prompt, '@image1出场，动作参考@video2，用@audio3说第一句，再用@audio3继续。');
+
+  const newImage = file('coat.png');
+  const draft = { ...patch, localRefImages: [newImage] };
+  const upstream = collectUpstreamMaterials(sources, nextEdges);
+  const local = seedanceLocalReferenceMaterials(target.id, draft);
+  const { images, videos, audios } = orderSeedanceReferenceGroups(upstream, local, patch.materialOrder, patch.promptMentions);
+  const submissionOrder = [...images, ...videos, ...audios];
+  assert.deepEqual(submissionOrder.map(({ url }) => url), [file('face.png'), newImage, file('motivation.mp4'), file('voice.mp3')]);
+  const legacy = syncSeedanceMaterialBindings(patch.prompt + '服装参考@image4。', patch.promptMentions, [
+    ...patch.assetReferencePlan, { kind: 'image', url: newImage, sourceNodeId: target.id, token: '@image4' },
+  ], submissionOrder);
+  assert.ok(legacy.patch);
+  assert.equal(legacy.patch.prompt, '@image1出场，动作参考@video3，用@audio4说第一句，再用@audio4继续。服装参考@image2。');
+  assert.deepEqual(legacy.patch.promptMentions.map((mention) => [legacy.patch.prompt.slice(mention.start, mention.end), mention.url]), [
+    ['@image1', file('face.png')], ['@video3', file('motivation.mp4')], ['@audio4', file('voice.mp3')],
+    ['@audio4', file('voice.mp3')], ['@image2', newImage],
+  ]);
+  assert.equal(syncSeedanceMaterialBindings(legacy.patch.prompt, legacy.patch.promptMentions,
+    legacy.patch.assetReferencePlan, submissionOrder).changed, false);
+
+  const saved = { ...target, data: { ...target.data, ...draft, ...legacy.patch } };
+  const edges = nextEdges.map((edge, i) => ({ ...edge, id: String(i), target: saved.id }));
+  const validate = (node: Node) => callToolWithTransport('canvas_validate_workflow', { canvasId: 'demo' },
+    async () => ({ data: { nodes: [node, ...sources], edges } }));
+  const validation = await validate(saved);
+  assert.equal(validation.valid, true, validation.errors.join('\n'));
+  const removed = await validate({ ...saved, data: { ...saved.data, localRefImages: [] } });
+  assert.equal(removed.valid, false);
+  assert.match(removed.errors.join('\n'), /不存在的素材.*coat\.png/);
 });
 
 test('Seedance restores a legacy reference from its saved source and retains the frame role through a reorder', () => {

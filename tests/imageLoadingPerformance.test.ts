@@ -72,7 +72,6 @@ test('high-traffic node previews render through SmartImage', () => {
     '../src/components/nodes/LoopNode.tsx',
     '../src/components/nodes/MaterialSetNode.tsx',
     '../src/components/nodes/VideoNode.tsx',
-    '../src/components/nodes/SeedanceNode.tsx',
     '../src/components/nodes/LLMNode.tsx',
   ];
 
@@ -81,6 +80,8 @@ test('high-traffic node previews render through SmartImage', () => {
     assert.match(source, /import SmartImage from '\.\.\/SmartImage'/, `${file} imports SmartImage`);
     assert.match(source, /<SmartImage[\s\S]*thumbSize=/, `${file} uses bounded preview size`);
   }
+  assert.match(read('../src/components/nodes/SeedanceNode.tsx'), /<MaterialPreviewSection[\s\S]*images=\{orderedImages\}/);
+  assert.match(read('../src/components/nodes/MaterialPreviewSection.tsx'), /<MaterialThumbnail[\s\S]*material=\{m\}/);
 });
 
 test('canvas video previews defer playback and mount metadata only when requested near the viewport', () => {
