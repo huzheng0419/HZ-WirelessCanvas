@@ -1,6 +1,6 @@
 import { asAgentMaterialReferences, normalizeWorkBuddyTurn, type AgentModelMessage } from './agentMcp.ts';
 
-export type AgentRuntime = 'api' | 'codex-cli' | 'doubao-cli' | 'workbuddy-cli';
+export type AgentRuntime = 'api' | 'codex-cli' | 'doubao-cli' | 'workbuddy-cli' | 'antigravity-cli';
 export type CliAgentRuntime = Exclude<AgentRuntime, 'api'>;
 export type AgentCliStatus = { available: boolean; signedIn: boolean | null; message: string; setupSupported?: boolean };
 export type AgentCliPhase = 'locating' | 'preparing' | 'waiting';
@@ -12,6 +12,7 @@ export const AGENT_RUNTIME_LABELS: Record<AgentRuntime, string> = {
   'codex-cli': 'Codex CLI',
   'doubao-cli': '豆包 CLI',
   'workbuddy-cli': 'WorkBuddy Code CLI',
+  'antigravity-cli': 'Antigravity CLI',
 };
 
 const RUNTIME_STORAGE_KEY = 't8-agent-runtime';
@@ -19,7 +20,7 @@ const RUNTIME_STORAGE_KEY = 't8-agent-runtime';
 export function readAgentRuntime(): AgentRuntime {
   try {
     const saved = window.localStorage.getItem(RUNTIME_STORAGE_KEY);
-    if (saved === 'codex-cli' || saved === 'doubao-cli' || saved === 'workbuddy-cli') return saved;
+    if (saved && Object.hasOwn(AGENT_RUNTIME_LABELS, saved)) return saved as AgentRuntime;
   } catch { /* The panel also works without local storage. */ }
   return 'api';
 }
@@ -60,7 +61,7 @@ export async function requestAgentCliTurn(
   onReasoning?: (chunk: string) => void,
 ): Promise<string> {
   const readTurn = (value: string) => runtime === 'workbuddy-cli' ? normalizeWorkBuddyTurn(value) : value;
-  const content = runtime === 'workbuddy-cli' ? asAgentMaterialReferences(messages) : messages.map((message) => {
+  const content = runtime === 'workbuddy-cli' || runtime === 'antigravity-cli' ? asAgentMaterialReferences(messages) : messages.map((message) => {
     if (typeof message.content === 'string') return message;
     const parts = message.content.map((part) => part.type === 'audio_url'
       ? { type: 'text' as const, text: '前面的音频未随本轮 CLI 请求传输，本轮无法听取。' }

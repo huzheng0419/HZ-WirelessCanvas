@@ -1416,6 +1416,110 @@ test('Doubao CLI resumes the exact conversation for a canvas Agent chat', async 
   ]);
 });
 
+test('Antigravity CLI connects, answers Agent turns and imports only the current image artifact', async (t) => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const temporaryParent = await fs.realpath(tmpdir());
+  const sandbox = await mkdtemp(join(temporaryParent, 'canvas-antigravity-test-'));
+  const executable = join(sandbox, 'agy.cjs');
+  const previousPath = process.env.T8PC_ANTIGRAVITY_CLI_PATH;
+  const previousConfig = { DATA_DIR: config.DATA_DIR, OUTPUT_DIR: config.OUTPUT_DIR, PREFERRED_OUTPUT_DIR: config.PREFERRED_OUTPUT_DIR };
+  process.env.T8PC_ANTIGRAVITY_CLI_PATH = executable;
+  config.DATA_DIR = join(sandbox, 'data');
+  config.OUTPUT_DIR = join(sandbox, 'output');
+  config.PREFERRED_OUTPUT_DIR = '';
+  t.mock.method(require('node:os'), 'homedir', () => sandbox);
+  const app = express();
+  app.use(express.json());
+  app.use('/mcp', router);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    if (previousPath === undefined) delete process.env.T8PC_ANTIGRAVITY_CLI_PATH;
+    else process.env.T8PC_ANTIGRAVITY_CLI_PATH = previousPath;
+    Object.assign(config, previousConfig);
+    assert.equal(path.dirname(await fs.realpath(sandbox)), temporaryParent);
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await once(server, 'listening');
+  const tinyPng = await sharp({ create: { width: 3, height: 2, channels: 3, background: '#ee7700' } }).png().toBuffer();
+  const fileData = tinyPng.toString('base64');
+  function simulateAntigravity(home, fileData) {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const assert = require('node:assert/strict');
+    const args = process.argv.slice(2);
+    if (args[0] === 'models') {
+      console.log('gemini-test\tGemini Test');
+      return;
+    }
+    const index = (flag) => args[args.indexOf(flag) + 1];
+    assert.equal(index('--input-format'), 'stream-json');
+    assert.equal(index('--output-format'), 'stream-json');
+    assert.ok(args.includes('--disable-slash-commands'));
+    const { permissions, allowNonWorkspaceAccess, toolPermission } = JSON.parse(index('--settings'));
+    assert.equal(allowNonWorkspaceAccess, false);
+    assert.equal(toolPermission, 'strict');
+    assert.ok(permissions.deny.includes('mcp(*)'));
+    assert.ok(!args.includes('--dangerously-skip-permissions'));
+    const agent = fs.readFileSync(path.join(process.cwd(), '.agents', 'agents', index('--agent') + '.md'), 'utf8');
+    const content = JSON.parse(fs.readFileSync(0, 'utf8')).message.content;
+    const emit = (event, value) => console.log(JSON.stringify({ event, [event]: value }));
+    if (agent.includes('tools: [finish]')) {
+      assert.ok(content.includes('test CLI chat'));
+      emit('result', { status: 'SUCCESS', response: '{"reply":"OK","tools":[]}' });
+      return;
+    }
+    assert.ok(agent.includes('tools: [generate_image]'));
+    const [name] = content.match(/canvas_[a-f0-9]{32}/);
+    const conversation_id = '0e1ec232-9814-4f64-bf25-53d946676232';
+    const artifact = path.join(home, '.gemini', 'antigravity-cli', 'brain', conversation_id);
+    fs.mkdirSync(artifact, { recursive: true });
+    fs.writeFileSync(path.join(artifact, 'unrelated.png'), Buffer.from(fileData, 'base64'));
+    const { prompt, aspectRatio, resolution } = JSON.parse(content.split('\n').at(-1));
+    if (prompt === 'no image call') {
+      emit('result', { status: 'SUCCESS', conversation_id, response: 'Returned only text' });
+      return;
+    }
+    assert.equal(aspectRatio, '16:9');
+    assert.equal(resolution, '2K');
+    assert.match(content, /reference-1\.png/);
+    assert.ok(fs.existsSync(path.join(process.cwd(), 'reference-1.png')));
+    fs.writeFileSync(path.join(artifact, name + '_1795678354124.png'), Buffer.from(fileData, 'base64'));
+    const reference = path.join(process.cwd(), 'reference-1.png');
+    emit('step_update', { state: 'DONE', step_index: 3, tool_info: {
+      name: 'generate_image', parameters: { ImageName: name, ImagePaths: [prompt === 'wrong reference' ? 'another.png' : reference] },
+    } });
+    emit('result', { status: 'SUCCESS', conversation_id, response: 'Image created' });
+  }
+  await writeFile(executable, `(${simulateAntigravity.toString()})(${JSON.stringify(sandbox)}, ${JSON.stringify(fileData)});`);
+  const base = `http://127.0.0.1:${server.address().port}/mcp/agent/cli`;
+  const post = (endpoint, body, headers = {}) => fetch(base + endpoint, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+  });
+  const status = await (await fetch(base + '/status?runtime=antigravity-cli')).json();
+  assert.equal(status.data.signedIn, true);
+  const chat = await post('/turn', { runtime: 'antigravity-cli', messages: [
+    { role: 'system', content: 'Canvas Agent.' }, { role: 'user', content: 'test CLI chat' },
+  ] });
+  assert.equal(chat.status, 200);
+  assert.equal(JSON.parse((await chat.json()).data.content).reply, 'OK');
+  const input = { prompt: 'test CLI image', images: ['data:image/png;base64,' + fileData], n: 1, providerParams: { aspectRatio: '16:9', sizeLevel: '2K' } };
+  assert.equal((await post('/antigravity/image', input, { origin: 'https://example.test' })).status, 403);
+  assert.equal((await post('/antigravity/image', { ...input, n: 2 })).status, 400);
+  assert.equal((await post('/antigravity/image', { ...input, images: Array(11).fill(input.images[0]) })).status, 400);
+  assert.equal((await post('/antigravity/image', { ...input, prompt: 'no image call' })).status, 502);
+  const wrong = await post('/antigravity/image', { ...input, prompt: 'wrong reference' });
+  assert.equal(wrong.status, 502);
+  assert.match((await wrong.json()).error, /参考图与提交清单不一致/);
+  const image = await post('/antigravity/image', input);
+  assert.equal(image.status, 200);
+  const [url] = (await image.json()).data.imageUrls;
+  assert.match(url, /^\/files\/output\/antigravity_[\da-f-]+\.png$/);
+  assert.deepEqual(await readFile(path.join(config.OUTPUT_DIR, path.basename(url))), tinyPng);
+});
+
 test('Codex images stay local and import only the current generation thread', async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), 'canvas-codex-image-test-'));
   const oldHome = process.env.CODEX_HOME;

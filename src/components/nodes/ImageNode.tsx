@@ -560,16 +560,17 @@ const ImageNode = ({ id, data, selected }: NodeProps) => {
       // collectUpstream 已返回「本地上传 + 上游接入」按用户拖拽顺序合并后的列表,
       // 这里不再二次叠加 refImages, 避免本地参考图重复传递。
       const selectedMentionUrls = selectedMentionMaterials.map((material) => material.url).filter(Boolean);
-      const allRefs = [
+      const referenceUrls = [
         ...selectedMentionUrls,
         ...upstreamImages.filter((url) => !selectedMentionUrls.includes(url)),
-      ].slice(0, maxRefs);
+      ];
+      const allRefs = providerSelection.provider?.protocol === 'antigravity-cli' ? referenceUrls : referenceUrls.slice(0, maxRefs);
 
       if (isExternalSelected && providerSelection.provider) {
         const providerModel = externalProviderModel;
         if (!providerModel) throw new Error('扩展平台未配置可用图像模型');
         const isCodexImage = providerSelection.provider.protocol === 'codex-cli';
-        const isImageCli = isCodexImage || providerSelection.provider.protocol === 'doubao-cli';
+        const isImageCli = isCodexImage || ['doubao-cli', 'antigravity-cli'].includes(providerSelection.provider.protocol);
         const isSeedream55 = providerSelection.provider.protocol === 'volcengine' && providerModel === SEEDREAM_55_MODEL;
         let size = isCodexImage ? undefined : externalImageSizeFor(aspectRatio, isSeedream55 && sizeLevel === '4K' ? '2K' : sizeLevel);
         if (isComfyExternal && comfyWorkflow) {

@@ -23,7 +23,7 @@ import { useApiKeysStore } from '../stores/apiKeys';
 import { useLlmModelStore } from '../stores/llmModel';
 import { buildLlmModelOptions } from '../utils/llmModels';
 import { AGENT_SKILLS, SD25V5_SKILL_ID, loadAgentSkill, type AgentSkillId } from '../skills/agentSkills';
-import { asAgentMaterialReferences, bindAgentPreparationReferences, compactAgentToolHistory, isAgentMaterialBindingRequest, readAgentApiResponse, routeAgentSeedreamImage, runAgentToolLoop, type AgentTool, type AgentToolCall, type AgentModelMessage } from '../services/agentMcp';
+import { asAgentMaterialReferences, bindAgentPreparationReferences, compactAgentToolHistory, isAgentMaterialBindingRequest, readAgentApiResponse, routeAgentAntigravityImage, routeAgentSeedreamImage, runAgentToolLoop, type AgentTool, type AgentToolCall, type AgentModelMessage } from '../services/agentMcp';
 import type { CanvasBindingSource } from '../services/canvasMaterialBinding';
 import { AGENT_RUNTIME_LABELS, AgentCliLoginRequired, readAgentRuntime, rememberAgentRuntime, requestAgentCliTurn, type AgentRuntime } from '../services/agentCli';
 import { useAgentCliConnection } from '../hooks/useAgentCliConnection';
@@ -113,7 +113,7 @@ export type AgentCanvasCommand =
   | { action: 'cancel_run' }
   | { action: 'import_media'; items: Array<{ kind: 'image' | 'video' | 'audio'; url: string; name?: string; size?: number; mime?: string }>; at?: { x: number; y: number } }
   | { action: 'prepare_video'; items: Array<{ kind: 'image'; url: string; name?: string; size?: number; mime?: string }>; prompt: string; videoNodeType?: NodeType; autoRun?: boolean; mentionIndexes?: number[]; at?: { x: number; y: number } }
-  | { action: 'prepare_image'; items: Array<{ kind: 'image'; url: string; name?: string; size?: number; mime?: string; sourceNodeId?: string; sourceField?: string; sourceIndex?: number }>; prompt: string; imageNodeType?: NodeType; providerId?: 'volcengine' | 'doubao-image-cli'; model?: string; autoRun?: boolean }
+  | { action: 'prepare_image'; items: Array<{ kind: 'image'; url: string; name?: string; size?: number; mime?: string; sourceNodeId?: string; sourceField?: string; sourceIndex?: number }>; prompt: string; imageNodeType?: NodeType; providerId?: 'volcengine' | 'doubao-image-cli' | 'antigravity-image-cli'; model?: string; autoRun?: boolean }
   | { action: 'apply_template'; templateId: string; autoRun?: boolean }
   | { action: 'tidy_layout'; scope?: 'auto' | 'selected' | 'all'; gap?: number; columnGap?: number; maxRows?: number };
 
@@ -514,7 +514,7 @@ function AgentConversation({
   const model = modelOptions.some((item) => item.id === storedModel)
     ? storedModel
     : modelOptions[0]?.id || '';
-  const workbuddyTextOnly = runtime === 'workbuddy-cli';
+  const cliTextOnly = runtime === 'workbuddy-cli' || runtime === 'antigravity-cli';
   const [input, setInput] = useState('');
   const [caretIndex, setCaretIndex] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -684,7 +684,7 @@ function AgentConversation({
       setAttachmentError('此节点尚无可添加的图片、视频或音频，请选择包含素材的节点');
       return;
     }
-    if (workbuddyTextOnly) {
+    if (cliTextOnly) {
       const current = editorRef.current ? readAgentEditor(editorRef.current, editorStateRef.current.mentions) : editorStateRef.current;
       let draft = { ...current, caret: current.text.length };
       for (const item of request.items) {
@@ -752,7 +752,7 @@ function AgentConversation({
         }
       }
     })();
-  }, [canvasImportRequest, snapshot.canvasId, attachments, pendingAttachmentIds, busy, consumedCanvasImportRef, workbuddyTextOnly, historyReady, applyEditorState]);
+  }, [canvasImportRequest, snapshot.canvasId, attachments, pendingAttachmentIds, busy, consumedCanvasImportRef, cliTextOnly, historyReady, applyEditorState]);
 
   const selectedLabel = useMemo(() => {
     if (snapshot.selectedNodeIds.length === 0) return '未选中节点';
@@ -893,7 +893,11 @@ function AgentConversation({
     const targetNodeIds = getCanvasSnapshot(text).targetNodeIds;
     const requestedArkImage = /火山方舟/.test(text) && !/(?:不用|不走|不要用|不使用)\s*火山方舟/.test(text);
     const requestedDoubaoSkill = /\/seedream-55|seedream\s*5[.．]5\s*(?:技能|skill)/i.test(text);
-    const seedreamSource = requestedArkImage ? 'volcengine'
+    const requestedAntigravityImage = !/(?:别用|不用|不走|不要用|不要使用|不使用)\s*(?:antigravity|agy\b)/i.test(text)
+      && (/(?:antigravity(?:\s*cli)?|\bagy\b)\s*(?:生图|出图|画图|生成图片|图像编辑)/i.test(text)
+        || /(?:用|走|使用)\s*(?:antigravity(?:\s*cli)?|\bagy\b)/i.test(text)
+          && /生图|出图|画图|图像节点|生成图片|图像编辑/.test(text));
+    const seedreamSource = requestedAntigravityImage ? null : requestedArkImage ? 'volcengine'
       : runtime === 'doubao-cli' || /豆包\s*(?:CLI\s*)?(?:生图|出图|画图|生成图片)|(?:用|走)\s*豆包|seedream(?:\s*5[.．]5|-55)/i.test(text)
         ? 'doubao-cli' : null;
     if (runtime === 'api' && !model) {
@@ -907,7 +911,7 @@ function AgentConversation({
       setAttachmentError(error instanceof Error ? error.message : String(error));
       return;
     }
-    const materialReferencesOnly = workbuddyTextOnly || isAgentMaterialBindingRequest(text);
+    const materialReferencesOnly = cliTextOnly || isAgentMaterialBindingRequest(text);
     if (!materialReferencesOnly && runtime !== 'api' && selectedAttachments.some((item) => item.kind === 'audio')) {
       setAttachmentError(`${AGENT_RUNTIME_LABELS[runtime]} 支持图片和视频画面。听声音时请选择支持音频输入的 API 模型。`);
       return;
@@ -1063,7 +1067,9 @@ function AgentConversation({
         request: async (conversation, focusedNodeIds) => {
           if (snapshotRef.current.canvasId !== canvasId) throw new Error('画布已切换，本次操作停止');
           const context = focusedNodeIds ? getCanvasSnapshot(focusedNodeIds) : snapshotRef.current;
-          const systemPrompt = buildSystemPrompt(context, availableTools, skill.context) + (seedreamSource
+          const systemPrompt = buildSystemPrompt(context, availableTools, skill.context) + (requestedAntigravityImage
+            ? '\n本轮图像节点使用 Antigravity CLI（providerId=antigravity-image-cli）。只准备节点和参考图，autoRun=false。提交走画布确认。'
+            : seedreamSource
             ? `\n本轮豆包生图使用图像节点的${seedreamSource === 'doubao-cli' ? '豆包 CLI「Seedream 5.5 技能」（providerModel=seedream-55）' : '火山方舟 Seedream 5.5'}。若用户指定其他服务商，沿用该服务商。准备图像节点时使用 autoRun=false，收到明确提交指令后再走画布确认。`
             : '');
           const system = composedSettingsBlock ? `${systemPrompt}\n\n${composedSettingsBlock}` : systemPrompt;
@@ -1124,9 +1130,9 @@ function AgentConversation({
             return skill.references.read(requestedCall.arguments);
           }
           const preparedCall = bindAgentPreparationReferences(requestedCall, referenceMedia);
-          const call = seedreamSource
-            ? routeAgentSeedreamImage(preparedCall, seedreamSource, requestedArkImage || requestedDoubaoSkill)
-            : preparedCall;
+          const call = requestedAntigravityImage ? routeAgentAntigravityImage(preparedCall)
+            : seedreamSource ? routeAgentSeedreamImage(preparedCall, seedreamSource, requestedArkImage || requestedDoubaoSkill)
+              : preparedCall;
           if (snapshotRef.current.canvasId !== canvasId) throw new Error('画布已切换，本次操作停止');
           setActivity(`正在调用 ${call.name}...`);
           let approved = false;
@@ -1859,7 +1865,7 @@ function AgentConversation({
             className="inline-flex items-center gap-1 rounded-lg border border-white/20 px-2 py-1 text-xs disabled:opacity-40">
             <Paperclip size={13} />{uploading ? '正在上传...' : '上传素材'}
           </button>
-          <span className="t8-agent-panel__muted text-[10px] text-zinc-400">{workbuddyTextOnly
+          <span className="t8-agent-panel__muted text-[10px] text-zinc-400">{cliTextOnly
             ? '支持上传和 @ 引用，用于接线与绑定'
             : `${runtime === 'api' ? '图片 / 视频 / 音频' : '图片 / 视频'} · 单个 20MB · 每条最多 ${AGENT_ATTACHMENT_LIMIT} 个`}</span>
         </div>
@@ -1880,7 +1886,7 @@ function AgentConversation({
         {attachmentError && <div role="alert" className="mb-2 whitespace-pre-wrap text-xs text-red-300">{attachmentError}</div>}
         {/* 这条成本提示是为素材识别写的；改编/执导模式下进来的是剧本原文，
             留着只会挤掉欢迎区（三行文字约 57px）。 */}
-        {!(adaptMode || directorMode || workbuddyTextOnly) && (
+        {!(adaptMode || directorMode || cliTextOnly) && (
           <div className="t8-agent-panel__muted mb-2 text-[10px] text-zinc-400">
             {runtime === 'api'
               ? '发送后由所选模型识别，可能产生 API 费用。图片需视觉模型，音频需音频模型；视频仅识别关键帧、不含声音。画布素材只提供地址、不重复上传；需要助手直接识别画布素材时请用「上传素材」或节点的「添加到 Agent」。'

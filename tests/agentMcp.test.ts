@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { bindAgentPreparationReferences, parseAgentTurn, readAgentApiReply, readAgentApiResponse, routeAgentSeedreamImage, runAgentToolLoop } from '../src/services/agentMcp.ts';
+import { bindAgentPreparationReferences, parseAgentTurn, readAgentApiReply, readAgentApiResponse, routeAgentAntigravityImage, routeAgentSeedreamImage, runAgentToolLoop } from '../src/services/agentMcp.ts';
 import { compactAgentToolHistory, confirmCanvasCommandSave, resolveAgentCanvasTargets, scopeAgentCanvasRead } from '../src/services/agentMcp.ts';
 
 const require = createRequire(import.meta.url);
@@ -192,6 +192,29 @@ test('assistant routes Doubao image nodes to the selected Seedream 5.5 source', 
   }, other, text]);
   const explicit = routeAgentSeedreamImage(call, 'doubao-cli', true).arguments.commands as Array<typeof other>;
   assert.equal(explicit[1].data.imageV4ProviderId, 'doubao-image-cli');
+});
+
+test('Antigravity image preparation keeps the new provider and queues a draft', async () => {
+  const canvasId = 'agy-canvas';
+  const url = '/files/input/example.png';
+  const call = routeAgentAntigravityImage({
+    name: 'canvas_prepare_image',
+    arguments: { images: [url], prompt: 'Redraw the subject.', autoRun: true },
+  });
+  const args = prepareAgentToolCall(call.name, call.arguments, canvasId, true);
+  assert.equal(args.autoRun, false);
+  await callToolWithTransport(call.name, { ...args, wait: false }, async (requestPath: string, options: any) => {
+    if (requestPath === '/canvas/agy-canvas') {
+      return { data: { nodes: [{ id: 'upload', type: 'upload', data: { imageUrl: url } }], edges: [] } };
+    }
+    assert.equal(requestPath, '/mcp/commands');
+    const [command] = JSON.parse(options.body).commands;
+    assert.equal(command.action, 'prepare_image');
+    assert.equal(command.providerId, 'antigravity-image-cli');
+    assert.equal(command.model, 'Nano Banana 2');
+    assert.equal(command.autoRun, false);
+    return { success: true, data: { id: 'prepared-agy' } };
+  });
 });
 
 test('canvas_import_media returns existing material instead of creating a duplicate', async () => {

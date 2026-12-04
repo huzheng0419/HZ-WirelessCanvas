@@ -1380,6 +1380,9 @@ async function prepareStrictVideo(args) {
 
 function preparedImageSource({ providerId, model }) {
   if (providerId === 'doubao-image-cli' && model !== 'seedream-55') throw new Error('豆包 CLI 技能来源需要 model 为 seedream-55。');
+  if (providerId === 'antigravity-image-cli') {
+    return { imageV4ProviderId: providerId, providerId, providerModel: 'Nano Banana 2', providerSource: 'antigravity-cli' };
+  }
   if (!model || !['volcengine', 'doubao-image-cli'].includes(providerId)) return null;
   return {
     imageV4ProviderId: providerId, providerId, providerModel: model,

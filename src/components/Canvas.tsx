@@ -3,7 +3,7 @@ import { createPortal, flushSync } from 'react-dom';
 import AgentPanel, { type AgentCanvasCommand, type AgentCanvasCommandResult, type AgentCanvasMaterialOption, type AgentCanvasSnapshot } from './AgentPanel';
 import { confirmCanvasCommandSave, isCanvasWriteAction, resolveAgentCanvasTargets } from '../services/agentMcp';
 import { planCanvasMaterialBinding } from '../services/canvasMaterialBinding';
-import { DOUBAO_SEEDREAM_55_IMAGE_SOURCE, SEEDREAM_55_IMAGE_SOURCE } from '../utils/advancedProviders';
+import { ANTIGRAVITY_IMAGE_SOURCE, DOUBAO_SEEDREAM_55_IMAGE_SOURCE, SEEDREAM_55_IMAGE_SOURCE } from '../utils/advancedProviders';
 import { CanvasHttpError, deliverMcpCommandResult, postMcpCommandState } from '../services/canvasTransport';
 import { selectedCanvasNodeIds } from '../utils/canvasSelection';
 import { sameAutoOutputInputs } from '../utils/canvasAutoOutputInputs';
@@ -3417,7 +3417,8 @@ const altDragCloneRef = useRef<{
                 results.push({ ok: false, action: command.action, message: '请选择豆包 CLI 的 Seedream 5.5 技能。' });
                 break;
               }
-              const imageSource = isDoubaoSkill ? DOUBAO_SEEDREAM_55_IMAGE_SOURCE
+              const imageSource = command.providerId === ANTIGRAVITY_IMAGE_SOURCE.providerId ? ANTIGRAVITY_IMAGE_SOURCE
+                : isDoubaoSkill ? DOUBAO_SEEDREAM_55_IMAGE_SOURCE
                 : command.providerId === 'volcengine' && command.model
                   ? { ...SEEDREAM_55_IMAGE_SOURCE, providerModel: command.model } : undefined;
               const rawItems = Array.isArray((command as any).items)

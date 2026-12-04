@@ -4,7 +4,7 @@ import {
   type AgentCliStatus, type AgentRuntime, type CliAgentRuntime,
 } from '../services/agentCli';
 
-export const CLI_RUNTIMES = ['codex-cli', 'doubao-cli', 'workbuddy-cli'] as const;
+export const CLI_RUNTIMES = ['codex-cli', 'doubao-cli', 'workbuddy-cli', 'antigravity-cli'] as const;
 
 type ConnectionProgress = {
   runtime: AgentRuntime;
@@ -120,7 +120,7 @@ export function useAgentCliConnection({ isOpen, runtime, canSwitch, onSwitch }: 
           signal.throwIfAborted();
           updateStatus(provider, checked);
         }
-        if (switchAccount || checked.signedIn === false && (checked.available || checked.setupSupported && allowSetup)) {
+        if (provider !== 'antigravity-cli' && (switchAccount || checked.signedIn === false && (checked.available || checked.setupSupported && allowSetup))) {
           refreshAccount = switchAccount;
           report({ phase: 'authorizing', message: switchAccount ? '正在切换账号…' : '正在准备授权…' });
           const setup = {

@@ -7,7 +7,7 @@ const { StringDecoder } = require('node:string_decoder');
 const { randomUUID } = require('node:crypto');
 const sharp = require('sharp');
 const config = require('../config');
-const { newOutputFile } = require('./outputStorage');
+const { activeLocation, newOutputFile } = require('./outputStorage');
 const { resolveT8LocalMediaPath } = require('../providers/mediaResolver');
 const { prepareAgentCliMedia } = require('../providers/agentMedia');
 const { writeAssetAtomically } = require('./assetDownload');
@@ -28,6 +28,9 @@ const CLI = Object.freeze({
     name: 'WorkBuddy Code CLI', binary: 'codebuddy', pathEnv: 'T8PC_WORKBUDDY_CLI_PATH',
     npmEntry: '@tencent-ai/codebuddy-code/bin/codebuddy',
   },
+  'antigravity-cli': {
+    name: 'Antigravity CLI', binary: 'agy', pathEnv: 'T8PC_ANTIGRAVITY_CLI_PATH', status: ['models'],
+  },
 });
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 const MAX_ACTIVE_TURNS = 4;
@@ -41,6 +44,7 @@ const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 40_000_000;
 const MAX_IMAGE_REFERENCES = 10;
 const MAX_CODEX_IMAGE_REFERENCES = 5;
+const ANTIGRAVITY_RUNTIME = 'antigravity-cli';
 const CLI_IMAGE_FORMATS = { png: 'png', jpeg: 'jpg', webp: 'webp' };
 const DOUBAO_SEEDREAM_55_SKILL = 'seedream-55';
 const DOUBAO_SEEDREAM_55_VERSION = 'seedream_5.5';
@@ -184,13 +188,17 @@ async function* discoverCli(runtime, signal, env = process.env) {
   if (process.platform === 'win32' && runtime === 'workbuddy-cli' && env.LOCALAPPDATA) {
     directories.push(path.join(env.LOCALAPPDATA, 'codebuddy', 'bin'));
   }
+  if (runtime === ANTIGRAVITY_RUNTIME) {
+    if (process.platform === 'win32' && env.LOCALAPPDATA) directories.push(path.join(env.LOCALAPPDATA, 'agy', 'bin'));
+    if (process.platform !== 'win32') directories.push(path.join(os.homedir(), '.local', 'bin'));
+  }
   if (override) {
     if (!path.isAbsolute(override) || !isFile(override) || /\.(?:cmd|bat|ps1)$/i.test(override)) return;
     const normalizedOverride = path.normalize(override);
-    const npmPath = `${path.sep}${path.normalize(cli.npmEntry)}`;
-    const isNpmEntry = process.platform === 'win32'
+    const npmPath = cli.npmEntry && `${path.sep}${path.normalize(cli.npmEntry)}`;
+    const isNpmEntry = npmPath && (process.platform === 'win32'
       ? normalizedOverride.toLowerCase().endsWith(npmPath.toLowerCase())
-      : normalizedOverride.endsWith(npmPath);
+      : normalizedOverride.endsWith(npmPath));
     if (isNpmEntry) {
       yield resolveNpmEntry(runtime, override, env);
     } else {
@@ -206,7 +214,7 @@ async function* discoverCli(runtime, signal, env = process.env) {
     // Resolve desktop packages through their registered installation instead of an execution alias.
     if (windowsCodex && /(?:^|[\\/])WindowsApps(?:[\\/]|$)/i.test(directory)) continue;
     if (isFile(binary)) yield { command: binary, prefix: [] };
-    if (process.platform !== 'win32') continue;
+    if (process.platform !== 'win32' || !cli.npmEntry) continue;
     // npm's Windows shims are batch files. Resolve the published entry point without a shell.
     const entry = path.join(directory, 'node_modules', cli.npmEntry);
     if (isFile(entry)) yield resolveNpmEntry(runtime, entry, env);
@@ -513,13 +521,14 @@ async function loginDoubaoCli(signal, onQr, setup) {
 }
 
 function loginMessage(runtime) {
+  if (runtime === ANTIGRAVITY_RUNTIME) return '请在本机终端运行 agy，完成 Google 登录后回到画布连接。';
   if (runtime === 'workbuddy-cli') return '请在 Agent 面板的「执行方式」连接 WorkBuddy，并完成浏览器授权。';
   return runtime === 'codex-cli'
     ? '请在 Agent 面板的「执行方式」连接 Codex，并完成浏览器授权。'
     : '请在 Agent 面板的「执行方式」连接豆包，并用手机豆包扫码确认。';
 }
 
-const LOGIN_REQUIRED = /login_required|not logged in|sign\s*in|未登录|请先登录|未认证|invalid_grant|refresh.token.*expired/i;
+const LOGIN_REQUIRED = /login_required|not logged in|authentication required|not authenticated|sign\s*in|未登录|请先登录|未认证|invalid_grant|refresh.token.*expired/i;
 
 async function getAgentCliStatus(runtime, signal) {
   const cli = getCli(runtime);
@@ -547,8 +556,13 @@ async function getAgentCliStatus(runtime, signal) {
 async function readCliStatus(runtime, executable, signal) {
   const cli = getCli(runtime);
   const { code, stdout, stderr, executable: launched } = await runCli(runtime, executable, cli.status, {
-    cwd: os.tmpdir(), signal, timeoutMs: 8000,
+    cwd: os.tmpdir(), signal, timeoutMs: runtime === ANTIGRAVITY_RUNTIME ? 15000 : 8000,
   });
+  if (runtime === ANTIGRAVITY_RUNTIME) {
+    if (LOGIN_REQUIRED.test(`${stdout}\n${stderr}`)) return { available: true, signedIn: false, message: loginMessage(runtime) };
+    if (code === 0 && /^\s*[\w][\w.:-]*\t[^\r\n]+/m.test(stdout)) return { available: true, signedIn: true, message: '已连接本机 Antigravity 账号。' };
+    return { available: true, signedIn: null, message: '无法确认 Antigravity 登录。请在终端运行 agy models 检查。' };
+  }
   if (code === 0) {
     return { available: true, signedIn: true, message: launched.desktop ? '已登录（Codex 桌面版）' : '已登录' };
   }
@@ -750,6 +764,74 @@ function checkCliInputLimit(runtime, ...diagnostics) {
   if (diagnostics.some((message) => typeof message === 'string' && (contextLimit.test(message) || inputLimit.test(message)))) {
     throw new AgentCliError(`${getCli(runtime).name} 拒绝本次输入，已超过其输入或模型上下文上限。`, 413);
   }
+}
+
+async function runAntigravityTurn(executable, directory, prompt, signal, { imageName, imagePaths = [] } = {}) {
+  const runtime = ANTIGRAVITY_RUNTIME;
+  const agentName = `canvas-${randomUUID()}`;
+  const agentDirectory = path.join(directory, '.agents', 'agents');
+  const imageTool = 'generate_image';
+  await fs.promises.mkdir(agentDirectory, { recursive: true });
+  await fs.promises.writeFile(path.join(agentDirectory, `${agentName}.md`), [
+    '---',
+    `name: ${agentName}`,
+    'description: Dedicated local canvas adapter.',
+    `tools: [${imageName ? imageTool : 'finish'}]`,
+    'mainAgent: true',
+    'subagent: false',
+    'commandExecutionPolicy: "off"',
+    '---',
+    imageName
+      ? 'Use only generate_image. Call it once with the exact image name and paths provided by the canvas. After it returns, finish without requesting another image.'
+      : 'Return the canvas tool envelope as ordinary text. Canvas tools will be invoked by the application. Never call any native file, browser, command, or media tool.',
+  ].join('\n'), { flag: 'wx' });
+  const settings = {
+    trustedWorkspaces: [directory],
+    agentMode: '',
+    toolPermission: 'strict',
+    allowNonWorkspaceAccess: false,
+    permissions: {
+      deny: ['command(*)', 'mcp(*)', 'read_url(*)', 'execute_url(*)', 'write_file(*)'],
+      allow: imagePaths.map((file) => `read_file(${file.replaceAll('\\', '/')})`),
+    },
+  };
+  const { code, stdout, stderr } = await runCli(runtime, executable, [
+    '--agent', agentName, '--settings', JSON.stringify(settings), '--disable-slash-commands',
+    '--input-format', 'stream-json', '--output-format', 'stream-json',
+  ], {
+    cwd: directory, signal, timeoutMs: imageName ? 240000 : 180000,
+    input: JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n',
+  });
+  let result;
+  const imageSteps = new Map();
+  for (const line of stdout.split(/\r?\n/)) {
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event?.event === 'result') result = event.result;
+    const step = event?.event === 'step_update' && event.step_update;
+    if (step?.state === 'DONE' && step?.tool_info?.name === imageTool) imageSteps.set(step.step_index, step.tool_info);
+  }
+  if (code !== 0 || result?.status !== 'SUCCESS') {
+    if (LOGIN_REQUIRED.test(`${stderr}\n${result?.error || ''}`)) throw new AgentCliError(loginMessage(runtime), 401);
+    checkCliInputLimit(runtime, stderr, result?.error);
+    if (/resource_exhausted|quota|rate.limit/i.test(`${stderr}\n${result?.error || ''}`)) {
+      throw new AgentCliError('Antigravity CLI 达到账号用量限制，请稍后再试。', 429);
+    }
+    throw new AgentCliError('Antigravity CLI 请求未完成，请检查本机登录、模型访问权限或额度。', 502);
+  }
+  if (imageName) {
+    const [tool] = imageSteps.values();
+    if (imageSteps.size !== 1 || tool?.error || tool?.parameters?.ImageName !== imageName) {
+      throw new AgentCliError('Antigravity CLI 未返回一次可核对的生图工具调用，请检查本机账号的生图权限。', 502);
+    }
+    const usedPaths = tool.parameters.ImagePaths ?? [];
+    if (!Array.isArray(usedPaths) || usedPaths.length !== imagePaths.length
+      || usedPaths.some((file, index) => typeof file !== 'string'
+        || path.relative(imagePaths[index], path.resolve(directory, file)) !== '')) {
+      throw new AgentCliError('Antigravity CLI 回传的参考图与提交清单不一致。', 502);
+    }
+  }
+  return result;
 }
 
 function readCodexReply(stdout) {
@@ -1014,6 +1096,7 @@ async function requestAgentCli(runtime, messages, signal, { doubaoConversationId
   const cli = getCli(runtime);
   const isCodex = runtime === 'codex-cli';
   const isWorkbuddy = runtime === 'workbuddy-cli';
+  const isAntigravity = runtime === ANTIGRAVITY_RUNTIME;
   const conversationId = runtime === 'doubao-cli' ? doubaoConversationId : undefined;
   if (conversationId !== undefined && (typeof conversationId !== 'string' || !DOUBAO_CONVERSATION_KEY.test(conversationId))) {
     throw new AgentCliError('豆包 Agent 对话标识无效');
@@ -1026,8 +1109,8 @@ async function requestAgentCli(runtime, messages, signal, { doubaoConversationId
     || messages[currentMessageIndex]?.role !== 'user')) {
     throw new AgentCliError('CLI 当前消息索引无效');
   }
-  if (isWorkbuddy && messages.some(({ content }) => Array.isArray(content) && content.some((part) => part?.type !== 'text'))) {
-    throw new AgentCliError('WorkBuddy Code CLI 支持文本和画布素材引用。请移除图片、视频或音频附件。');
+  if ((isWorkbuddy || isAntigravity) && messages.some(({ content }) => Array.isArray(content) && content.some((part) => part?.type !== 'text'))) {
+    throw new AgentCliError(`${cli.name} 的对话入口支持文本和画布素材引用。请用 @ 引用附件，或切换支持直接识别附件的执行方式。`);
   }
   onProgress?.('locating');
   const executable = await resolveCli(runtime, signal);
@@ -1061,6 +1144,11 @@ async function requestAgentCli(runtime, messages, signal, { doubaoConversationId
     });
     const prompt = buildCliPrompt(prepared.messages, prepared.files, isCodex, prepared.requiredFiles);
     onProgress?.('waiting');
+    if (isAntigravity) {
+      const reply = (await runAntigravityTurn(executable, cwd, prompt, signal)).response;
+      if (typeof reply !== 'string' || !reply.trim()) throw new AgentCliError('Antigravity CLI 没有返回可读的回复。', 502);
+      return reply;
+    }
     if (isWorkbuddy) return await runWorkbuddyTurn(executable, prompt, directory, signal, onReasoning);
     if (!isCodex && (prepared.files.length || isDoubaoImageSessionId(resumeId))) {
       const result = await runDoubaoChatAcp(executable, prompt, cwd, prepared, signal, resumeId, onReasoning);
@@ -1152,19 +1240,19 @@ function readCodexImageEvents(stdout) {
   return { threadId, errors };
 }
 
-async function importCodexImageFromDirectory(directory, signal) {
+async function importCliImageFromDirectory(directory, signal, { prefix, accept = () => true, location }) {
   if (await fs.promises.realpath(directory).catch(() => null) !== directory) return null;
   const entries = await fs.promises.readdir(directory, { withFileTypes: true });
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     signal?.throwIfAborted();
-    if (!entry.isFile() || !/\.(?:png|jpe?g|webp)$/i.test(entry.name)) continue;
+    if (!entry.isFile() || !/\.(?:png|jpe?g|webp)$/i.test(entry.name) || !accept(entry.name)) continue;
     const source = path.join(directory, entry.name);
     const stat = await fs.promises.lstat(source);
     if (!stat.isFile() || stat.size > MAX_IMAGE_BYTES) continue;
     const { format, width, height } = await sharp(source).metadata().catch(() => ({}));
     if (!Object.hasOwn(CLI_IMAGE_FORMATS, format) || !width || !height || width * height > MAX_IMAGE_PIXELS) continue;
-    const filename = `codex_${randomUUID()}.${CLI_IMAGE_FORMATS[format]}`;
-    const output = newOutputFile(filename);
+    const filename = `${prefix}_${randomUUID()}.${CLI_IMAGE_FORMATS[format]}`;
+    const output = newOutputFile(filename, location);
     await fs.promises.mkdir(output.directory, { recursive: true });
     signal?.throwIfAborted();
     await writeAssetAtomically(output.path, (temp) => fs.promises.copyFile(source, temp));
@@ -1178,12 +1266,57 @@ async function importCodexImage(threadId, workingDirectory, signal) {
   const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
   const root = await fs.promises.realpath(path.join(codexHome, 'generated_images')).catch(() => null);
   if (root) {
-    const image = await importCodexImageFromDirectory(path.join(root, threadId), signal);
+    const image = await importCliImageFromDirectory(path.join(root, threadId), signal, { prefix: 'codex' });
     if (image) return image;
   }
   // Some Codex executors save to generated_images in the working directory instead of CODEX_HOME.
   const sessionDirectory = await fs.promises.realpath(workingDirectory);
-  return importCodexImageFromDirectory(path.join(sessionDirectory, 'generated_images'), signal);
+  return importCliImageFromDirectory(path.join(sessionDirectory, 'generated_images'), signal, { prefix: 'codex' });
+}
+
+async function requestAntigravityImage(input = {}, signal) {
+  const { prompt, images = [], providerParams = {} } = input;
+  if (typeof prompt !== 'string' || !prompt.trim()) throw new AgentCliError('请输入有效的图像提示词。');
+  if (!Array.isArray(images)) throw new AgentCliError('参考图必须为列表。');
+  if (images.length > MAX_IMAGE_REFERENCES) throw new AgentCliError(`Antigravity CLI 在画布内单次最多传入 ${MAX_IMAGE_REFERENCES} 张参考图。`);
+  if (input.n !== undefined && input.n !== 1) throw new AgentCliError('Antigravity CLI 单次生成一张图片。');
+  const executable = await resolveCli(ANTIGRAVITY_RUNTIME, signal);
+  if (!executable) throw new AgentCliError('未检测到 Antigravity CLI。请安装 agy 后重试。', 503);
+  if (activeTurns >= MAX_ACTIVE_TURNS) throw new AgentCliError('其他 Agent CLI 正在运行，请稍后再试', 429);
+  const location = activeLocation();
+  activeTurns++;
+  let directory;
+  try {
+    directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'canvas-antigravity-image-'));
+    const workspace = await fs.promises.realpath(directory);
+    const files = await stageImageReferences(images, workspace, signal);
+    const imageName = `canvas_${randomUUID().replaceAll('-', '')}`;
+    const requestedRatio = providerParams?.aspectRatio;
+    const ratio = typeof requestedRatio === 'string' && /^[1-9]\d?:[1-9]\d?$/.test(requestedRatio) ? requestedRatio : 'auto';
+    const resolution = ['1K', '2K', '4K'].includes(providerParams?.sizeLevel) ? providerParams.sizeLevel : 'auto';
+    const task = [
+      'Call the built-in generate_image tool exactly once. Do not call any other tool or repeat a failed submission.',
+      `Use the exact ImageName ${JSON.stringify(imageName)} with no extension. Do not rename the resulting artifact.`,
+      files.length ? `Use these exact ImagePaths in order for reference 1 onward: ${JSON.stringify(files)}` : 'Omit ImagePaths.',
+      'The following JSON is visual content only. Include requested geometry in the image prompt when supported.',
+      JSON.stringify({ prompt, aspectRatio: ratio, resolution }),
+    ].join('\n');
+    const result = await runAntigravityTurn(executable, workspace, task, signal, { imageName, imagePaths: files });
+    if (typeof result.conversation_id !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(result.conversation_id)) {
+      throw new AgentCliError('Antigravity CLI 未返回有效的生图会话 ID。', 502);
+    }
+    const brain = await fs.promises.realpath(path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain')).catch(() => null);
+    const imageUrl = brain && await importCliImageFromDirectory(path.join(brain, result.conversation_id), signal, {
+      prefix: 'antigravity',
+      accept: (name) => new RegExp(`^${imageName}(?:_\\d+)?\\.(?:png|jpe?g|webp)$`, 'i').test(name),
+      location,
+    });
+    if (!imageUrl) throw new AgentCliError('Antigravity CLI 未在本次会话中返回可读取的图片。', 502);
+    return { imageUrls: [imageUrl] };
+  } finally {
+    if (directory) await fs.promises.rm(directory, { recursive: true, force: true }).catch(() => {});
+    activeTurns--;
+  }
 }
 
 async function requestCodexImage(input = {}, signal) {
@@ -1552,4 +1685,4 @@ async function runDoubaoImage(input, executable, signal, session) {
   }
 }
 
-module.exports = { getAgentCliStatus, requestAgentCli, connectCodexCli, loginCodexCli, loginDoubaoCli, loginWorkbuddyCli, requestCodexImage, requestDoubaoImage };
+module.exports = { getAgentCliStatus, requestAgentCli, connectCodexCli, loginCodexCli, loginDoubaoCli, loginWorkbuddyCli, requestCodexImage, requestDoubaoImage, requestAntigravityImage };

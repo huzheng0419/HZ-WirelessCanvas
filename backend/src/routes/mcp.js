@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const config = require('../config');
-const { getAgentCliStatus, requestAgentCli, connectCodexCli, loginCodexCli, loginDoubaoCli, loginWorkbuddyCli, requestCodexImage, requestDoubaoImage } = require('../utils/agentCli');
+const { getAgentCliStatus, requestAgentCli, connectCodexCli, loginCodexCli, loginDoubaoCli, loginWorkbuddyCli, requestCodexImage, requestDoubaoImage, requestAntigravityImage } = require('../utils/agentCli');
 const { localAssetTool, runLocalAssetTool } = require('../utils/agentLocalAssets');
 
 const router = express.Router();
@@ -163,6 +163,10 @@ router.post('/agent/cli/codex/image', localAgentCliOnly, (req, res) => (
 
 router.post('/agent/cli/doubao/image', localAgentCliOnly, (req, res) => (
   replyAgentCli(res, (signal) => requestDoubaoImage(req.body, signal))
+));
+
+router.post('/agent/cli/antigravity/image', localAgentCliOnly, (req, res) => (
+  replyAgentCli(res, (signal) => requestAntigravityImage(req.body, signal))
 ));
 
 function isLocalCliAction(req) {

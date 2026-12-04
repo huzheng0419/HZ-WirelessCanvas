@@ -22,6 +22,7 @@ function fallbackCommand(runtime: AgentRuntime, status?: AgentCliStatus) {
     return 'codex login';
   }
   if (runtime === 'workbuddy-cli' && status?.available === false) return 'npm install -g @tencent-ai/codebuddy-code';
+  if (runtime === 'antigravity-cli') return 'agy';
 }
 
 type Props = {
@@ -43,6 +44,7 @@ export default function AgentExecutionPicker({ runtime, connection, disabled, co
   const authorizationLinkText = target === 'codex-cli' ? '打开 ChatGPT 授权页' : '打开 WorkBuddy 授权页';
   const showAction = !targetIsActive || target !== 'api' && !authorized;
   const actionLabel = target === 'api' ? '使用 API 模型'
+    : target === 'antigravity-cli' ? authorized ? '连接' : '检测并连接'
     : status?.setupSupported ? '准备并连接'
       : notice?.error || status?.signedIn === null ? '重试'
         : targetIsActive ? '重新连接'
@@ -120,7 +122,9 @@ export default function AgentExecutionPicker({ runtime, connection, disabled, co
               </button>
               {status?.setupSupported && <span className="t8-agent-panel__muted text-zinc-400">需要下载并校验官方组件</span>}
               {status && !status.setupSupported && !status.available && status.signedIn === false && (
-                <span className="t8-agent-panel__muted text-zinc-400">请查看安装说明</span>
+                target === 'antigravity-cli'
+                  ? <a className="underline" href="https://antigravity.google/download" target="_blank" rel="noopener noreferrer">打开官方安装说明</a>
+                  : <span className="t8-agent-panel__muted text-zinc-400">请查看安装说明</span>
               )}
             </div>
           )}
@@ -132,7 +136,7 @@ export default function AgentExecutionPicker({ runtime, connection, disabled, co
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="underline" onClick={() => void copy(detailsText)}>{copiedText === detailsText ? '已复制诊断' : '复制诊断'}</button>
                 {command && !authorized && <button type="button" className="underline" onClick={() => void copy(command)}>{copiedText === command ? '已复制命令' : '复制终端命令'}</button>}
-                {authorized && <button type="button" disabled={disabled} className="underline disabled:opacity-40" onClick={switchAccount}>切换账号</button>}
+                {authorized && target !== 'antigravity-cli' && <button type="button" disabled={disabled} className="underline disabled:opacity-40" onClick={switchAccount}>切换账号</button>}
               </div>
             </details>
           )}

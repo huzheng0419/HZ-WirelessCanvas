@@ -54,11 +54,11 @@ test('generateExternalImage posts to external image route and returns normalized
   }
 });
 
-test('saved CLI image selections route to the two native image endpoints', async () => {
+test('saved CLI image selections route to their native image endpoints', async () => {
   const providers = canvasImageProviders([]);
   const oldFetch = globalThis.fetch;
   try {
-    for (const runtime of ['codex', 'doubao']) {
+    for (const runtime of ['codex', 'doubao', 'antigravity']) {
       const providerId = `${runtime}-image-cli`;
       const provider = providers.find((item) => item.id === providerId);
       assert.ok(provider);

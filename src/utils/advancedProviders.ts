@@ -217,12 +217,26 @@ export interface AdvancedProviderSelection {
   available: boolean;
 }
 
-const IMAGE_PROTOCOLS = new Set(['openai-compatible', 'modelscope', 'volcengine', 'comfyui', 'jimeng-cli', 'xixiapi', 'aistarslab', 'codex-cli', 'doubao-cli']);
+const IMAGE_PROTOCOLS = new Set(['openai-compatible', 'modelscope', 'volcengine', 'comfyui', 'jimeng-cli', 'xixiapi', 'aistarslab', 'codex-cli', 'doubao-cli', 'antigravity-cli']);
 const VIDEO_PROTOCOLS = new Set(['openai-compatible', 'volcengine', 'ctyun', 'ecloud', 'jimeng-cli', 'xixiapi', 'aistarslab']);
 const LLM_PROTOCOLS = new Set(['openai-compatible', 'modelscope', 'volcengine']);
 
 export const CODEX_IMAGE_PROVIDER_ID = 'codex-image-cli';
 export const DOUBAO_IMAGE_PROVIDER_ID = 'doubao-image-cli';
+export const ANTIGRAVITY_IMAGE_PROVIDER_ID = 'antigravity-image-cli';
+export const ANTIGRAVITY_IMAGE_SOURCE = {
+  providerId: ANTIGRAVITY_IMAGE_PROVIDER_ID,
+  imageV4ProviderId: ANTIGRAVITY_IMAGE_PROVIDER_ID,
+  providerSource: 'antigravity-cli',
+  providerModel: 'Nano Banana 2',
+} as const;
+export const ANTIGRAVITY_IMAGE_REFERENCE_LIMIT = 10;
+
+export function antigravityImageReferenceLimitError(count: number): string | null {
+  return count > ANTIGRAVITY_IMAGE_REFERENCE_LIMIT
+    ? `Antigravity CLI 在画布内每次最多传入 ${ANTIGRAVITY_IMAGE_REFERENCE_LIMIT} 张参考图，当前有 ${count} 张。`
+    : null;
+}
 export const DOUBAO_SEEDREAM_55_SKILL = 'seedream-55';
 export const DOUBAO_SEEDREAM_55_IMAGE_SOURCE = {
   providerId: DOUBAO_IMAGE_PROVIDER_ID,
@@ -252,10 +266,17 @@ const DOUBAO_IMAGE_PROVIDER: AdvancedProviderConfig = {
   enabled: true,
   imageModels: ['豆包内置生图', DOUBAO_SEEDREAM_55_SKILL],
 };
+const ANTIGRAVITY_IMAGE_PROVIDER: AdvancedProviderConfig = {
+  id: ANTIGRAVITY_IMAGE_PROVIDER_ID,
+  label: 'Antigravity CLI',
+  protocol: 'antigravity-cli',
+  enabled: true,
+  imageModels: [ANTIGRAVITY_IMAGE_SOURCE.providerModel],
+};
 
 export function canvasImageProviders(providers: AdvancedProviderConfig[] | undefined): AdvancedProviderConfig[] {
   const available = advancedProvidersForNode(providers, 'image')
-    .filter((provider) => provider.id !== CODEX_IMAGE_PROVIDER_ID && provider.id !== DOUBAO_IMAGE_PROVIDER_ID);
+    .filter((provider) => ![CODEX_IMAGE_PROVIDER_ID, DOUBAO_IMAGE_PROVIDER_ID, ANTIGRAVITY_IMAGE_PROVIDER_ID].includes(provider.id));
   return [...available.map((provider) => provider.id === 'volcengine' && provider.protocol === 'volcengine'
     ? {
       ...provider,
@@ -263,7 +284,7 @@ export function canvasImageProviders(providers: AdvancedProviderConfig[] | undef
       imageModels: uniqueCompact([...(provider.imageModels || []), SEEDREAM_55_MODEL, SEEDREAM_40_MODEL]),
       defaults: { imageModel: SEEDREAM_55_MODEL, ...provider.defaults },
     }
-    : provider), CODEX_IMAGE_PROVIDER, DOUBAO_IMAGE_PROVIDER];
+    : provider), CODEX_IMAGE_PROVIDER, DOUBAO_IMAGE_PROVIDER, ANTIGRAVITY_IMAGE_PROVIDER];
 }
 
 export function imageProviderModelLabel(model: string): string {

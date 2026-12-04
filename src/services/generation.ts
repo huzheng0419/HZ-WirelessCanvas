@@ -3,7 +3,7 @@
  * 所有请求走 /api/proxy/* (后端会注入对应 Key 并转存结果)
  */
 import type { AdvancedProviderConfig } from '../types/canvas';
-import { CODEX_IMAGE_PROVIDER_ID, DOUBAO_IMAGE_PROVIDER_ID } from '../utils/advancedProviders.ts';
+import { ANTIGRAVITY_IMAGE_PROVIDER_ID, CODEX_IMAGE_PROVIDER_ID, DOUBAO_IMAGE_PROVIDER_ID, antigravityImageReferenceLimitError } from '../utils/advancedProviders.ts';
 
 const MAX_CODEX_IMAGE_REFERENCES = 5;
 
@@ -110,10 +110,15 @@ export interface GenerateExternalImageResult {
 }
 
 export async function generateExternalImage(req: GenerateExternalImageRequest, canvasId?: string | null): Promise<GenerateExternalImageResult> {
-  const cli = req.providerId === CODEX_IMAGE_PROVIDER_ID ? 'codex' : req.providerId === DOUBAO_IMAGE_PROVIDER_ID ? 'doubao' : '';
-  const referenceError = cli === 'codex' ? codexImageReferenceLimitError(req.images?.length ?? 0) : null;
+  const cli = req.providerId === CODEX_IMAGE_PROVIDER_ID ? 'codex'
+    : req.providerId === DOUBAO_IMAGE_PROVIDER_ID ? 'doubao'
+      : req.providerId === ANTIGRAVITY_IMAGE_PROVIDER_ID ? 'antigravity' : '';
+  const referenceCount = req.images?.length ?? 0;
+  const referenceError = cli === 'codex' ? codexImageReferenceLimitError(referenceCount)
+    : cli === 'antigravity' ? antigravityImageReferenceLimitError(referenceCount) : null;
   if (referenceError) throw new Error(referenceError);
-  const label = cli ? `${cli === 'codex' ? 'Codex' : '豆包'} CLI 生图接口` : '生图接口';
+  const cliLabels = { codex: 'Codex', doubao: '豆包', antigravity: 'Antigravity' };
+  const label = cli ? `${cliLabels[cli]} CLI 生图接口` : '生图接口';
   const missingRouteMessage = cli ? `当前画布后端缺少${label}。请重启画布服务，再重新生成。` : undefined;
   const endpoint = cli ? `/api/mcp/agent/cli/${cli}/image` : '/api/proxy/external/image';
   const r = await fetch(endpoint, {

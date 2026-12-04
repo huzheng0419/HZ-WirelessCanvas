@@ -55,6 +55,7 @@ import { mergeImageReferences } from '../../utils/mergeImageReferences';
 import { computeNodeSizeFromNatural, computeNodeSizeFromRatio } from '../../config/nodeSize';
 import {
   advancedProviderModelOptions,
+  antigravityImageReferenceLimitError,
   canvasImageProviders,
   externalImageSizeFor,
   imageProviderModelLabel,
@@ -451,7 +452,8 @@ const ImageV4Node = ({ id, data, selected, dragging }: NodeProps) => {
   const externalModel = String(d.providerModel || externalModels[0] || '');
   const isCodexImage = selectedProvider?.protocol === 'codex-cli';
   const isDoubaoImageCli = selectedProvider?.protocol === 'doubao-cli';
-  const isCliImage = isCodexImage || isDoubaoImageCli;
+  const isAntigravityImageCli = selectedProvider?.protocol === 'antigravity-cli';
+  const isCliImage = isCodexImage || isDoubaoImageCli || isAntigravityImageCli;
   const isSeedream55 = selectedProvider?.protocol === 'volcengine' && externalModel === SEEDREAM_55_MODEL;
   const singleImageProvider = isCliImage || isSeedream55;
   const effectiveSizeLevel = isSeedream55 && sizeLevel === '4K' ? '2K' : sizeLevel;
@@ -492,6 +494,9 @@ const ImageV4Node = ({ id, data, selected, dragging }: NodeProps) => {
   const maxReferences = MAX_REFERENCE_IMAGES;
   const mentionMaterials = orderedImages;
   const codexReferenceWarning = isCodexImage ? codexImageReferenceLimitError(orderedImages.filter(({ url }) => Boolean(url)).length) : null;
+  const referenceWarning = isAntigravityImageCli
+    ? antigravityImageReferenceLimitError(orderedImages.filter(({ url }) => Boolean(url)).length)
+    : codexReferenceWarning;
   const resultUrls = imageUrls.length ? imageUrls : imageUrl ? [imageUrl] : [];
   const isGenerating = status === 'generating';
   const hasUpstreamImage = upstreamImages.length > 0;
@@ -2172,8 +2177,8 @@ const ImageV4Node = ({ id, data, selected, dragging }: NodeProps) => {
           onPointerDown={(event) => event.stopPropagation()}
           onWheel={(event) => event.stopPropagation()}
         >
-          {codexReferenceWarning && (
-            <p className="mb-2 text-xs text-amber-500" role="status">{codexReferenceWarning}</p>
+          {referenceWarning && (
+            <p className="mb-2 text-xs text-amber-500" role="status">{referenceWarning}</p>
           )}
           <div className="mb-4 flex min-w-0 flex-wrap items-start gap-3 overflow-visible pb-1" data-image-reference-strip>
             {orderedImages.slice(0, maxReferences).map((material, index) => {
@@ -2292,7 +2297,8 @@ const ImageV4Node = ({ id, data, selected, dragging }: NodeProps) => {
                 onChange={(event) => switchProvider(event.target.value)}
                 className="h-8 w-[118px] rounded-full border border-[#333] bg-[#141414] px-2 text-xs font-semibold text-[#f3f3f3] outline-none"
                 aria-label="高级来源"
-                title={isDoubaoImageCli ? '豆包 CLI 支持文生图和参考图编辑，单次最多 10 张参考图。' : '高级来源'}
+                title={isAntigravityImageCli ? 'Antigravity CLI 通过 Nano Banana 2 单次生成一张图，支持本机画布参考图。'
+                  : isDoubaoImageCli ? '豆包 CLI 支持文生图和参考图编辑，单次最多 10 张参考图。' : '高级来源'}
               >
                 <option value="builtin">通用 API</option>
                 {imageProviders.map((provider) => (

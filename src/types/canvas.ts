@@ -120,7 +120,8 @@ export type AdvancedProviderProtocol =
   | 'comfyui'
   | 'jimeng-cli'
   | 'codex-cli'
-  | 'doubao-cli';
+  | 'doubao-cli'
+  | 'antigravity-cli';
 
 export interface AdvancedProviderConfig {
   id: string;

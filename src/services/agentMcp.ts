@@ -1,5 +1,5 @@
 import type { AgentContentPart, AgentMediaKind } from './agentAttachments';
-import { DOUBAO_IMAGE_PROVIDER_ID, DOUBAO_SEEDREAM_55_IMAGE_SOURCE, SEEDREAM_55_IMAGE_SOURCE } from '../utils/advancedProviders.ts';
+import { ANTIGRAVITY_IMAGE_SOURCE, DOUBAO_IMAGE_PROVIDER_ID, DOUBAO_SEEDREAM_55_IMAGE_SOURCE, SEEDREAM_55_IMAGE_SOURCE } from '../utils/advancedProviders.ts';
 import { parseNodeSerialInput } from '../utils/nodeSerialIds.ts';
 
 export type AgentToolCall = { name: string; arguments: Record<string, unknown> };
@@ -136,19 +136,31 @@ export function routeAgentSeedreamImage(
   source: 'doubao-cli' | 'volcengine' = 'doubao-cli',
   explicitlyRequested = false,
 ): AgentToolCall {
-  const canRoute = (id: unknown) => explicitlyRequested || !id || id === 'volcengine' || id === DOUBAO_IMAGE_PROVIDER_ID || id === 'doubao-cli';
   const nodeSource = source === 'volcengine' ? SEEDREAM_55_IMAGE_SOURCE : DOUBAO_SEEDREAM_55_IMAGE_SOURCE;
-  const seedream = { providerId: nodeSource.providerId, model: nodeSource.providerModel };
+  return routeAgentImageSource(call, nodeSource, explicitlyRequested);
+}
+
+export function routeAgentAntigravityImage(call: AgentToolCall): AgentToolCall {
+  return routeAgentImageSource(call, ANTIGRAVITY_IMAGE_SOURCE, true);
+}
+
+function routeAgentImageSource(
+  call: AgentToolCall,
+  nodeSource: typeof ANTIGRAVITY_IMAGE_SOURCE | typeof DOUBAO_SEEDREAM_55_IMAGE_SOURCE | typeof SEEDREAM_55_IMAGE_SOURCE,
+  explicitlyRequested: boolean,
+): AgentToolCall {
+  const canRoute = (id: unknown) => explicitlyRequested || !id || id === 'volcengine' || id === DOUBAO_IMAGE_PROVIDER_ID || id === 'doubao-cli';
+  const selection = { providerId: nodeSource.providerId, model: nodeSource.providerModel };
   if (call.name === 'canvas_prepare_image') {
     if (call.arguments.targetNodeId && !explicitlyRequested) return call;
     if (!canRoute(call.arguments.providerId)) return call;
-    return { ...call, arguments: { ...call.arguments, ...seedream, autoRun: false } };
+    return { ...call, arguments: { ...call.arguments, ...selection, autoRun: false } };
   }
   if (call.name !== 'canvas_execute_commands' || !Array.isArray(call.arguments.commands)) return call;
 
   const commands = call.arguments.commands.map((command) => {
     if (command?.action === 'prepare_image' && canRoute(command.providerId)) {
-      return { ...command, ...seedream, autoRun: false };
+      return { ...command, ...selection, autoRun: false };
     }
     if (command?.action !== 'add_node' || !['image-v4', 'image', 'jimeng-image'].includes(command.type)) return command;
     const data = command.data || {};
