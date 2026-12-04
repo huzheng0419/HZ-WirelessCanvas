@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const require = createRequire(import.meta.url);
@@ -37,10 +40,95 @@ test('embedded agent MCP bridge uses live editor data and enforces approval', as
 
   await t.test('tool discovery returns only current-canvas tools', async () => {
     const payload = await (await fetch(`${base}/agent/tools`)).json();
-    assert.equal(payload.tools.length, 18);
     assert.ok(payload.tools.some((tool: { name: string }) => tool.name === 'canvas_bind_materials'));
     assert.ok(payload.tools.some((tool: any) => tool.name === 'canvas_tidy_layout'));
     assert.ok(!payload.tools.some((tool: any) => tool.name === 'canvas_delete'));
+    assert.ok(payload.tools.some((tool: any) => tool.name === 'canvas_local_character_assets'));
+    const remote = await (await fetch(`${base}/agent/tools`, { headers: { 'X-Forwarded-For': '192.0.2.1' } })).json();
+    assert.ok(!remote.tools.some((tool: any) => tool.name === 'canvas_local_character_assets'));
+  });
+
+  await t.test('previews only local image names and imports just the approved selection', async (t) => {
+    const tempRoot = await realpath(tmpdir());
+    const fixture = await mkdtemp(path.join(tempRoot, 'canvas-local-assets-'));
+    const inputDir = path.join(fixture, 'input');
+    const directory = path.join(fixture, '人物资产');
+    const previousInput = config.INPUT_DIR;
+    config.INPUT_DIR = inputDir;
+    t.after(async () => {
+      config.INPUT_DIR = previousInput;
+      assert.equal(path.dirname(await realpath(fixture)), tempRoot);
+      await rm(fixture, { recursive: true, force: true });
+    });
+    const portrait = '天禧正面.png';
+    const costume = '天禧服装.jpg';
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aY9kAAAAASUVORK5CYII=', 'base64');
+    await mkdir(directory);
+    await mkdir(inputDir);
+    await mkdir(path.join(directory, '子目录'));
+    await Promise.all([
+      writeFile(path.join(directory, portrait), image),
+      writeFile(path.join(directory, costume), image),
+      writeFile(path.join(directory, '苏曼.png'), image),
+      writeFile(path.join(directory, '天禧剧本.txt'), 'text-only'),
+      writeFile(path.join(directory, '子目录', '天禧隐藏.png'), image),
+    ]);
+    const canvasId = 'character-assets';
+    const name = 'canvas_local_character_assets';
+    const previewArgs = { action: 'preview', directory, characterNames: ['天禧'] };
+    const request = { name, canvasId, arguments: previewArgs };
+    const remoteCall = await fetch(`${base}/agent/call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'http://192.0.2.1:18766' },
+      body: JSON.stringify({ ...request, approved: true }),
+    });
+    assert.equal(remoteCall.status, 403);
+    const beforePreview = await post('/agent/call', request);
+    assert.equal(beforePreview.status, 409);
+    assert.deepEqual((await beforePreview.json()).localAssetConfirmation, { directory });
+    const preview = async () => {
+      const response = await post('/agent/call', { ...request, approved: true });
+      assert.equal(response.status, 200);
+      return (await response.json()).result.data;
+    };
+    const listed = await preview();
+    assert.deepEqual(new Set(listed.fileNames), new Set([portrait, costume]));
+    assert.equal(listed.truncated, false);
+    assert.ok(!JSON.stringify(listed).includes(image.toString('base64')));
+    const importArgs = { action: 'import', previewId: listed.previewId, fileNames: [portrait] };
+    const stageImport = (args: typeof importArgs, approved = false, target = canvasId) => post('/agent/call', {
+      name, canvasId: target, arguments: args, approved,
+    });
+    assert.equal((await stageImport(importArgs, true, 'different-canvas')).status, 400);
+    assert.equal((await stageImport({ ...importArgs, fileNames: ['../outside.png'] }, true)).status, 400);
+    const beforeImport = await stageImport(importArgs);
+    assert.equal(beforeImport.status, 409);
+    assert.deepEqual((await beforeImport.json()).localAssetConfirmation, { directory, fileNames: [portrait] });
+
+    const stale = await preview();
+    await writeFile(path.join(directory, costume), 'changed after preview');
+    const staleResult = await stageImport({ ...importArgs, previewId: stale.previewId, fileNames: [costume] }, true);
+    assert.equal(staleResult.status, 400);
+    assert.match((await staleResult.json()).error, /重新预览/);
+
+    const pending = stageImport(importArgs, true);
+    const read = await nextCommand(canvasId);
+    assert.equal(read.commands[0].action, 'read_canvas');
+    await post(`/commands/${read.id}/result`, { ok: true, result: [{ ok: true, data: { nodes: [], edges: [] } }] });
+    const write = await nextCommand(canvasId);
+    assert.equal(write.commands.length, 1);
+    assert.equal(write.commands[0].action, 'import_media');
+    const [item] = write.commands[0].items;
+    assert.equal(write.commands[0].items.length, 1);
+    assert.equal(item.name, portrait);
+    assert.deepEqual(await readFile(path.join(inputDir, path.basename(item.url))), image);
+    await post(`/commands/${write.id}/result`, { ok: true, result: [{
+      ok: true, action: 'import_media', data: { nodeIds: ['portrait-upload'], canvasSave: { status: 'saved', canvasId, revision: 1 } },
+    }] });
+    const imported = await pending;
+    assert.equal(imported.status, 200);
+    assert.deepEqual((await imported.json()).result.data.result[0].data.nodeIds, ['portrait-upload']);
+    assert.equal((await stageImport(importArgs, true)).status, 400);
   });
 
   await t.test('reads unsaved nodes via the editor and redacts credential fields', async () => {

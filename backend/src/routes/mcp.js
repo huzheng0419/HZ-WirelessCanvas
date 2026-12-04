@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const config = require('../config');
 const { getAgentCliStatus, requestAgentCli, connectCodexCli, loginCodexCli, loginDoubaoCli, loginWorkbuddyCli, requestCodexImage, requestDoubaoImage } = require('../utils/agentCli');
+const { localAssetTool, runLocalAssetTool } = require('../utils/agentLocalAssets');
 
 const router = express.Router();
 const TOOL_NAMES = [
@@ -80,15 +81,18 @@ function queueCommands(canvasId, commands) {
   return record;
 }
 
-router.get('/agent/tools', (_req, res) => {
+router.get('/agent/tools', (req, res) => {
   try {
-    res.json({ success: true, tools: require(resolveMcpServerPath()).agentTools });
+    const { agentTools } = require(resolveMcpServerPath());
+    const tools = isLocalAgentRequest(req) ? [...agentTools, localAssetTool] : agentTools;
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, tools });
   } catch (error) {
     res.status(503).json({ success: false, error: error.message });
   }
 });
 
-function localAgentCliOnly(req, res, next) {
+function isLocalAgentRequest(req) {
   const loopback = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '::ffff:127.0.0.1']);
   const localUrl = (value) => {
     if (!value) return true;
@@ -98,8 +102,12 @@ function localAgentCliOnly(req, res, next) {
     } catch { return false; }
   };
   const forwarded = req.get('x-forwarded-for')?.split(',').map((address) => address.trim()) || [];
-  if (!loopback.has(req.socket.remoteAddress) || forwarded.some((address) => !loopback.has(address))
-    || !localUrl(req.get('origin')) || !localUrl(req.get('referer'))) {
+  return loopback.has(req.socket.remoteAddress) && forwarded.every((address) => loopback.has(address))
+    && localUrl(req.get('origin')) && localUrl(req.get('referer'));
+}
+
+function localAgentCliOnly(req, res, next) {
+  if (!isLocalAgentRequest(req)) {
     return res.status(403).json({ success: false, error: 'Agent CLI 仅可从本机画布调用' });
   }
   res.set('Cache-Control', 'no-store');
@@ -287,8 +295,11 @@ router.post('/agent/call', async (req, res) => {
   res.on('close', onClose);
   try {
     const { name, arguments: rawArgs, canvasId, approved } = req.body || {};
+    const localAssetCall = name === localAssetTool.name;
+    if (localAssetCall && !isLocalAgentRequest(req)) {
+      return res.status(403).json({ success: false, error: '读取人物素材目录仅可从本机画布调用。' });
+    }
     const mcp = require(resolveMcpServerPath());
-    const args = mcp.prepareAgentToolCall(name, rawArgs, canvasId, approved);
     const transport = async (apiPath, options = {}, timeoutMs = 30000, canvasRead) => {
       controller.signal.throwIfAborted();
       if (apiPath === `/canvas/${encodeURIComponent(canvasId)}` && !options.method) {
@@ -335,7 +346,20 @@ router.post('/agent/call', async (req, res) => {
       if (!response.ok || result.success === false) throw new Error(result.error || `HTTP ${response.status}`);
       return result;
     };
-    const toolResult = await mcp.callToolWithTransport(name, args, transport);
+    const toolResult = localAssetCall
+      ? await runLocalAssetTool({
+          args: rawArgs, canvasId, approved, signal: controller.signal,
+          importItems: async (items) => {
+            await transport(`/canvas/${encodeURIComponent(canvasId)}`, {}, 15000, { materialsOnly: true });
+            const uploaded = await transport('/mcp/import-media', {
+              method: 'POST', body: JSON.stringify({ items }),
+            }, 120000);
+            return mcp.callToolWithTransport('canvas_execute_commands', {
+              canvasId, commands: [{ action: 'import_media', items: uploaded.data.items }],
+            }, transport);
+          },
+        })
+      : await mcp.callToolWithTransport(name, mcp.prepareAgentToolCall(name, rawArgs, canvasId, approved), transport);
     sendResult(pendingContinuation(toolResult) || toolResult);
   } catch (error) {
     if (!controller.signal.aborted && !res.headersSent) {
@@ -347,6 +371,7 @@ router.post('/agent/call', async (req, res) => {
       }
       res.status(error.code === 'CONFIRMATION_REQUIRED' ? 409 : 400).json({
         success: false, code: error.code, error: error.message,
+        ...(error.localAssetConfirmation && { localAssetConfirmation: error.localAssetConfirmation }),
       });
     }
   } finally {

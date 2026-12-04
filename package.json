@@ -1,7 +1,7 @@
 {
   "name": "hz-wireless-canvas",
   "private": false,
-  "version": "2.1.56",
+  "version": "2.1.57",
   "type": "module",
   "main": "electron/main.cjs",
   "description": "HZ Wireless Canvas - AI node canvas workflow desktop app",

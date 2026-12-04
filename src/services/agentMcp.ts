@@ -548,7 +548,8 @@ export async function runAgentToolLoop(options: {
       const incompleteResult = data?.continuationIncomplete === true
         || (isJsonObject(result) && result.continuationIncomplete === true);
       const isStatusLookup = call.name === 'canvas_command_status';
-      if ((isStatusLookup || queuedCanvasToolNames.has(call.name)) && typeof data?.id === 'string' && data.id
+      const isLocalAssetImport = call.name === 'canvas_local_character_assets' && call.arguments.action === 'import';
+      if ((isStatusLookup || isLocalAssetImport || queuedCanvasToolNames.has(call.name)) && typeof data?.id === 'string' && data.id
         && (data.timedOut === true || incompleteResult
           || (typeof data.status === 'string' && pendingCanvasStatuses.has(data.status)))) {
         const original = data;

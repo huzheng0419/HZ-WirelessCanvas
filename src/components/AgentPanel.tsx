@@ -211,6 +211,7 @@ ${skillContext ? `${skillContext}
 15. 用户说“用这个/上面/刚才的提示词创建视频节点”时，从最近的助手产物承接提示词。有素材使用严格引用工具；纯文生视频用 add_node 写入 data.prompt。准备一律使用 autoRun=false，读回核对连线、素材计划和每次 @ 的绑定，并汇报节点、素材数、引用数、审计与待提交状态。只有用户已明确要求提交指定节点或批次、当前提示词和参数版本及次数均在授权内，才另行调用 run_node 并等待应用确认。生成、执行、继续、通过、确认分镜、修改提示词、替换素材或调整参数都只完成相应准备工作。超时或失败先核对原节点和 taskId，重试或切换线路后再次提交需要明确授权。
 16. 用户说“整理/排版/对齐画布、把节点摆整齐”时，直接调用 tidy_layout（或 MCP 工具 canvas_tidy_layout）：按连线依赖从左到右排列，上游节点永远排在下游节点左侧；无连线的独立节点按“素材在左、生成居中、输出在右”兜底归类，组框内的成员也按依赖重排，组框随成员重新包围。不要逐个 update_node_position 手工猜坐标；整理只移动位置，不删除也不生成。scope 默认 auto（有选中整理选中，否则整张画布），可用 gap（纵向间距，默认 40）、columnGap（栏间距，默认 140）、maxRows（无连线节点的换列数，默认 10）微调。循环回连无法全部朝右，会保留连线并提示，其余依赖仍按从左到右排列。
 
+${tools.some((tool) => tool.name === 'canvas_local_character_assets') ? '17. 用户要求从本机目录挑选人物图时，使用 canvas_local_character_assets。优先从选中或明确指定的分镜提取本段出场人名，也可使用用户直接给出的人名。只扫描用户给出的目录。先调用 preview，只按文件名匹配，禁止把文件名当作图像识别结果；找不到或无法区分同一角色的多个版本时，说明情况并请用户选择。用原样返回的 fileNames 和 previewId 调用 import，确认框会显示将导入的图片。用户只要求预览时，列出候选后停下。确认被取消时停止。导入只建立素材节点，按画布回执报告结果。\n\n' : ''}
 当前画布快照${snapshot.targetNodeIds?.length ? '（按本轮目标节点聚焦）' : ''}:
 ${JSON.stringify(modelSnapshot)}`;
 }
@@ -550,7 +551,11 @@ function AgentConversation({
   const [activity, setActivity] = useState('');
   const [liveReasoning, setLiveReasoning] = useState('');
   const [toolCount, setToolCount] = useState<number | null>(null);
-  const [confirmation, setConfirmation] = useState<{ call: AgentToolCall; reason: string } | null>(null);
+  const [confirmation, setConfirmation] = useState<{
+    call: AgentToolCall;
+    reason: string;
+    localAssets?: { directory: string; fileNames?: string[] };
+  } | null>(null);
   const confirmationRef = useRef<((approved: boolean) => void) | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const snapshotRef = useRef(snapshot);
@@ -1146,7 +1151,7 @@ function AgentConversation({
                 };
                 confirmationRef.current = finish;
                 controller.signal.addEventListener('abort', abort, { once: true });
-                setConfirmation({ call, reason: payload.error });
+                setConfirmation({ call, reason: payload.error, localAssets: payload.localAssetConfirmation });
                 if (controller.signal.aborted) finish(false);
               });
               if (!approved) return { ok: false, cancelled: true, message: '用户未确认，未执行操作' };
@@ -1719,11 +1724,29 @@ function AgentConversation({
         {confirmation && (
           <div role="alertdialog" aria-label="确认画布操作" className="mb-3 rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-sm">
             <div className="font-semibold">需要确认：{confirmation.reason}</div>
-            <div className="mt-1 text-xs">{confirmation.call.name}</div>
-            <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(confirmation.call.arguments, null, 2)}</pre>
+            {confirmation.localAssets ? (
+              <div className="mt-2 space-y-2 text-xs">
+                <p className="break-all">{confirmation.localAssets.directory}</p>
+                {confirmation.localAssets.fileNames && (
+                  <>
+                    <p>选中 {confirmation.localAssets.fileNames.length} 张图片</p>
+                    <ul className="max-h-36 list-disc space-y-1 overflow-y-auto pl-5">
+                      {confirmation.localAssets.fileNames.map((name) => <li key={name} className="break-all">{name}</li>)}
+                    </ul>
+                  </>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="mt-1 text-xs">{confirmation.call.name}</div>
+                <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(confirmation.call.arguments, null, 2)}</pre>
+              </>
+            )}
             <div className="mt-3 flex justify-end gap-2">
               <button className="rounded-lg border border-white/20 px-3 py-1.5" onClick={() => resolveConfirmation(false)}>取消</button>
-              <button className="rounded-lg bg-amber-300 px-3 py-1.5 text-zinc-950" onClick={() => resolveConfirmation(true)}>确认执行</button>
+              <button className="rounded-lg bg-amber-300 px-3 py-1.5 text-zinc-950" onClick={() => resolveConfirmation(true)}>
+                {confirmation.localAssets ? confirmation.localAssets.fileNames ? '确认导入' : '允许读取文件名' : '确认执行'}
+              </button>
             </div>
           </div>
         )}
