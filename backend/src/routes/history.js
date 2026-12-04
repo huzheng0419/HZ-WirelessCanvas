@@ -68,6 +68,8 @@ async function walkFiles(root, limit = 2000) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (entry.name.startsWith('.')) continue;
+        // The Windows migration tool retains separate address roots here. Each registered root is listed on its own.
+        if (dir === root && entry.name === '__hz_canvas_output_archive') continue;
         await walk(full);
       } else if (entry.isFile()) {
         out.push(full);
