@@ -45,11 +45,17 @@ test('standardized upload cards render every uploaded audio item', () => {
 
 test('LibTV video cards preserve lazy controlled playback', () => {
   const seedance = read('../src/components/nodes/SeedanceNode.tsx');
+  const preview = read('../src/components/nodes/MaterialPreviewSection.tsx');
+  const thumbnail = read('../src/components/nodes/MaterialThumbnail.tsx');
   const loopingVideo = read('../src/components/LoopingVideo.tsx');
 
-  assert.match(seedance, /<LoopingVideo/);
+  assert.match(seedance, /<MaterialPreviewSection[\s\S]*localVideoPlayable/);
+  assert.match(preview, /videoPlayable=\{localVideoPlayable && m\.origin === 'local' && m\.kind === 'video'\}/);
+  const localPlayer = thumbnail.match(/videoPlayable \? (<LoopingVideo[^>]+>)/)?.[1] ?? '';
+  assert.match(localPlayer, /src=\{material\.url\}/);
+  assert.doesNotMatch(localPlayer, /controls|lazy=\{false\}|autoPlay/);
   // 生成结果卡已改为「纯状态提示」，不再内嵌可播放控件（播放/截图统一归口「输出素材」节点）
-  assert.doesNotMatch(seedance, /<LoopingVideo[\s\S]*controls/);
+  assert.doesNotMatch(seedance, /<LoopingVideo/);
   assert.match(seedance, /请在「输出素材节点」查看 \/ 播放 \/ 截图/);
   assert.match(loopingVideo, /isPlaybackActive = !lazy \|\| \(isNearViewport && \(activated \|\| Boolean\(merged\.autoPlay\)\)\)/);
   assert.doesNotMatch(loopingVideo, /hasNativeControls/);
