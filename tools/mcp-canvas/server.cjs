@@ -265,7 +265,7 @@ const tools = [
   },
   {
     name: 'canvas_bind_materials',
-    description: '把指定素材连接至已有图像或视频节点，并原子更新提示词中的素材引用。按当前画布编号或节点 ID 定位，保留原有入线，只准备素材。可直接引用聊天素材键 chat-image1 等。',
+    description: '把指定素材连接至已有图像或视频节点，并原子更新提示词中的素材引用。按节点编号或 ID 定位。按文件名或 URL 选取上传节点内的图片时，本次在该组选择的图片用于生成，其余同组图片排除。只准备素材。可引用聊天素材键 chat-image1 等。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -278,10 +278,11 @@ const tools = [
             referenceKey: { type: 'string', description: '供提示词引用的稳定键，例如 character 或 chat-image1。' },
             sourceNodeId: { type: 'string', description: '来源节点 ID 或编号。' },
             kind: { type: 'string', enum: ['image', 'video', 'audio'] },
-            url: { type: 'string', description: '用于精确选中该节点中的某一项素材。' },
+            url: { type: 'string', description: '用于精确选中该节点中的某一项素材。文件名相同时用准确 URL 区分。' },
+            name: { type: 'string', description: '无 URL 时，使用 canvas_get 返回的完整文件名（含扩展名）选中某一项。' },
           }, required: ['referenceKey'] },
         },
-        promptTemplate: { type: 'string', description: '可选的新提示词。每处素材引用使用 {{ref:引用键}}。省略则保留现有提示词。' },
+        promptTemplate: { type: 'string', description: '可选的新提示词。每处素材引用使用 {{ref:引用键}}。旧提示词引用了将排除的图片时，需提供更新后的提示词。' },
       },
       required: ['targetNodeId'],
     },
@@ -1496,6 +1497,15 @@ async function bindCanvasMaterials(args) {
   const media = canvasMediaMaterials(canvas);
   const keys = new Set();
   const unresolved = new Map();
+  const normalizeFileName = (value) => String(value ?? '').trim().normalize('NFKC').toLowerCase();
+  const selectNamedMaterial = (candidates, name, key) => {
+    const wanted = normalizeFileName(name);
+    const matches = candidates.filter((item) => normalizeFileName(item.name) === wanted);
+    if (!matches.length) throw new Error(`找不到文件「${name}」，请核对素材节点和完整文件名`);
+    if (matches.length > 1) throw new Error(`文件「${name}」有多个候选，请为引用 ${key} 指定准确 URL`);
+    const [item] = matches;
+    return { nodeId: item.sourceNodeId, kind: item.kind, url: item.url, referenceKey: key };
+  };
   const refs = requested.map((reference) => {
     const key = typeof reference?.referenceKey === 'string' ? reference.referenceKey.trim() : '';
     if (!key || /[{}\s]/.test(key) || keys.has(key)) throw new Error('引用键必须唯一且不能包含空格或大括号');
@@ -1503,13 +1513,20 @@ async function bindCanvasMaterials(args) {
     const { sourceNodeId, kind, url, name } = reference;
     if (kind && (!MEDIA_KIND_ORDER.includes(kind) || (image && kind !== 'image'))) throw new Error(`目标节点不支持 ${kind} 素材`);
     if (url !== undefined && (typeof url !== 'string' || !url.trim())) throw new Error(`引用 ${key} 的素材地址无效`);
+    if (name !== undefined && typeof name !== 'string') throw new Error(`引用 ${key} 的文件名无效`);
+    const compatible = (item) => (!kind || item.kind === kind) && (!image || item.kind === 'image');
     if (sourceNodeId) {
       const node = resolveBindingNode(nodes, sourceNodeId);
       if (node.id === target.id) throw new Error('不能把目标节点连接到自身');
-      if (!media.some((item) => item.sourceNodeId === node.id && (!kind || item.kind === kind))) {
+      const candidates = media.filter((item) => item.sourceNodeId === node.id && compatible(item));
+      if (name !== undefined && url === undefined) return selectNamedMaterial(candidates, name, key);
+      if (!candidates.length) {
         throw new Error(`素材 ${key} 与节点 ${sourceNodeId} 的输出不匹配`);
       }
       return { nodeId: node.id, kind, url, referenceKey: key };
+    }
+    if (name !== undefined && url === undefined) {
+      return selectNamedMaterial(media.filter((item) => item.sourceNodeId !== target.id && compatible(item)), name, key);
     }
     if (!kind || !url) throw new Error(`引用 ${key} 缺少素材节点或素材地址`);
     const matches = media.filter((item) => item.kind === kind && item.url === url && item.sourceNodeId !== target.id);
@@ -1532,7 +1549,7 @@ async function bindCanvasMaterials(args) {
   }], 300000);
   const result = commandResultArray(response)[0];
   if (!result?.ok) throw new Error(result?.message || '素材绑定未确认，请查询原命令。');
-  const { canvasSave, prompt, promptMentions, materialOrder, assetReferencePlan, sourceNodeIds } = result.data || {};
+  const { canvasSave, prompt, promptMentions, materialOrder, assetReferencePlan, excludedMaterialIds, sourceNodeIds } = result.data || {};
   if (canvasSave?.status !== 'saved' || canvasSave.canvasId !== canvasId || !Number.isSafeInteger(canvasSave.revision)) {
     throw new Error('素材绑定保存未确认，请检查目标节点后再重试');
   }
@@ -1545,6 +1562,7 @@ async function bindCanvasMaterials(args) {
     || promptMentions.some((mention, index) => mentionFields.some((field) => mention[field] !== savedData.promptMentions[index]?.[field]))
     || JSON.stringify(savedData.materialOrder) !== JSON.stringify(materialOrder)
     || JSON.stringify(savedData.assetReferencePlan) !== JSON.stringify(assetReferencePlan)
+    || !Array.isArray(excludedMaterialIds) || JSON.stringify(savedData.excludedMaterialIds) !== JSON.stringify(excludedMaterialIds)
     || !sourceNodeIds.every((id) => linked.has(id))) {
     throw new Error('保存后读回的素材连线或引用发生变化，请核对目标节点');
   }
@@ -1579,6 +1597,8 @@ function upstreamImageMaterials(canvas, nodeId) {
   const edges = Array.isArray(canvas.edges) ? canvas.edges : [];
   const sourceIds = edges.filter((edge) => edge.target === nodeId).map((edge) => edge.source);
   const orderedSources = Array.from(new Set(sourceIds));
+  const targetData = byId.get(nodeId)?.data;
+  const excludedIds = new Set(Array.isArray(targetData?.excludedMaterialIds) ? targetData.excludedMaterialIds : []);
   const materials = [];
   const seen = new Set();
   for (const sourceId of orderedSources) {
@@ -1592,13 +1612,12 @@ function upstreamImageMaterials(canvas, nodeId) {
       data[field].forEach((url, index) => values.push({ url, field, index }));
     }
     values.forEach(({ url, field, index }) => {
-      if (typeof url !== 'string' || !url.trim() || seen.has(url)) return;
+      if (typeof url !== 'string' || !url.trim() || seen.has(url) || excludedIds.has(`${sourceId}::image:${url.trim()}`)) return;
       seen.add(url);
       materials.push({ url, sourceNodeId: sourceId, sourceField: field, sourceIndex: index });
     });
   }
-  const savedOrder = Array.isArray(byId.get(nodeId)?.data?.materialOrder)
-    ? byId.get(nodeId).data.materialOrder : [];
+  const savedOrder = Array.isArray(targetData?.materialOrder) ? targetData.materialOrder : [];
   if (!savedOrder.length) return materials;
   const byKey = new Map(materials.flatMap((item) => [
     [strictMaterialOrderKey({ ...item, kind: 'image' }), item],

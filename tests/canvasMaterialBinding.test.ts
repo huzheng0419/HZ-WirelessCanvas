@@ -5,6 +5,7 @@ import type { Edge, Node } from '@xyflow/react';
 import { asAgentMaterialReferences, bindAgentPreparationReferences, isAgentMaterialBindingRequest } from '../src/services/agentMcp.ts';
 import { planCanvasMaterialBinding, syncSeedanceMaterialBindings } from '../src/services/canvasMaterialBinding.ts';
 import { collectUpstreamMaterials, type Material } from '../src/components/nodes/useUpstreamMaterials.ts';
+import { filterExcludedMaterials } from '../src/utils/materialExclusion.ts';
 
 const { callToolWithTransport, prepareAgentToolCall } = createRequire(import.meta.url)('../tools/mcp-canvas/server.cjs');
 const file = (name: string) => `/files/input/${name}`;
@@ -31,7 +32,7 @@ test('connects named figure and separate restoration image, auditing every occur
     const data = canvas.nodes[0].data;
     return { data: { status: 'completed', result: [{ ok: true, data: {
       prompt: data.prompt, promptMentions: data.promptMentions, assetReferencePlan: data.assetReferencePlan,
-      materialOrder: data.materialOrder, sourceNodeIds: ['original', 'tianxi'],
+      materialOrder: data.materialOrder, excludedMaterialIds: data.excludedMaterialIds, sourceNodeIds: ['original', 'tianxi'],
       canvasSave: { status: 'saved', canvasId: 'demo', revision: 8 },
     } }] } };
   };
@@ -57,6 +58,87 @@ test('connects named figure and separate restoration image, auditing every occur
   assert.equal((canvas.nodes[0].data.excludedMaterialIds as string[]).length, 1);
   const validation = await callToolWithTransport('canvas_validate_workflow', { canvasId: 'demo' }, transport);
   assert.equal(validation.valid, true, validation.errors.join('\n'));
+});
+
+test('both agent entry points select named images from a previously connected group', async () => {
+  const imageUrls = Array.from({ length: 20 }, (_, index) => file(`portrait-${index + 1}.png`));
+  const fileNames = Array.from({ length: 20 }, (_, index) => `人物${index + 1}.png`);
+  fileNames[0] = '同名.png';
+  fileNames[2] = '同名.png';
+  const album = node('album', 'upload', {
+    nodeSerialId: 21, imageUrl: imageUrls[0], imageUrls, fileNames,
+  });
+  const voice = node('voice', 'upload', { audioUrl: file('voice.mp3') });
+  const target = node('video', 'seedance-2-5', { nodeSerialId: 50, prompt: '旧人物 @image1。' });
+  const incoming = [
+    { id: 'album-edge', source: album.id, target: target.id },
+    { id: 'voice-edge', source: voice.id, target: target.id },
+  ];
+  const tool = 'canvas_bind_materials';
+  const args = { canvasId: 'grouped', targetNodeId: '#50' };
+  const selection = {
+    ...args,
+    references: [
+      { referenceKey: 'later', sourceNodeId: '#21', kind: 'image', name: '人物20.png' },
+      { referenceKey: 'earlier', sourceNodeId: '#21', kind: 'image', name: '人物8.png' },
+    ],
+    promptTemplate: '{{ref:later}}转身，{{ref:earlier}}入画，{{ref:later}}回看。',
+  };
+
+  for (const embedded of [true, false]) {
+    let canvas = { nodes: [target, album, voice], edges: incoming, revision: 7 };
+    let writes = 0;
+    let bindingData: Record<string, unknown> | undefined;
+    const transport = async (endpoint: string, options?: { body?: string }) => {
+      if (endpoint === '/canvas/grouped' || endpoint === '/canvas/grouped?minRevision=8') return { data: canvas };
+      if (endpoint === '/mcp/commands') {
+        writes++;
+        const [command] = JSON.parse(options!.body!).commands;
+        assert.deepEqual(command.sources.filter((source: { url?: string }) => !!source.url)
+          .map((source: { nodeId: string; url: string }) => [source.nodeId, source.url]),
+          [[album.id, imageUrls[19]], [album.id, imageUrls[7]]]);
+        const { patch, nextEdges } = planCanvasMaterialBinding(target, canvas.nodes, canvas.edges, command.sources, command.promptTemplate);
+        assert.deepEqual(nextEdges, []);
+        bindingData = patch;
+        canvas = { nodes: [{ ...target, data: { ...target.data, ...patch } }, album, voice], edges: incoming, revision: 8 };
+        return { data: { id: 'binding' } };
+      }
+      assert.equal(endpoint, '/mcp/commands/binding');
+      return { data: { status: 'completed', result: [{ ok: true, data: {
+        ...bindingData, sourceNodeIds: [album.id], canvasSave: { status: 'saved', canvasId: 'grouped', revision: 8 },
+      } }] } };
+    };
+    for (const [name, error] of [['不存在.png', /找不到文件/], ['同名.png', /多个候选/]] as const) {
+      await assert.rejects(callToolWithTransport(tool, {
+        ...args, references: [{ referenceKey: 'bad', sourceNodeId: '#21', kind: 'image', name }],
+      }, transport), error);
+    }
+    assert.equal(writes, 0);
+    const call = { ...selection, ...(!embedded && { sourceNodeIds: ['#21'] }) };
+    const result = await callToolWithTransport(tool, embedded ? prepareAgentToolCall(tool, call, 'grouped', true) : call, transport);
+    assert.equal(writes, 1);
+    assert.equal(result.verified, true);
+    assert.equal(result.submissionStatus, 'pending');
+    assert.equal(result.prompt, '@image2转身，@image1入画，@image2回看。');
+    assert.deepEqual(result.promptMentions.map((item: { url: string }) => item.url), [imageUrls[19], imageUrls[7], imageUrls[19]]);
+    const excluded = canvas.nodes[0].data.excludedMaterialIds as string[];
+    assert.equal(excluded.length, 18);
+    const upstream = collectUpstreamMaterials([album, voice], incoming);
+    assert.deepEqual(filterExcludedMaterials(upstream.images, excluded).map((item) => item.url), [imageUrls[7], imageUrls[19]]);
+    assert.deepEqual(filterExcludedMaterials(upstream.audios, excluded).map((item) => item.url), [file('voice.mp3')]);
+    assert.deepEqual(canvas.edges, incoming);
+  }
+});
+
+test('selective rebinding rejects an old prompt that still points to a now-excluded image', () => {
+  const album = node('album', 'upload', { imageUrls: [file('old.png'), file('wanted.png')] });
+  const target = node('target', 'image-v4', { prompt: '修复 @image1 的面部。' });
+  const edges = [{ id: 'album-edge', source: album.id, target: target.id }];
+  const sources = [{ nodeId: album.id, kind: 'image' as const, referenceKey: 'wanted', url: file('wanted.png') }];
+  assert.throws(() => planCanvasMaterialBinding(target, [target, album], edges, sources), /本次未选.*promptTemplate/);
+  const { patch } = planCanvasMaterialBinding(target, [target, album], edges, sources, '修复 {{ref:wanted}} 的面部。');
+  assert.equal(patch.prompt, '修复 @image1 的面部。');
+  assert.equal(patch.promptMentions[0].url, file('wanted.png'));
 });
 
 test('retains existing edges and rebinds the old voice when an image changes its number', () => {

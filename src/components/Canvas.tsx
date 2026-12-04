@@ -3095,7 +3095,7 @@ const altDragCloneRef = useRef<{
                 ok: true, action: command.action, message: '已连接指定素材并写入引用',
                 data: { nodeId: target.id, sourceNodeIds: [...new Set(command.sources.map((item) => item.nodeId))],
                   prompt: patch.prompt, promptMentions: patch.promptMentions, assetReferencePlan: patch.assetReferencePlan,
-                  materialOrder: patch.materialOrder },
+                  materialOrder: patch.materialOrder, excludedMaterialIds: patch.excludedMaterialIds },
               });
               break;
             }

@@ -153,7 +153,7 @@ export function planCanvasMaterialBinding(
   const alreadyConnected = new Set(before.map(slot));
   const nextEdges: SourceEdge[] = [];
   const references = new Map<string, Media>();
-  for (const source of sources) {
+  const resolved = sources.map((source) => {
     if (!source || !source.referenceKey || !byNode.has(source.nodeId) || source.nodeId === target.id) {
       throw new Error('素材来源不存在，或与目标节点相同');
     }
@@ -161,8 +161,17 @@ export function planCanvasMaterialBinding(
       (!source.kind || source.kind === item.kind) && (!source.url || matchesUrl(source.url, item.url))
     ));
     if (!matching.length) throw new Error(`节点 ${source.nodeId} 没有与目标兼容的指定素材`);
-    matching.forEach((item, index) => {
-      const key = matching.length === 1 ? source.referenceKey : `${source.referenceKey}-${index + 1}`;
+    const type = byNode.get(source.nodeId)?.type;
+    const picksGroupImages = !!source.url && (type === 'upload' || type === 'material-set') && matching.some((item) => item.kind === 'image');
+    return { source, matching, picksGroupImages };
+  });
+  const pickedImageGroups = new Set(resolved.filter(({ picksGroupImages }) => picksGroupImages).map(({ source }) => source.nodeId));
+  for (const { source, matching } of resolved) {
+    const selected = !source.url && pickedImageGroups.has(source.nodeId)
+      ? matching.filter((item) => item.kind !== 'image')
+      : matching;
+    selected.forEach((item, index) => {
+      const key = selected.length === 1 ? source.referenceKey : `${source.referenceKey}-${index + 1}`;
       if (references.has(key)) throw new Error(`引用键重复：${key}`);
       references.set(key, item);
       if (alreadyConnected.has(slot(item))) return;
@@ -179,7 +188,9 @@ export function planCanvasMaterialBinding(
   const excluded = new Set(excludedBefore);
   for (const material of after) {
     if (selectedSlots.has(slot(material))) excluded.delete(material.id);
-    else if (!alreadyConnected.has(slot(material))) excluded.add(material.id);
+    else if ((material.kind === 'image' && pickedImageGroups.has(material.sourceNodeId)) || !alreadyConnected.has(slot(material))) {
+      excluded.add(material.id);
+    }
   }
   const savedOrder = Array.isArray(data.materialOrder) ? data.materialOrder.filter((key): key is string => typeof key === 'string') : [];
   const savedMentions = Array.isArray(data.promptMentions) ? data.promptMentions as MediaMention[] : [];
@@ -239,6 +250,9 @@ export function planCanvasMaterialBinding(
           ? plannedMaterials.find((item) => item.kind === old.kind && matchesUrl(item.url, old.url))
           : undefined)
         : undefined;
+      if (!material && old?.kind === 'image' && pickedImageGroups.has(old.sourceNodeId) && excluded.has(old.id)) {
+        throw new Error(`原提示词仍引用本次未选的图片「${old.label || match[0]}」。请提供 promptTemplate，保留正文并只引用选中的图片。`);
+      }
     }
     if (!material) throw new Error(`无法确认原有或指定的素材引用：${match[0]}`);
     addMention(material);
