@@ -1705,9 +1705,17 @@ test('Doubao images use the signed-in CLI and only download verified CDN images'
           assert.equal(request.params.cwd, process.cwd());
           assert.deepEqual(request.params.mcpServers, []);
           update({ sessionUpdate: 'available_commands_update',
-            availableCommands: fs.existsSync(path.join(__dirname, 'missing-skill')) ? [] : [{ name: 'seedream-55' }],
+            availableCommands: fs.existsSync(path.join(__dirname, 'missing-skill')) ? []
+              : fs.existsSync(path.join(__dirname, 'truncated-skills'))
+                ? Array.from({ length: 100 }, (_, index) => ({ name: 'command-' + index }))
+                : [{ name: 'seedream-55' }],
           });
           emit({ id: request.id, result: { sessionId } });
+        } else if (request.method === 'session/set_mode') {
+          assert.equal(request.params.sessionId, sessionId);
+          if (!fs.existsSync(path.join(__dirname, 'ignore-mode'))) {
+            emit({ id: request.id, result: {} });
+          }
         } else if (request.method === 'session/prompt') {
           assert.equal(fs.existsSync(path.join(__dirname, 'missing-skill')), false);
           const text = request.params.prompt[0].text;
@@ -1722,6 +1730,16 @@ test('Doubao images use the signed-in CLI and only download verified CDN images'
           model = prompt.includes('错误版本') ? 'seedream_5.0' : 'seedream_5.5';
           assert.ok(text.includes(tool));
           if (!files.length) return complete();
+          if (prompt === '上传明确失败') {
+            update({ sessionUpdate: 'tool_call', toolCallId: 'upload', title: 'FileBatchUpload', status: 'failed' });
+            return complete();
+          }
+          if (prompt === '不回传上传明细') {
+            update({ sessionUpdate: 'tool_call', toolCallId: 'upload', title: 'FileBatchUpload', status: 'completed' });
+            update({ sessionUpdate: 'tool_call', toolCallId: 'image', title: tool, status: 'completed' });
+            update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'https://aka.doubaocdn.com/s/no-upload-details' } });
+            return emit({ id: 3, result: { stopReason: 'end_turn' } });
+          }
           const path_list = prompt.includes('多传') ? [...files, path.join(process.cwd(), 'extra.png')] : files;
           emit({ id: 50, method: 'session/request_permission', params: { sessionId, toolCall: {
             toolCallId: 'upload', title: 'FileBatchUpload', rawInput: { path_list },
@@ -1750,16 +1768,18 @@ test('Doubao images use the signed-in CLI and only download verified CDN images'
     const code = input.includes('不安全重定向') ? 'redirect' : 'generated';
     console.log(JSON.stringify({type:'result',is_error:false,result:{type:'text',content:'https://evil.example/image.png https://aka.doubaocdn.com/s/' + code},tool_calls}));
   `);
+  const alternatePng = await sharp({ create: { width: 4, height: 3, channels: 3, background: '#2277bb' } }).png().toBuffer();
   const downloaded = [];
   globalThis.fetch = async (url, options) => {
     downloaded.push(url.host);
     assert.equal(options.redirect, 'manual');
     if (url.host === 'aka.doubaocdn.com') {
-      const destination = url.pathname.endsWith('redirect') ? 'https://evil.example/image.png' : 'https://p6-flow-imagex-sign.byteimg.com/file';
+      const asset = url.pathname.endsWith('no-upload-details') ? 'alternate' : 'file';
+      const destination = url.pathname.endsWith('redirect') ? 'https://evil.example/image.png' : 'https://p6-flow-imagex-sign.byteimg.com/' + asset;
       return new Response(null, { status: 302, headers: { location: destination } });
     }
     assert.equal(url.host, 'p6-flow-imagex-sign.byteimg.com');
-    return new Response(png, { headers: { 'content-type': 'image/png' } });
+    return new Response(url.pathname === '/alternate' ? alternatePng : png, { headers: { 'content-type': 'image/png' } });
   };
   const base = `http://127.0.0.1:${server.address().port}/mcp/agent/cli/doubao/image`;
   const post = (body, headers = {}) => originalFetch(base, {
@@ -1788,7 +1808,13 @@ test('Doubao images use the signed-in CLI and only download verified CDN images'
   assert.match((await longPrompt.json()).error, /豆包 CLI.*拒绝本次输入/);
   assert.equal((await skill('画一张图')).status, 200);
   assert.equal((await skill('编辑两张参考图', images)).status, 200);
+  assert.equal((await skill('不回传上传明细', images)).status, 200);
+  await writeFile(join(sandbox, 'truncated-skills'), '');
+  assert.equal((await skill('技能列表截断时显式调用')).status, 200);
   const count = downloaded.length;
+  const uploadFailed = await skill('上传明确失败', images);
+  assert.equal(uploadFailed.status, 502);
+  assert.match((await uploadFailed.json()).error, /上传参考图失败/);
   const wrongVersion = await skill('错误版本');
   assert.equal(wrongVersion.status, 502);
   assert.match((await wrongVersion.json()).error, /模型参数.*不一致/);
@@ -1797,6 +1823,10 @@ test('Doubao images use the signed-in CLI and only download verified CDN images'
   const unavailable = await skill('画一张图');
   assert.equal(unavailable.status, 502);
   assert.match((await unavailable.json()).error, /没有 Seedream 5\.5 技能/);
+  await writeFile(join(sandbox, 'ignore-mode'), '');
+  const unavailableWithoutModeAck = await skill('画一张图');
+  assert.equal(unavailableWithoutModeAck.status, 502);
+  assert.match((await unavailableWithoutModeAck.json()).error, /没有 Seedream 5\.5 技能/);
   assert.equal(downloaded.length, count);
 });
 
@@ -1966,7 +1996,8 @@ test('Doubao image jobs share the canvas session and ignore earlier image result
     second = post({ canvasId: 'canvas-alpha', prompt: '第二张', model: 'seedream-55', images: [reference] });
     await expectImage(post({ canvasId: 'canvas-beta', prompt: '其他画布' }));
     const alpha = (await readTrace()).filter(({ scope }) => scope === 'canvas-alpha');
-    assert.deepEqual(alpha.map(({ method }) => method), ['initialize', 'session/list', 'session/new', 'session/prompt']);
+    assert.deepEqual(alpha.map(({ method }) => method),
+      ['initialize', 'session/list', 'session/new', 'session/set_mode', 'session/prompt']);
   } finally {
     await writeFile(release, '');
     await Promise.allSettled([first, second]);
@@ -1976,8 +2007,8 @@ test('Doubao image jobs share the canvas session and ignore earlier image result
   const events = await readTrace();
   for (const [scope, sessionId] of Object.entries(sessionIds)) {
     const scoped = events.filter((event) => event.scope === scope);
-    const expected = ['initialize', 'session/list', 'session/new', 'session/prompt'];
-    if (scope === 'canvas-alpha') expected.push('initialize', 'session/load', 'session/prompt');
+    const expected = ['initialize', 'session/list', 'session/new', 'session/set_mode', 'session/prompt'];
+    if (scope === 'canvas-alpha') expected.push('initialize', 'session/load', 'session/set_mode', 'session/prompt');
     assert.deepEqual(scoped.map(({ method }) => method), expected);
     assert.ok(scoped.filter((event) => ['session/prompt', 'session/load'].includes(event.method))
       .every((event) => event.sessionId === sessionId));
@@ -1992,6 +2023,7 @@ test('Doubao image jobs share the canvas session and ignore earlier image result
     { scope: 'canvas-alpha', method: 'session/list' },
     { scope: 'canvas-alpha', method: 'session/list', cursor: 'next-page' },
     { scope: 'canvas-alpha', method: 'session/load', sessionId: sessionIds['canvas-alpha'] },
+    { scope: 'canvas-alpha', method: 'session/set_mode', sessionId: sessionIds['canvas-alpha'] },
     { scope: 'canvas-alpha', method: 'session/prompt', sessionId: sessionIds['canvas-alpha'] },
   ]);
   assert.deepEqual(downloaded, ['/s/separate', '/s/first', '/s/second', '/s/recovered']);

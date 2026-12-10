@@ -4,7 +4,7 @@ const path = require('node:path');
 const childProcess = require('node:child_process');
 const { createRequire } = require('node:module');
 const { StringDecoder } = require('node:string_decoder');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const sharp = require('sharp');
 const config = require('../config');
 const { activeLocation, newOutputFile } = require('./outputStorage');
@@ -48,6 +48,12 @@ const ANTIGRAVITY_RUNTIME = 'antigravity-cli';
 const CLI_IMAGE_FORMATS = { png: 'png', jpeg: 'jpg', webp: 'webp' };
 const DOUBAO_SEEDREAM_55_SKILL = 'seedream-55';
 const DOUBAO_SEEDREAM_55_VERSION = 'seedream_5.5';
+// 豆包 CLI 的 ACP available_commands 上限为 100 条，超出后技能不在列表里，不能据此判定技能不存在。
+const AVAILABLE_COMMANDS_LIMIT = 100;
+// 默认的 ask_always 模式下，CLI 会为工具调用启动沙箱，2.40 起常见 "failed to initialize sandbox sdk in shell host"，
+// 上传参考图直接失败。图片会话改用 auto（仅高风险操作询问）即可正常上传。
+const DOUBAO_IMAGE_SESSION_MODE = 'auto';
+const DOUBAO_UPLOAD_FAILURE = /(?:参考图|图片)[^\n。]{0,16}(?:未|没有|未能)[^\n。]{0,8}(?:上传|传入)|(?:未|没有|未能)(?:成功)?上传[^\n。]{0,16}(?:参考图|图片)|failed to (?:upload|initialize)/i;
 const WORKBUDDY_SAFE_ARGS = [
   '--tools=', '--permission-mode', 'dontAsk', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
   '--no-plugin-management', '--setting-sources', 'none', '--settings', '{"disableAllHooks":true}', '--no-session-persistence',
@@ -1395,7 +1401,7 @@ function doubaoImageUrl(value, base) {
   return /^p\d+-flow-imagex-sign\.byteimg\.com$/.test(url.hostname) ? url : null;
 }
 
-async function downloadDoubaoImage(url, signal) {
+async function downloadDoubaoImage(url, signal, referenceHashes = []) {
   const timeout = AbortSignal.timeout(30_000);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   for (let redirects = 0; redirects <= 3 && url; redirects++) {
@@ -1422,6 +1428,10 @@ async function downloadDoubaoImage(url, signal) {
     const buffer = Buffer.concat(chunks, bytes);
     const { format, width, height } = await sharp(buffer).metadata().catch(() => ({}));
     if (!Object.hasOwn(CLI_IMAGE_FORMATS, format) || !width || !height || width * height > MAX_IMAGE_PIXELS) break;
+    // 上传失败时 CLI 可能把参考图自己的短链当结果回传，命中参考图说明本轮没有真正生成新图。
+    if (referenceHashes.includes(createHash('sha256').update(buffer).digest('hex'))) {
+      throw new AgentCliError('豆包 CLI 返回的图片仍是参考图本身，请重试。', 502);
+    }
     const filename = `doubao_${randomUUID()}.${CLI_IMAGE_FORMATS[format]}`;
     const output = newOutputFile(filename);
     await fs.promises.mkdir(output.directory, { recursive: true });
@@ -1432,16 +1442,31 @@ async function downloadDoubaoImage(url, signal) {
   throw new AgentCliError('豆包未提供可下载的图片，请重试。', 502);
 }
 
-function doubaoUploadedReferences(result, files, directory) {
+// 'confirmed'：CLI 回传了上传入参且与文件列表一一对应；
+// 'missing'：CLI 回传了上传入参但少传/多传；
+// 'failed'：上传工具明确返回失败；
+// 'unknown'：当前 CLI 的 ACP 不回传工具入参（2.40 起如此），只能靠回复内容兜底判断。
+function doubaoUploadConfirmation(result, files, directory) {
   const uploaded = new Set();
+  let exposed = false;
   for (const call of result?.tool_calls || []) {
-    if (call?.name !== 'FileBatchUpload' || !call.finished || !Array.isArray(call.input?.path_list)) continue;
+    if (call?.name !== 'FileBatchUpload') continue;
+    if (call.status === 'failed') return 'failed';
+    if (!call.finished || !Array.isArray(call.input?.path_list)) continue;
+    exposed = true;
     for (const entry of call.input.path_list) {
       const filename = typeof entry === 'string' ? entry : entry?.path || entry?.file_path;
       if (typeof filename === 'string') uploaded.add(path.resolve(directory, filename));
     }
   }
-  return files.every((filename) => uploaded.has(filename));
+  if (!exposed) return 'unknown';
+  return uploaded.size === files.length && files.every((filename) => uploaded.has(filename)) ? 'confirmed' : 'missing';
+}
+
+function doubaoSkillKnownMissing(commands) {
+  const items = commands?.items;
+  if (!Array.isArray(items) || items.length >= AVAILABLE_COMMANDS_LIMIT) return false;
+  return !items.some((item) => item?.name === DOUBAO_SEEDREAM_55_SKILL);
 }
 
 async function runDoubaoImageAcp(executable, prompt, directory, files, signal, { session, useSeedream55 }) {
@@ -1463,6 +1488,11 @@ async function runDoubaoImageAcp(executable, prompt, directory, files, signal, {
   let completed = false;
   let reply = '';
   let approvedImage;
+  let modeRequested = false;
+  let modeReady = false;
+  let skillGateExpired = false;
+  let promptRetries = 0;
+  let ioRef = null;
   const send = (io, message) => io.writeLine(JSON.stringify({ jsonrpc: '2.0', ...message }));
   const openSession = (io) => {
     const params = { cwd, mcpServers: [] };
@@ -1489,6 +1519,33 @@ async function runDoubaoImageAcp(executable, prompt, directory, files, signal, {
       return typeof filename === 'string' && path.resolve(cwd, filename) === files[index];
     });
   };
+  const promptPayload = () => ({ id: 3, method: 'session/prompt', params: { sessionId, prompt: [
+    { type: 'text', text: useSeedream55 ? '/' + DOUBAO_SEEDREAM_55_SKILL + ' ' + prompt : prompt },
+  ] } });
+  const tryPrompt = (io = ioRef) => {
+    if (!io || sent || !sessionReady || !modeReady) return;
+    if (useSeedream55 && commands?.sessionId !== sessionId && !skillGateExpired) return;
+    if (useSeedream55 && commands?.sessionId === sessionId && doubaoSkillKnownMissing(commands)) {
+      throw new AgentCliError('当前豆包 CLI 账号没有 Seedream 5.5 技能。', 502);
+    }
+    sent = true;
+    clearTimeout(discoveryTimer);
+    clearTimeout(modeFallback);
+    clearTimeout(skillFallback);
+    send(io, promptPayload());
+  };
+  // 老版本 CLI 不支持 session/set_mode 时不会回包，等不到就按原样继续。
+  const fallback = (apply) => {
+    if (turnSignal.aborted || completed) return;
+    try { apply(); tryPrompt(); } catch (error) { discovery.abort(error); }
+  };
+  let modeFallback = null;
+  let promptRetryTimer = null;
+  const scheduleModeReady = (delay) => {
+    clearTimeout(modeFallback);
+    modeFallback = setTimeout(() => fallback(() => { modeReady = true; }), delay);
+  };
+  const skillFallback = setTimeout(() => fallback(() => { skillGateExpired = true; }), 4000);
   const onOutput = (source, chunk, io) => {
     if (source !== 'stdout' || completed) return;
     pending += decoder.write(chunk);
@@ -1503,6 +1560,13 @@ async function runDoubaoImageAcp(executable, prompt, directory, files, signal, {
       if (message.error && [1, 2, 3, 4].includes(message.id)) {
         if (LOGIN_REQUIRED.test(String(message.error.message || ''))) throw new AgentCliError(loginMessage('doubao-cli'), 401);
         checkCliInputLimit('doubao-cli', message.error.message, message.error.data?.message, message.error.data?.code, message.error.code);
+        if (message.id === 3 && promptRetries < 2
+          && /session[ _-]?busy/i.test(`${message.error.data?.reason || ''} ${message.error.message || ''}`)) {
+          promptRetries += 1;
+          clearTimeout(promptRetryTimer);
+          promptRetryTimer = setTimeout(() => fallback(() => send(io, promptPayload())), 900);
+          continue;
+        }
         if (message.id === 2 && sessionId) throw new AgentCliError('无法恢复这张画布的原豆包生图会话，请检查豆包客户端中的会话后重试。', 502);
         throw new AgentCliError('豆包 CLI 生图会话失败，请检查登录和生图权限。', 502);
       }
@@ -1537,8 +1601,18 @@ async function runDoubaoImageAcp(executable, prompt, directory, files, signal, {
         }
         sessionId = openedSessionId;
         sessionReady = true;
+        if (!modeRequested) {
+          modeRequested = true;
+          // 先降级权限模式再发 prompt：ask_always 下 CLI 会为工具调用拉起沙箱，2.40 起该沙箱初始化失败导致参考图上传失败。
+          send(io, { id: 5, method: 'session/set_mode', params: { sessionId, modeId: DOUBAO_IMAGE_SESSION_MODE } });
+          scheduleModeReady(800);
+        }
       }
-      const params = message.params;
+      if (message.id === 5 && modeRequested && !modeReady) {
+        // 回包可能早于模式生效，延后检查并发出 prompt。
+        scheduleModeReady(750);
+      }
+      let params = message.params;
       const update = params?.update;
       if (message.method === 'session/update' && update?.sessionUpdate === 'available_commands_update') {
         commands = { sessionId: params.sessionId, items: update.availableCommands };
@@ -1564,16 +1638,8 @@ async function runDoubaoImageAcp(executable, prompt, directory, files, signal, {
         send(io, { id: message.id, result: { outcome: approved
           ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } } });
       }
-      if (!sent && sessionReady && (!useSeedream55 || commands?.sessionId === sessionId)) {
-        if (useSeedream55 && (!Array.isArray(commands.items) || !commands.items.some((item) => item.name === DOUBAO_SEEDREAM_55_SKILL))) {
-          throw new AgentCliError('当前豆包 CLI 账号没有 Seedream 5.5 技能。', 502);
-        }
-        sent = true;
-        clearTimeout(discoveryTimer);
-        send(io, { id: 3, method: 'session/prompt', params: { sessionId, prompt: [
-          { type: 'text', text: useSeedream55 ? '/' + DOUBAO_SEEDREAM_55_SKILL + ' ' + prompt : prompt },
-        ] } });
-      }
+      ioRef = io;
+      tryPrompt(io);
       if (message.id === 3) {
         if (message.result?.stopReason !== 'end_turn') throw new AgentCliError('豆包 CLI 未完成本次生图。', 502);
         completed = true;
@@ -1592,6 +1658,9 @@ async function runDoubaoImageAcp(executable, prompt, directory, files, signal, {
     });
   } finally {
     clearTimeout(discoveryTimer);
+    clearTimeout(modeFallback);
+    clearTimeout(skillFallback);
+    clearTimeout(promptRetryTimer);
   }
   if (!completed) throw new AgentCliError('豆包 CLI 未返回本次生图的完整结果。', 502);
   if (session) await session.rememberSession(sessionId);
@@ -1663,18 +1732,32 @@ async function runDoubaoImage(input, executable, signal, session) {
       if (!result) checkCliInputLimit('doubao-cli', stdout, stderr);
     }
     const imageOutput = typeof result?.imageOutput === 'string' ? result.imageOutput : JSON.stringify(result?.imageOutput) || '';
-    const candidates = (imageOutput + '\n' + readDoubaoReply(result)).match(/https:\/\/[^\s<>"'\])\\，。]+/g) || [];
+    const replyText = readDoubaoReply(result);
+    const candidates = (imageOutput + '\n' + replyText).match(/https:\/\/[^\s<>"'\])\\，。]+/g) || [];
     const url = candidates.map((item) => doubaoImageUrl(item))
       .find((item) => item && !prompt.includes(item.href) && !session?.hasImageUrl(item));
-    if (files.length && !doubaoUploadedReferences(result, files, session?.cwd || directory)) {
-      throw new AgentCliError('豆包 CLI 未确认上传全部参考图，请重试。', 502);
+    let confirmation = 'confirmed';
+    if (files.length) {
+      confirmation = doubaoUploadConfirmation(result, files, session?.cwd || directory);
+      if (confirmation === 'failed') throw new AgentCliError('豆包 CLI 上传参考图失败，请重试。', 502);
+      // 新版 CLI 的 ACP 不回传工具入参；这种情况下改用回复内容判断上传是否失败。
+      if (confirmation === 'missing' || (confirmation === 'unknown' && DOUBAO_UPLOAD_FAILURE.test(replyText))) {
+        throw new AgentCliError('豆包 CLI 未确认上传全部参考图，请重试。', 502);
+      }
     }
     if (!url) throw new AgentCliError(useSeedream55
       ? 'Seedream 5.5 技能未返回可用图片，请检查豆包账号的技能和生图权限。'
       : '豆包 CLI 没有返回本次生图的可用链接，请检查账号生图权限或修改提示词。', 502);
     if (session) await session.rememberImageUrl(url);
+    // 只有在拿不到上传回执、无法确认参考图是否真的传入时，才用“回包等于参考图”做兜底校验。
+    const referenceHashes = files.length && confirmation === 'unknown'
+      ? await Promise.all(files.map(async (file) => {
+        const buffer = await fs.promises.readFile(file).catch(() => null);
+        return buffer ? createHash('sha256').update(buffer).digest('hex') : '';
+      }))
+      : [];
     try {
-      return { imageUrls: [await downloadDoubaoImage(url, signal)] };
+      return { imageUrls: [await downloadDoubaoImage(url, signal, referenceHashes)] };
     } catch (error) {
       if (signal?.aborted || error instanceof AgentCliError) throw error;
       throw new AgentCliError('豆包图片下载失败，请重试。', 502);
