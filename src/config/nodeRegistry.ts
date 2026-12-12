@@ -38,6 +38,7 @@ export const NODE_REGISTRY: NodeMeta[] = [
   // ========== Core 核心节点(6) ==========
   { type: 'video', label: '视频', category: 'core', description: 'Veo / Grok Video', icon: 'Video', color: 'rose' },
   { type: 'video-gen', label: '视频生成', category: 'core', description: 'Seedance 视频生成，节点内切换 SD2.0 / SD2.5 / CD视频', icon: 'Film', color: 'fuchsia' },
+  { type: 'simulate-generation', label: '模拟生成', category: 'core', description: '在本地预览视频生成动画', icon: 'PlayCircle', color: 'fuchsia' },
   // 旧版三个视频节点已合并到「视频生成」，仅保留类型注册以兼容老画布
   { type: 'seedance', label: 'SD2.0', category: 'core', description: 'Seedance 2.0 视频分镜', icon: 'Film', color: 'fuchsia', hidden: true },
   { type: 'seedance-2-5', label: 'SD2.5', category: 'core', description: 'Doubao Seedance 2.5 长叙事、多模态参考与视频编辑', icon: 'Film', color: 'fuchsia', hidden: true },

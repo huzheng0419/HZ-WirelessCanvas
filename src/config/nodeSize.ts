@@ -17,6 +17,7 @@ const LIBTV_SIZED_MEDIA_NODE_TYPES = new Set([
   'seedance-2-5',
   'cd-video',
   'video-gen',
+  'simulate-generation',
   'upload',
   'output',
   'material-set',

@@ -342,6 +342,7 @@ const JimengImageNode = ImageV4Node;
 const LLMNode = lazyCanvasNode(() => import('./nodes/LLMNode'), 'LLMNode');
 const VideoNode = lazyCanvasNode(() => import('./nodes/VideoNode'), 'VideoNode');
 const SeedanceNode = lazyCanvasNode(() => import('./nodes/SeedanceNode'), 'SeedanceNode');
+const SimulateGenerationNode = lazyCanvasNode(() => import('./nodes/SimulateGenerationNode'), 'SimulateGenerationNode');
 const AudioNode = lazyCanvasNode(() => import('./nodes/AudioNode'), 'AudioNode');
 const RunningHubNode = lazyCanvasNode(() => import('./nodes/RunningHubNode'), 'RunningHubNode');
 const RhConfigNode = lazyCanvasNode(() => import('./nodes/RhConfigNode'), 'RhConfigNode');
@@ -403,6 +404,7 @@ const SPECIFIC_NODES: Record<string, any> = {
   'seedance-2-5': SeedanceNode,
   'cd-video': SeedanceNode,
   'video-gen': SeedanceNode,
+  'simulate-generation': SimulateGenerationNode,
   audio: AudioNode,
   llm: LLMNode,
   'llm-director': LLMNode,
@@ -632,6 +634,7 @@ function withNodeSerialBadge(Component: ComponentType<any>): ComponentType<any> 
 }
 
 const INITIAL_DATA: Record<string, Record<string, any>> = {
+  'simulate-generation': { label: '模拟生成', status: 'idle', autoRun: false },
   'text-v2': {
     label: '[text]',
     text: '',

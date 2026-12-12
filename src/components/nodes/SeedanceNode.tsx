@@ -12,6 +12,7 @@ import {
   type SeedanceSubmitRequest,
 } from '../../services/generation';
 import { useUpdateNodeData } from './useUpdateNodeData';
+import { VideoGenerationAnimation } from './VideoGenerationAnimation';
 import { useRunTrigger } from '../../hooks/useRunTrigger';
 import { logBus } from '../../stores/logs';
 import { useThemeStore } from '../../stores/theme';
@@ -166,10 +167,6 @@ const seedanceMinPollCount = (intervalMs: number) =>
   Math.ceil((SEEDANCE_POLL_TIMEOUT_SECONDS * 1000) / Math.max(1, intervalMs));
 const isXixiapiSeedanceModel = (modelId: string) => /seedance/i.test(String(modelId || ''));
 const isXixiapiSeedance25Model = (modelId: string) => /seedance[-_.\s]*2[-_.\s]*5/i.test(String(modelId || ''));
-const publicAssetPath = (fileName: string): string => {
-  const base = import.meta.env.BASE_URL || '/';
-  return `${base.endsWith('/') ? base : `${base}/`}${fileName}`;
-};
 const materialUrl = (material: any): string => {
   if (!material) return '';
   const direct = material.url || material.audioUrl || material.videoUrl || material.imageUrl || material.src || material.path;
@@ -448,10 +445,6 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     ? formatElapsed((isBusy ? elapsedNow : (taskFinishedAt || elapsedNow)) - taskStartedAt)
     : '';
   const orbBackground = themeTokens.nodeBg || themeTokens.canvasBg || (isDark ? '#030409' : '#f8fafc');
-  const liquidOrbUrl = useMemo(
-    () => `${publicAssetPath('liquid-orb.html')}?bg=${encodeURIComponent(orbBackground)}`,
-    [orbBackground],
-  );
 
   useEffect(() => {
     if (!selected || hasMultipleSelection || typeof window === 'undefined') {
@@ -1641,22 +1634,9 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
           </div>
         </div>
       ) : isBusy ? (
-        <div
-          className="relative h-full w-full overflow-hidden rounded-[inherit]"
-          style={{ width: nodeSize.width, height: nodeSize.height, backgroundColor: orbBackground }}
-        >
-          <iframe
-            src={liquidOrbUrl}
-            title={`${nodeLabel}生成中`}
-            allow="webgpu"
-            className="pointer-events-none h-full w-full border-0"
-          />
-          <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4">
-            <div className="rounded-full border border-white/18 bg-black/68 px-3 py-1 text-[11px] font-semibold text-cyan-100 shadow-[0_0_24px_rgba(190,240,255,0.22)] backdrop-blur">
-              生成中 {progress || '0%'} · 已用时 {taskElapsedLabel || '0:00'}
-            </div>
-          </div>
-        </div>
+        <VideoGenerationAnimation background={orbBackground} title={`${nodeLabel}生成中`}>
+          生成中 {progress || '0%'} · 已用时 {taskElapsedLabel || '0:00'}
+        </VideoGenerationAnimation>
       ) : (
         <div
           className="flex h-full w-full flex-col items-center justify-center gap-2.5 overflow-hidden rounded-[inherit] px-6 text-center text-[#919191]"

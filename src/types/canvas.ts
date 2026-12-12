@@ -18,6 +18,7 @@ export type NodeType =
   | 'seedance-2-5'
   | 'cd-video'
   | 'video-gen'
+  | 'simulate-generation'
   | 'audio'
   | 'llm'
   | 'llm-script-breakdown'
