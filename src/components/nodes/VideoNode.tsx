@@ -3,6 +3,9 @@ import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react';
 import { AlertCircle, Loader2, Video as VideoIcon, Sparkles, Square, X } from 'lucide-react';
 import {
   VIDEO_MODELS,
+  VIDEO_SECONDS,
+  MAX_VIDEO_SECONDS,
+  normalizeVideoSeconds,
   VIDEO_SEEDANCE_RATIOS,
   resolveVideoModel,
   isFalVideoModel,
@@ -152,7 +155,10 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
   const apiModel: string = d?.model && modelDef.apiModelOptions.some((o) => o.value === d.model) ? d.model : modelDef.apiModelOptions[0].value;
   // 各参数(跳过着调用 update 默认值)
   const ratio: string = d?.ratio || modelDef.defaultRatio;
-  const duration: number = d?.duration ?? modelDef.defaultDuration ?? (modelDef.durations?.[0] || 0);
+  const requestedDuration = Number(d?.duration ?? modelDef.defaultDuration ?? 5);
+  const duration = isExternalSelected || isSeedanceModel || modelDef.kind === 'grok'
+    ? normalizeVideoSeconds(requestedDuration, false)
+    : modelDef.defaultDuration ?? 0;
   const resolution: string = d?.resolution || ((isSeedanceModel || isJimengSeedanceSelected) ? '720p' : modelDef.defaultResolution || '');
   const seed: number = typeof d?.seed === 'number' ? d.seed : 0;
   const enhancePrompt: boolean = d?.enhancePrompt ?? false;
@@ -173,11 +179,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
   const ratioOptions = isSeedanceModel || isJimengSeedanceSelected
     ? VIDEO_SEEDANCE_RATIOS
     : modelDef.ratios;
-  const durationOptions = isSeedanceModel
-    ? (modelDef.durations || [])
-    : isJimengSeedanceSelected
-    ? [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-    : modelDef.durations || [];
+  const durationOptions = isExternalSelected ? VIDEO_SECONDS : modelDef.durations || [];
   const resolutionOptions = isSeedanceModel || isJimengSeedanceSelected
     ? ['480p', '720p', '1080p']
     : modelDef.resolutions || [];
@@ -192,7 +194,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
     ? 'image_to_video'
     : d?.gkfMode === 'image_to_video' ? 'image_to_video' : 'reference_to_video';
   const gkfRatio: string = d?.gkfRatio || '16:9';
-  const gkfDuration: number = d?.gkfDuration ?? 6;
+  const gkfDuration = normalizeVideoSeconds(Number(d?.gkfDuration ?? 6), false, 1);
   const gkfResolution: string = d?.gkfResolution || '720p';
   const gkfReferenceUrls: string = d?.gkfReferenceUrls || '';
   // sora-fal 专属(图片传入默认 base64,与 gpt-image-2-web srf_imgway 默认一致)
@@ -1041,7 +1043,7 @@ const VideoNode = ({ id, data, selected }: NodeProps) => {
             <div className="grid grid-cols-2 gap-1.5">
               <div>
                 <label className="text-[10px] text-white/50 block mb-1">时长(s)</label>
-                <input type="number" value={gkfDuration} min={1} max={30} onChange={(e) => update({ gkfDuration: Number(e.target.value) || 6 })} className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30" />
+                <input type="number" value={gkfDuration} min={1} max={MAX_VIDEO_SECONDS} onChange={(e) => update({ gkfDuration: normalizeVideoSeconds(Number(e.target.value) || 6, false, 1) })} className="w-full rounded bg-white/5 border border-white/10 px-2 py-1 text-xs text-white outline-none focus:border-white/30" />
               </div>
               <div>
                 <label className="text-[10px] text-white/50 block mb-1">分辨率</label>

@@ -61,7 +61,7 @@ import {
 import { isSeedanceTaskMissingError, MAX_SEEDANCE_POLL_ERRORS } from '../../utils/seedancePolling';
 import { optimizeVideoPrompt } from '../../agents/videoPromptOptimizerAgent';
 import { rememberNodeRatio, rememberNodeSource } from '../../utils/nodeSourceMemory';
-import { SD20_RATIO_OPTIONS, SD25_MODEL_ID, SD25_RATIO_OPTIONS, resolveSeedanceVersion, type SeedanceVersion } from '../../providers/models';
+import { AUTO_VIDEO_SECONDS, VIDEO_SECONDS, normalizeVideoSeconds, SD20_RATIO_OPTIONS, SD25_MODEL_ID, SD25_RATIO_OPTIONS, resolveSeedanceVersion, type SeedanceVersion } from '../../providers/models';
 
 // 按节点缓存提示词优化状态（同 LibTV）：关闭编辑面板或切换节点后请求继续，回来仍能查看结果。
 type PromptOptimizeState = { loading: boolean; result: string; unviewed: boolean; seq: number; promise: Promise<string | undefined> | null };
@@ -110,9 +110,6 @@ const SD20_RESOLUTION_OPTIONS = ['480p', '720p', 'native1080p', '1080p', '2k', '
 // Seedance 2.5 官方可选值：480p / 720p / 1080p（默认 720p；不支持 2k / 4k）。
 // 1080p 输出为 10bit 位深 + H.265/HEVC，少数老播放器可能放不了。
 const SD25_RESOLUTION_OPTIONS = ['480p', '720p', '1080p'];
-const SD20_DURATION_OPTIONS = Array.from({ length: 27 }, (_, index) => index + 4);
-const ECLOUD_DURATION_OPTIONS = [-1, ...Array.from({ length: 27 }, (_, index) => index + 4)];
-const SD25_DURATION_OPTIONS = [-1, ...Array.from({ length: 27 }, (_, index) => index + 4)];
 // SD2.5 参考素材上限：30 图 / 10 视频 / 10 音频。
 
 const SEEDANCE_VERSION_OPTIONS: Array<{ value: SeedanceVersion; label: string }> = [
@@ -214,12 +211,6 @@ const ctyunResolutionOptionsFor = (modelId: string): string[] => (
     : ['480p', '720p', '1080p', '4k']
 );
 
-const normalizeEcloudDuration = (value: number): number => {
-  if (value === -1) return -1;
-  if (value < 4) return 4;
-  if (value > 30) return 30;
-  return Math.round(value);
-};
 
 const needsXixiReferenceUpload = (material: Material, providerId: string): boolean => {
   const source = materialUrl(material);
@@ -391,7 +382,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
     || '';
   const xixiapiSeedanceNoVideo = isXixiapiSelected && isXixiapiSeedanceModel(externalProviderModel);
   const model: string = configuredNodeModel;
-  const duration: number = typeof d.duration === 'number' ? d.duration : (isSeedance25 ? -1 : 5);
+  const duration = normalizeVideoSeconds(typeof d.duration === 'number' ? d.duration : (isSeedance25 ? -1 : 5), isEcloudSelected || isSeedance25);
   const ratio: string = d.ratio || (isSeedance25 ? 'adaptive' : '16:9');
   const resolution: string = d.resolution || (isSeedance25 ? '720p' : '480p');
   const outputFormat: 'mp4' | 'mov' = d.outputFormat === 'mov' ? 'mov' : 'mp4';
@@ -708,15 +699,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       return { ...node, data: { ...node.data, ...patch } };
     }));
   }, [isBusy, referenceSync, id, localPrompt, d.promptMentions, d.assetReferencePlan, d.materialOrder, setNodes]);
-  const durationOptions = isEcloudSelected
-    ? ECLOUD_DURATION_OPTIONS
-    : (isSeedance25 ? SD25_DURATION_OPTIONS : SD20_DURATION_OPTIONS);
-  useEffect(() => {
-    if (!isEcloudSelected) return;
-    const normalized = normalizeEcloudDuration(duration);
-    if (normalized === duration) return;
-    update({ duration: normalized });
-  }, [duration, isEcloudSelected, update]);
+  const durationOptions = isEcloudSelected || isSeedance25 ? AUTO_VIDEO_SECONDS : VIDEO_SECONDS;
   const xixiProviderId = isXixiapiSelected ? String(providerSelection.provider?.id || '') : '';
   const xixiUploadableMaterials = useMemo(
     () => mentionMaterials
@@ -1162,13 +1145,10 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
       && initialVideoUrls.length > 0
       && /(向前延长|向后延长|延续|续写)/.test(finalPrompt);
     const normalizedRatio = !isSeedance25 || SD25_RATIO_OPTIONS.includes(ratio) ? ratio : 'adaptive';
-    const normalizedDuration = isEcloudSelected
-      ? normalizeEcloudDuration(duration)
-      : (!isSeedance25 || duration === -1 || (duration >= 4 && duration <= 30) ? duration : -1);
     const requestResolution = resolutionOptions.includes(resolution) ? resolution : resolutionOptions[0];
     const requestRatio = isFrameTask || isVideoEditTask || isVideoExtendTask ? 'adaptive' : normalizedRatio;
-    const requestDuration = isVideoEditTask ? -1 : normalizedDuration;
-    if (requestRatio !== ratio || requestDuration !== duration || requestResolution !== resolution) {
+    const requestDuration = isVideoEditTask ? -1 : duration;
+    if (requestRatio !== ratio || requestDuration !== d.duration || requestResolution !== resolution) {
       update({ ratio: requestRatio, duration: requestDuration, resolution: requestResolution });
       logBus.warn(
         `${nodeLabel} 已按模型限制自动调整：ratio=${requestRatio}, duration=${requestDuration}, resolution=${requestResolution}`,
@@ -1802,7 +1782,7 @@ const SeedanceNode = ({ id, data, selected, type }: NodeProps) => {
             onChange={(e) => update({ duration: Number(e.target.value) })}
             title="时长"
             aria-label="时长"
-            className="h-7 w-[50px] shrink-0 rounded-full border border-white/10 bg-white/5 px-2 text-[11px] text-white outline-none focus:border-white/30"
+            className="h-7 w-[64px] shrink-0 rounded-full border border-white/10 bg-white/5 px-2 text-[11px] text-white outline-none focus:border-white/30"
           >
             {durationOptions.map((s) => (
               <option key={s} value={s} className="bg-zinc-900">{s === -1 ? '自动' : `${s}s`}</option>

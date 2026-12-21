@@ -8,7 +8,7 @@ const DEFAULT_POLL_INTERVAL_MS = 10000;
 const DEFAULT_POLL_TIMEOUT_MS = 60 * 60 * 1000;
 const DEFAULT_MODEL = 'doubao-seedance-2.0';
 const MIN_DURATION_SECONDS = 4;
-const MAX_DURATION_SECONDS = 15;
+const MAX_DURATION_SECONDS = 60;
 
 function cleanBaseUrl(value) {
   return String(value || DEFAULT_BASE_URL).trim().replace(/\/+$/, '');
@@ -398,7 +398,7 @@ async function createVideoTask(provider, input = {}, options = {}) {
 
     let { res, raw } = await submitOnce(body);
     let durationOmittedForReference = false;
-    if (!res.ok && body.duration != null && hasReferenceContent(body) && isInvalidReferenceDurationError(raw)) {
+    if (!res.ok && body.duration != null && body.duration <= 15 && hasReferenceContent(body) && isInvalidReferenceDurationError(raw)) {
       const retryBody = { ...body };
       delete retryBody.duration;
       const retried = await submitOnce(retryBody);

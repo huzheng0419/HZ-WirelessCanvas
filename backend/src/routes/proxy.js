@@ -1305,7 +1305,8 @@ router.post("/video/fal/submit", async function(req, res) {
     const body = {model:finalModel};
     if (prompt) body.prompt = prompt;
     if (aspect_ratio) body.aspect_ratio = aspect_ratio;
-    if (duration) body.duration = duration;
+    const requestedDuration = duration ?? req.body?.gkDuration ?? req.body?.soraDuration;
+    if (requestedDuration) body.duration = requestedDuration;
     const imageRefs = await prepareVideoImageRefs(Array.isArray(images) ? images.slice(0, 7) : []);
     if (imageRefs.length) body.images = imageRefs;
     const r = await fetch(bu.zhenzhen+"/v1/videos/generations?async=true", {

@@ -834,7 +834,7 @@ export interface VideoFalSubmitRequest {
   safety_tolerance?: number;
   /** 参考图上传方式: 'image_url'(上传取URL) | 'base64'；Grok 1.5 默认 base64 */
   image_mode?: 'image_url' | 'base64';
-  /** grok-fal: 时长秒数 1-30 */
+  /** grok-fal: 时长秒数 1-60 */
   gkDuration?: number;
   /** grok-fal: 比例 */
   gkRatio?: string;
@@ -976,7 +976,7 @@ export interface SeedanceSubmitRequest {
   /** 'doubao-seedance-2-0-260128' | 'doubao-seedance-2-0-fast-260128' */
   model: string;
   prompt: string;
-  /** 时长(秒)，Seedance 2.5 支持 4..30 */
+  /** 时长(秒)，画布可选 4..60，实际范围由模型决定 */
   duration?: number;
   /** 比例 16:9|9:16|1:1|4:3|3:4|21:9|9:21|adaptive */
   ratio?: string;

@@ -393,6 +393,15 @@ const VEO_MODELS = [
   { value: 'veo3.1-fal', label: 'veo3.1-fal (FAL)' },
 ];
 
+export const MAX_VIDEO_SECONDS = 60;
+export const VIDEO_SECONDS = Array.from({ length: MAX_VIDEO_SECONDS - 3 }, (_, i) => i + 4);
+export const AUTO_VIDEO_SECONDS = [-1, ...VIDEO_SECONDS];
+
+export function normalizeVideoSeconds(value: number, allowAuto: boolean, min = 4): number {
+  if (allowAuto && value === -1) return -1;
+  return Number.isFinite(value) ? Math.max(min, Math.min(MAX_VIDEO_SECONDS, Math.round(value))) : min;
+}
+
 export const VIDEO_MODELS: VideoModelDef[] = [
   {
     id: 'grok-video-3',
@@ -408,8 +417,7 @@ export const VIDEO_MODELS: VideoModelDef[] = [
     // 主项目 gk_ratio(line 1410): 2:3 / 3:2 / 16:9 / 9:16 / 1:1
     ratios: ['2:3', '3:2', '16:9', '9:16', '1:1'],
     defaultRatio: '16:9',
-    // gk_duration(line 1412): 6 / 10 / 15 / 30
-    durations: [6, 10, 15, 30],
+    durations: VIDEO_SECONDS,
     defaultDuration: 15,
     // gk_resolution(line 1414): 480P / 720P
     resolutions: ['480P', '720P'],
@@ -459,7 +467,7 @@ export const VIDEO_MODELS: VideoModelDef[] = [
     apiModelOptions: [{ value: 'seedance-2.0', label: 'seedance-2.0' }],
     ratios: ['16:9', '9:16', '1:1'],
     defaultRatio: '16:9',
-    durations: [5, 10, 15],
+    durations: VIDEO_SECONDS,
     defaultDuration: 5,
     supportImages: true,
     maxRefImages: 3,
@@ -473,7 +481,7 @@ export const VIDEO_MODELS: VideoModelDef[] = [
     apiModelOptions: [{ value: 'doubao-seedance-2-5-260628', label: 'doubao-seedance-2-5-260628' }],
     ratios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
     defaultRatio: '16:9',
-    durations: Array.from({ length: 27 }, (_, index) => index + 4),
+    durations: VIDEO_SECONDS,
     defaultDuration: 8,
     resolutions: ['480p', '720p', '1080p'],
     defaultResolution: '720p',

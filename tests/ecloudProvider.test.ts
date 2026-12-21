@@ -133,7 +133,7 @@ test('ecloud parses UI-style duration suffix for text-only generation', () => {
   }
 });
 
-test('ecloud clamps duration to the Seedance 2.0 supported range', () => {
+test('ecloud keeps requested durations through 60 seconds and clamps outliers', () => {
   for (const value of [3, '3', '3s', '3秒']) {
     const body = submitBody(provider, {
       prompt: '测试',
@@ -143,7 +143,9 @@ test('ecloud clamps duration to the Seedance 2.0 supported range', () => {
     assert.equal(body.duration, 4);
     assert.equal(typeof body.duration, 'number');
   }
-  assert.equal(submitBody(provider, { prompt: '测试', duration: 16 }).duration, 15);
+  for (const duration of [16, 30, 31, 59, 60, 61]) {
+    assert.equal(submitBody(provider, { prompt: '测试', duration }).duration, Math.min(duration, 60));
+  }
   assert.equal(submitBody(provider, { prompt: '测试', duration: -1 }).duration, -1);
 });
 

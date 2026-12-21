@@ -72,7 +72,7 @@ test('Jimeng video generation builds image2video command when one reference imag
     prompt: 'run',
     model: 'seedance2.0fast_vip',
     aspect_ratio: '9:16',
-    duration: 6,
+    duration: 60,
     resolution: '720p',
     images: ['C:\\tmp\\ref.png'],
     providerParams: { frameMode: 'first' },
@@ -87,6 +87,7 @@ test('Jimeng video generation builds image2video command when one reference imag
 
   assert.equal(result.ok, true);
   assert.equal(commands[0].args[0], 'image2video');
+  assert.ok(commands[0].args.includes('--duration=60'));
   assert.ok(commands[0].args.includes('--image=C:\\tmp\\ref.png'));
   assert.ok(commands[0].args.includes('--model_version=seedance2.0fast_vip'));
   assert.ok(commands[0].args.includes('--video_resolution=720p'));

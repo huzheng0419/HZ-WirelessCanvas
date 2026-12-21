@@ -113,6 +113,8 @@ node_modules
 data/
 !src/data/
 !src/data/**
+!src/features/directorWorkbench/app/data/
+!src/features/directorWorkbench/app/data/*.js
 # Local incremental backups of data\ (scripts/backup-data.cjs). They contain full copies
 # of the canvases, so they must never be committed.
 backups/

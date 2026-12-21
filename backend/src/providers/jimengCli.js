@@ -112,7 +112,7 @@ function videoResolution(model, resolution) {
 
 function videoDuration(value) {
   const n = Number(value || 5);
-  return Math.max(4, Math.min(15, Number.isFinite(n) ? Math.round(n) : 5));
+  return Math.max(4, Math.min(60, Number.isFinite(n) ? Math.round(n) : 5));
 }
 
 function videoModelVersion(model) {
