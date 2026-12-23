@@ -82,6 +82,18 @@ test('stale and simultaneous full saves cannot undo a newer prompt or erase its 
     const { data: { path } } = await backup.json();
     const savedBackup = JSON.parse(await readFile(path, 'utf8'));
     assert.deepEqual(savedBackup.nodes, (await read()).nodes);
+    const renamed = await request(`${url}/name`, 'PATCH', { name: '恢复测试' });
+    assert.equal(renamed.status, 200);
+    const listFile = join(testDir, 'data', 'canvas_list.json');
+    await writeFile(listFile, Buffer.alloc(100));
+    await writeFile(file, Buffer.alloc(100));
+    assert.equal((await (await fetch(base)).json()).data[0].name, '恢复测试');
+    assert.equal((await read()).nodes.length, 3);
+    await writeFile(listFile + '.bak', Buffer.alloc(100));
+    assert.equal((await (await fetch(base)).json()).data[0].name, '恢复测试');
+    assert.equal((await request(url, 'DELETE')).status, 200);
+    assert.deepEqual((await (await fetch(base)).json()).data, []);
+    assert.equal((await fetch(url)).status, 404);
   } finally {
     await new Promise((done, reject) => server.close((error) => error ? reject(error) : done()));
   }
