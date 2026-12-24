@@ -54,7 +54,8 @@ test('SD2.5V5 on official DeepSeek Flash reserves more output for the Agent repl
   assert.equal(sd25.reasoning_effort, 'low');
   assert.equal(sd25.skillId, undefined);
   assert.deepEqual(streamedSd25, { ...sd25, stream: true });
-  for (const body of [characterDesign, otherModel]) {
+  assert.deepEqual(characterDesign, sd25);
+  for (const body of [otherModel]) {
     assert.equal(body.max_tokens, 8192);
     assert.equal(body.reasoning_effort, undefined);
   }

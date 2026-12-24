@@ -368,6 +368,8 @@ type AgentApiChoice = {
 
 type AgentApiResponse = { content?: unknown; choices?: AgentApiChoice[] };
 
+class AgentOutputLimitError extends Error {}
+
 export function readAgentApiReply(
   payload: (AgentApiResponse & { data?: AgentApiResponse }) | null,
   onReasoning?: (chunk: string) => void,
@@ -376,7 +378,7 @@ export function readAgentApiReply(
   const reasoning = choice?.message?.reasoning_content;
   if (typeof reasoning === 'string' && reasoning.trim()) onReasoning?.(reasoning);
   if (choice?.finish_reason === 'length') {
-    throw new Error('模型回复达到长度上限，未完整返回。请缩短输入或分段继续。');
+    throw new AgentOutputLimitError('模型回复达到长度上限，未完整返回。');
   }
   if (choice?.finish_reason === 'content_filter') {
     throw new Error('模型服务的内容检查阻止了本轮回复。');
@@ -486,7 +488,8 @@ function batchAgentCanvasEdits(calls: AgentToolCall[]): AgentToolCall[] {
     const batch = previous && batchableCanvasEdits(previous);
     const edit = batch && batchableCanvasEdits(call);
     if (batch && edit && previous && batch.action === edit.action && batch.canvasId === edit.canvasId
-      && batch.timeoutMs === edit.timeoutMs && batch.commands.length + edit.commands.length <= 100) {
+      && batch.timeoutMs === edit.timeoutMs && batch.commands.length + edit.commands.length <= 100
+      && JSON.stringify([...batch.commands, ...edit.commands]).length <= 6000) {
       output[output.length - 1] = {
         ...previous,
         arguments: { ...previous.arguments, commands: [...batch.commands, ...edit.commands] },
@@ -495,7 +498,55 @@ function batchAgentCanvasEdits(calls: AgentToolCall[]): AgentToolCall[] {
       output.push(call);
     }
   }
-  return output;
+  return output.flatMap((call) => {
+    const edit = batchableCanvasEdits(call);
+    if (edit?.action !== 'update_node_data') return [call];
+    const batches: AgentToolCall[] = [];
+    let commands: typeof edit.commands = [];
+    for (const command of edit.commands) {
+      if (commands.length && JSON.stringify([...commands, command]).length > 6000) {
+        batches.push({ ...call, arguments: { ...call.arguments, commands } });
+        commands = [];
+      }
+      commands.push(command);
+    }
+    batches.push({ ...call, arguments: { ...call.arguments, commands } });
+    return batches;
+  });
+}
+
+function pageAgentCanvasRead(call: AgentToolCall, result: unknown): unknown {
+  if (call.name !== 'canvas_get' || !isJsonObject(result) || !isJsonObject(result.data)) return result;
+  const data = result.data;
+  const materials = Array.isArray(data.materials);
+  const key = materials ? 'materials' : 'nodes';
+  const items = data[key];
+  if (!Array.isArray(items)) return result;
+  const scoped = Array.isArray(call.arguments.nodeIds) && call.arguments.nodeIds.length > 0;
+  const overview = !materials && !scoped;
+  const offsetArg = Number(call.arguments.offset);
+  const offset = Number.isSafeInteger(offsetArg) && offsetArg >= 0 ? Math.min(offsetArg, items.length) : 0;
+  const page: unknown[] = [];
+  let size = 0;
+  for (const item of items.slice(offset, offset + (scoped ? 4 : 20))) {
+    const entry = overview ? {
+      id: item?.id, type: item?.type,
+      data: { label: item?.data?.label, nodeSerialId: item?.data?.nodeSerialId, status: item?.data?.status },
+    } : item;
+    const length = JSON.stringify(entry).length;
+    if (page.length && size + length > 12000) break;
+    page.push(entry);
+    size += length;
+  }
+  const next = offset + page.length;
+  const ids = new Set(page.filter(isJsonObject).map((item) => item.id));
+  const edges = Array.isArray(data.edges) ? data.edges.filter((edge) =>
+    ids.has(edge.source) || ids.has(edge.target)) : undefined;
+  return { ...result, data: {
+    ...data, [key]: page, edges,
+    ...(!materials && { returnedNodeCount: page.length, truncated: overview || page.length !== items.length || data.truncated }),
+    page: { offset, total: items.length, nextOffset: next < items.length ? next : null, overview, revision: data.revision },
+  } };
 }
 
 const queuedCanvasToolNames = new Set([
@@ -574,16 +625,28 @@ export async function runAgentToolLoop(options: {
   signal: AbortSignal;
   targetNodeIds?: readonly string[];
   finishAfterBinding?: { canvasId: string; nodeId: string };
-  request: (messages: AgentModelMessage[], targetNodeIds?: readonly string[]) => Promise<string>;
+  request: (messages: AgentModelMessage[], targetNodeIds?: readonly string[], outputRetry?: number) => Promise<string>;
   execute: (call: AgentToolCall) => Promise<unknown>;
   onReply: (text: string) => void;
   onToolResult: (call: AgentToolCall, result: unknown, modelContent: string) => void;
 }) {
   const messages = [...options.messages];
   let targetNodeIds = options.targetNodeIds;
-  for (let round = 0; round < 16; round += 1) {
+  for (let round = 0; round < 48; round += 1) {
     options.signal.throwIfAborted();
-    const content = await options.request(messages, targetNodeIds);
+    let content: string;
+    for (let retry = 0; ; retry += 1) {
+      try {
+        content = await options.request(retry === 0 ? messages : [...messages, {
+          role: 'user',
+          content: '上一条模型输出因长度限制作废，未执行其中任何工具。保留此前已确认的进度，勿重复已保存的写入。现在只执行一个最小的后续步骤：一次读取一页或一个节点，或只提交一个分镜组到一个目标节点。reply 留空。单个分镜组保留完整内容，不要缩写。其余组等工具返回后继续。',
+        }], targetNodeIds, retry || undefined);
+        break;
+      } catch (error) {
+        options.signal.throwIfAborted();
+        if (!(error instanceof AgentOutputLimitError) || retry >= 2) throw error;
+      }
+    }
     options.signal.throwIfAborted();
     const turn = parseAgentTurn(content);
     messages.push({ role: 'assistant', content });
@@ -595,7 +658,7 @@ export async function runAgentToolLoop(options: {
       const call = scopeAgentCanvasRead(requestedCall, targetNodeIds);
       let result: unknown;
       try {
-        result = await options.execute(call);
+        result = pageAgentCanvasRead(call, await options.execute(call));
       } catch (error) {
         options.signal.throwIfAborted();
         result = { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -638,7 +701,7 @@ export async function runAgentToolLoop(options: {
         }
       }
       options.signal.throwIfAborted();
-      const modelContent = MCP_RESULT_PREFIX + JSON.stringify({ tool: call.name, result });
+      const modelContent = compactAgentToolHistory(MCP_RESULT_PREFIX + JSON.stringify({ tool: call.name, result })) as string;
       messages.push({ role: 'user', content: modelContent });
       options.onToolResult(call, result, modelContent);
       if ((result as { cancelled?: boolean })?.cancelled) {
@@ -671,7 +734,7 @@ export async function runAgentToolLoop(options: {
       }
     }
   }
-  options.onReply('已达到单次 16 轮执行上限，已停止。可以查看结果后继续。');
+  options.onReply('本次已达到 48 轮处理上限。请根据已保存的结果继续剩余部分。');
 }
 
 const canvasWriteActions = new Set([

@@ -1,4 +1,50 @@
 import test from 'node:test';
+test('agent pages canvas details and resumes after output truncation without executing partial tools', async () => {
+  const nodes = Array.from({ length: 9 }, (_, index) => ({
+    id: 'shot-' + index,
+    data: { prompt: '分镜'.repeat(2500) },
+  }));
+  const write = { action: 'update_node_data', nodeId: 'shot-0', data: { prompt: '长分镜' } };
+  const command = JSON.stringify({ tools: [{ name: 'canvas_execute_commands', arguments: { commands: [write] } }] });
+  const read = (offset: number) => JSON.stringify({ tools: [{
+    name: 'canvas_get', arguments: { nodeIds: nodes.map((node) => node.id), offset },
+  }] });
+  let round = 0;
+  let writes = 0;
+  const nextOffsets: number[] = [];
+  await runAgentToolLoop({
+    messages: [], signal: new AbortController().signal,
+    request: async (messages, _targets, retry) => {
+      switch (++round) {
+        case 1: return read(0);
+        case 2: return read(nextOffsets[0]);
+        case 3: return command;
+        case 4: return readAgentApiReply({ choices: [{ finish_reason: 'length', message: { content: command } }] });
+        default:
+          assert.equal(retry, 1);
+          assert.match(String(messages.at(-1)?.content), /勿重复已保存/);
+          assert.match(String(messages.at(-2)?.content), /saved/);
+          return '{"reply":"保存完成"}';
+      }
+    },
+    execute: async (call) => {
+      if (call.name === 'canvas_get') return { data: { nodes, edges: [], revision: 3 } };
+      writes += 1;
+      return { data: { status: 'completed', canvasSave: { status: 'saved', revision: 4 } } };
+    },
+    onReply: () => {},
+    onToolResult: (call, result) => {
+      if (call.name !== 'canvas_get') return;
+      const data = (result as { data: { nodes: typeof nodes; page: { offset: number; nextOffset: number } } }).data;
+      assert.equal(data.nodes[0].id, nodes[data.page.offset].id);
+      assert.equal(data.nodes[0].data.prompt, nodes[0].data.prompt);
+      assert.ok(data.nodes.length < nodes.length);
+      nextOffsets.push(data.page.nextOffset);
+    },
+  });
+  assert.equal(writes, 1);
+  assert.ok(nextOffsets[1] > nextOffsets[0]);
+});
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
@@ -846,8 +892,8 @@ test('agent loop has a bounded number of rounds', async () => {
     request: async () => { rounds += 1; return '{"tools":[{"name":"canvas_get","arguments":{}}]}'; },
     execute: async () => ({}), onReply: (reply) => replies.push(reply), onToolResult: () => {},
   });
-  assert.equal(rounds, 16);
-  assert.match(replies[0], /16/);
+  assert.equal(rounds, 48);
+  assert.match(replies[0], /48/);
 });
 
 test('canvas_set_mentions respects saved slots and keeps repeated image and audio references', async () => {

@@ -612,7 +612,7 @@ router.post("/agent", async function(req, res) {
   const settings = await loadRawSettings(); const bu = withBaseUrls(settings);
   const upstreamReq = upstreamRequestAbort(res);
   try {
-    let {model, messages, temperature, max_tokens, stream, skillId} = req.body||{};
+    let {model, messages, temperature, max_tokens, stream} = req.body||{};
     if (!Array.isArray(messages)||!messages.length) return res.status(400).json({success:false,error:"messages required"});
     if (!model) return res.status(400).json({success:false,error:"model required"});
     const upstreamBase = bu?.agent || '';
@@ -630,7 +630,7 @@ router.post("/agent", async function(req, res) {
     const upstream = upstreamBase+"/v1/chat/completions";
     const body = {model,messages,temperature:temperature||0.2};
     if (max_tokens) body.max_tokens = max_tokens;
-    if (upstreamBase === 'https://api.deepseek.com' && model === 'deepseek-flash' && skillId === 'sd2-5-v5') {
+    if (upstreamBase === 'https://api.deepseek.com' && model === 'deepseek-flash') {
       body.max_tokens = Math.max(Number(max_tokens) || 0, 16384);
       body.reasoning_effort = 'low';
     }
